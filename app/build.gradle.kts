@@ -12,8 +12,9 @@ android {
     applicationId = "com.bilhaqtech.win11launcher"
     minSdk = 24
     targetSdk = 36
-    versionCode = 1
-    versionName = "1.0"
+    // versionCode = major * 10000 + minor * 100 + patch, so every release installs over the last
+    versionCode = 10000
+    versionName = "1.0.0"
   }
 
   signingConfigs {
