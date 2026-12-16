@@ -68,7 +68,8 @@ fun Taskbar(
     onBuiltIn: (WindowType) -> Unit,
     onWindow: (String) -> Unit,
     onLaunchApp: (InstalledApp) -> Unit,
-    onUnpinApp: (InstalledApp) -> Unit,
+    /** Pins an unpinned app to the taskbar, or unpins a pinned one. */
+    onTogglePinApp: (InstalledApp) -> Unit,
     onRunningApp: (InstalledApp) -> Unit,
     onCloseApp: (InstalledApp) -> Unit,
     onTray: () -> Unit,
@@ -128,7 +129,7 @@ fun Taskbar(
                     active = app.packageName == activeAppPackage,
                     pinned = true,
                     onClick = { if (app.packageName in runningPackages) onRunningApp(app) else onLaunchApp(app) },
-                    onUnpin = { onUnpinApp(app) },
+                    onTogglePin = { onTogglePinApp(app) },
                     onClose = { onCloseApp(app) },
                 )
             }
@@ -141,7 +142,7 @@ fun Taskbar(
                     active = app.packageName == activeAppPackage,
                     pinned = false,
                     onClick = { onRunningApp(app) },
-                    onUnpin = {},
+                    onTogglePin = { onTogglePinApp(app) },
                     onClose = { onCloseApp(app) },
                 )
             }
@@ -231,7 +232,7 @@ private fun AppTaskbarButton(
     active: Boolean,
     pinned: Boolean,
     onClick: () -> Unit,
-    onUnpin: () -> Unit,
+    onTogglePin: () -> Unit,
     onClose: () -> Unit,
 ) {
     val strings = LocalStrings.current
@@ -251,7 +252,10 @@ private fun AppTaskbarButton(
             modifier = Modifier.background(Color(0xFF263048))
         ) {
             MenuEntry(app.label, { menu = false }, action = onClick)
-            if (pinned) MenuEntry(strings.unpinFromTaskbar, { menu = false }, action = onUnpin)
+            MenuEntry(
+                if (pinned) strings.unpinFromTaskbar else strings.pinToTaskbar, { menu = false },
+                tag = "taskbar_menu_pin", action = onTogglePin
+            )
             if (running) MenuEntry(strings.closeWindow, { menu = false }, color = Color(0xFFFF8A80), action = onClose)
         }
     }

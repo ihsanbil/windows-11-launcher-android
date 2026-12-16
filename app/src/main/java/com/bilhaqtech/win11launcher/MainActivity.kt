@@ -837,11 +837,12 @@ fun Windows11SimulatorApp() {
         DesktopWallpaper(theme = wallpaperTheme)
 
         // 2. Desktop Files Grid (Column-based wrap)
-        val desktopTopPx = with(LocalDensity.current) { 40.dp.toPx() }
+        // Icons start right under the top edge, like Windows (only the status bar, if shown, is kept clear)
+        var desktopIconsOrigin by remember { mutableStateOf(Offset.Zero) }
         Box(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(top = 40.dp, bottom = 80.dp)
+                .desktopArea()
+                .onGloballyPositioned { desktopIconsOrigin = it.positionInRoot() }
                 // Right-click with a mouse or touchpad opens the desktop menu, like on Windows
                 .pointerInput(Unit) {
                     awaitPointerEventScope {
@@ -849,7 +850,7 @@ fun Windows11SimulatorApp() {
                             val e = awaitPointerEvent()
                             if (e.type == PointerEventType.Press && e.buttons.isSecondaryPressed) {
                                 val p = e.changes.first().position
-                                contextMenuOffset = Offset(p.x, p.y + desktopTopPx)
+                                contextMenuOffset = p + desktopIconsOrigin
                                 showContextMenu = true
                                 isStartMenuOpen = false
                                 isActionCenterOpen = false
@@ -865,9 +866,9 @@ fun Windows11SimulatorApp() {
             FlowColumn(
                 modifier = Modifier
                     .fillMaxHeight()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(horizontal = 4.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 if (showDesktopIcons && !refreshingIcons) desktopFiles.toList().forEach { file ->
                     val isSelected = selectedIconId == file.id
@@ -957,6 +958,16 @@ fun Windows11SimulatorApp() {
                         modifier = Modifier.background(Color(0xFF263048))
                     ) {
                         MenuEntry(strings.open, { iconMenuOpen = false }) { openItem() }
+                        if (shortcutApp != null) {
+                            MenuEntry(
+                                if (shortcutApp.key in pinnedStart) strings.unpinFromStart else strings.pinToStart,
+                                { iconMenuOpen = false }, tag = "desktop_icon_pin_start"
+                            ) { togglePin(pinnedStart, shortcutApp) }
+                            MenuEntry(
+                                if (shortcutApp.key in pinnedTaskbar) strings.unpinFromTaskbar else strings.pinToTaskbar,
+                                { iconMenuOpen = false }, tag = "desktop_icon_pin_taskbar"
+                            ) { togglePin(pinnedTaskbar, shortcutApp) }
+                        }
                         if (!file.isSystem) {
                             MenuEntry(strings.delete, { iconMenuOpen = false }, color = Color(0xFFFF8A80)) {
                                 desktopFiles.removeAll { it.id == file.id }
@@ -1170,7 +1181,7 @@ fun Windows11SimulatorApp() {
             onBuiltIn = openBuiltIn,
             onWindow = toggleWindowFromTaskbar,
             onLaunchApp = launchApp,
-            onUnpinApp = { pinnedTaskbar.remove(it.key) },
+            onTogglePinApp = { togglePin(pinnedTaskbar, it) },
             onRunningApp = { app ->
                 // Like Windows: clicking the active app minimizes it, otherwise brings it to the front
                 if (visibleAppWindows.firstOrNull()?.packageName == app.packageName) AppWindows.minimize(context)

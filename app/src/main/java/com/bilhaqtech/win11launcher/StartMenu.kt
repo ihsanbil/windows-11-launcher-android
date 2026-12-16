@@ -30,6 +30,12 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.DesktopWindows
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.ViewDay
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -474,16 +480,34 @@ fun AppContextMenu(
         onDismissRequest = onDismiss,
         modifier = Modifier.background(Color(0xFF263048))
     ) {
+        MenuEntry(
+            if (isPinnedStart) strings.unpinFromStart else strings.pinToStart, onDismiss,
+            icon = Icons.Outlined.PushPin, tag = "app_menu_pin_start"
+        ) { onTogglePinStart(app) }
+        MenuEntry(
+            if (isPinnedTaskbar) strings.unpinFromTaskbar else strings.pinToTaskbar, onDismiss,
+            icon = Icons.Outlined.ViewDay, tag = "app_menu_pin_taskbar"
+        ) { onTogglePinTaskbar(app) }
+        MenuEntry(strings.addToDesktop, onDismiss, icon = Icons.Outlined.DesktopWindows, tag = "app_menu_desktop") { onAddToDesktop(app) }
         HorizontalDivider(color = Color(0x22FFFFFF))
-        MenuEntry(strings.appInfo, onDismiss) { onAppInfo(app) }
-        MenuEntry(strings.uninstall, onDismiss, color = Color(0xFFFF8A80)) { onUninstall(app) }
+        MenuEntry(strings.appInfo, onDismiss, icon = Icons.Outlined.Info) { onAppInfo(app) }
+        MenuEntry(strings.uninstall, onDismiss, color = Color(0xFFFF8A80), icon = Icons.Outlined.Delete) { onUninstall(app) }
     }
 }
 
 @Composable
-fun MenuEntry(label: String, onDismiss: () -> Unit, color: Color = Color.White, action: () -> Unit) {
+fun MenuEntry(
+    label: String,
+    onDismiss: () -> Unit,
+    color: Color = Color.White,
+    icon: ImageVector? = null,
+    tag: String? = null,
+    action: () -> Unit
+) {
     DropdownMenuItem(
         text = { Text(label, color = color, fontSize = 13.sp) },
+        leadingIcon = icon?.let { { Icon(it, contentDescription = null, tint = color, modifier = Modifier.size(16.dp)) } },
+        modifier = if (tag != null) Modifier.testTag(tag) else Modifier,
         onClick = {
             onDismiss()
             action()
