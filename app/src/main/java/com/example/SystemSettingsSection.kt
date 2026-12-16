@@ -1,0 +1,134 @@
+package com.example
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.delay
+
+private val Accent = Color(0xFF00ADEF)
+private val Muted = Color(0xFF8FA0B2)
+
+/** Settings window section: Windows lock screen and the Start menu power button. */
+@Composable
+fun SystemIntegrationSettings() {
+    val strings = LocalStrings.current
+    val context = LocalContext.current
+    var lockEnabled by remember { mutableStateOf(LockScreenPrefs.isEnabled(context)) }
+    var overlayGranted by remember { mutableStateOf(LockScreenPrefs.canShowOverOtherApps(context)) }
+    var powerEnabled by remember { mutableStateOf(PowerActions.isAccessibilityEnabled(context)) }
+    // Permissions are granted in system screens: refresh when the user comes back.
+    LaunchedEffect(Unit) {
+        while (true) {
+            overlayGranted = LockScreenPrefs.canShowOverOtherApps(context)
+            powerEnabled = PowerActions.isAccessibilityEnabled(context)
+            delay(1000)
+        }
+    }
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    Text(strings.lockScreenTitle, color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+    SettingsCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(strings.lockScreenEnable, color = Color.White, fontSize = 12.sp)
+                Text(strings.lockScreenHint, color = Muted, fontSize = 10.sp)
+            }
+            Switch(
+                checked = lockEnabled,
+                onCheckedChange = { on ->
+                    lockEnabled = on
+                    LockScreenPrefs.setEnabled(context, on)
+                    if (on && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                },
+                colors = SwitchDefaults.colors(checkedTrackColor = Accent),
+                modifier = Modifier.testTag("lockscreen_switch")
+            )
+        }
+        if (lockEnabled && !overlayGranted) {
+            PermissionRow(strings.overlayHint, strings.allow) { LockScreenPrefs.requestOverlayPermission(context) }
+        }
+        PermissionRow(strings.previewLockScreen, strings.open) { LockScreenActivity.show(context) }
+    }
+
+    Text(strings.powerButtonTitle, color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+    SettingsCard {
+        Text(strings.powerButtonHint, color = Muted, fontSize = 10.sp)
+        if (powerEnabled) {
+            Text("✓ ${strings.enabled}", color = Color(0xFF6CCB5F), fontSize = 12.sp)
+        } else {
+            Text(strings.restrictedSettingsHint, color = Color(0xFF7F8BA3), fontSize = 10.sp)
+            PermissionRow(strings.powerButtonEnable, strings.allow) { PowerActions.openAccessibilitySettings(context) }
+        }
+    }
+}
+
+@Composable
+private fun SettingsCard(content: @Composable () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(Color(0xFF131824))
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) { content() }
+}
+
+@Composable
+private fun PermissionRow(text: String, button: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(text, color = Color.White, fontSize = 11.sp, modifier = Modifier.weight(1f))
+        Text(
+            button,
+            color = Color(0xFF0B1220),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier
+                .clip(RoundedCornerShape(4.dp))
+                .background(Color(0xFF4CC2FF))
+                .clickable(onClick = onClick)
+                .padding(horizontal = 12.dp, vertical = 6.dp)
+        )
+    }
+}

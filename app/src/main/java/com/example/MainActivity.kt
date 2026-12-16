@@ -209,6 +209,11 @@ fun Windows11SimulatorApp() {
         }
     }
 
+    // Keep the lock screen service running if the user turned it on (HiOS may stop it)
+    LaunchedEffect(Unit) {
+        if (LockScreenPrefs.isEnabled(context)) LockScreenService.start(context)
+    }
+
     // Persist desktop changes (debounced) so files and settings survive closing the app
     LaunchedEffect(store) {
         snapshotFlow {
@@ -681,8 +686,14 @@ fun Windows11SimulatorApp() {
                 onPower = { action ->
                     isStartMenuOpen = false
                     when (action) {
-                        PowerAction.SIGN_OUT, PowerAction.LOCK, PowerAction.RESTART, PowerAction.SHUT_DOWN ->
-                            isShuttingDown = true
+                        // Real lock (screen off + Android keyguard) when the power service is on;
+                        // otherwise show the Windows lock screen.
+                        PowerAction.LOCK -> if (!PowerActions.lockDevice()) LockScreenActivity.show(context)
+                        PowerAction.SIGN_OUT -> isShuttingDown = true
+                        PowerAction.RESTART, PowerAction.SHUT_DOWN -> if (!PowerActions.openPowerMenu()) {
+                            Toast.makeText(context, strings.powerNeedsAccessibility, Toast.LENGTH_LONG).show()
+                            openWindow(WindowType.SETTINGS, null, strings.settings)
+                        }
                     }
                 },
                 userName = strings.user
@@ -773,13 +784,14 @@ fun Windows11SimulatorApp() {
             )
         }
 
-        // 10. Win11 Shut Down Screen Sequence (Bilgisayar Kapatılıyor)
+        // 10. Sign out: "signing out" screen, then close every window and show the Windows sign-in screen
         if (isShuttingDown) {
             WindowsShutdownScreen(
                 onShutdownFinish = {
                     isShuttingDown = false
-                    // Real exit trigger
-                    (context as? Activity)?.finish()
+                    openWindows.clear()
+                    focusedWindowId = null
+                    LockScreenActivity.show(context)
                 }
             )
         }
@@ -1679,6 +1691,8 @@ fun SettingsWindowContent(
         ) {
             Text(strings.setAsDefaultLauncher, color = Color.White, fontSize = 12.sp)
         }
+
+        SystemIntegrationSettings()
 
         // Personalization info
         Text(strings.personalization, color = Color(0xFF00ADEF), fontSize = 13.sp, fontWeight = FontWeight.Bold)

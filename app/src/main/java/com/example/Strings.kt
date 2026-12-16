@@ -159,6 +159,20 @@ data class Strings(
     val rotationLock: String,
     val allowBrightnessHint: String,
     val timeAgo: (Long) -> String,
+    // Lock screen & power
+    val signIn: String,
+    val lockHint: String,
+    val lockScreenServiceTitle: String,
+    val lockScreenTitle: String,
+    val lockScreenEnable: String,
+    val lockScreenHint: String,
+    val overlayHint: String,
+    val previewLockScreen: String,
+    val powerButtonTitle: String,
+    val powerButtonHint: String,
+    val powerButtonEnable: String,
+    val enabled: String,
+    val powerNeedsAccessibility: String,
 )
 
 val EnglishStrings = Strings(
@@ -318,6 +332,19 @@ val EnglishStrings = Strings(
     rotationLock = "Rotation lock",
     allowBrightnessHint = "Tap to allow changing system brightness",
     timeAgo = { relativeTime(it, "now", "min", "h") },
+    signIn = "Sign in",
+    lockHint = "Swipe up or tap to unlock",
+    lockScreenServiceTitle = "Windows lock screen is active",
+    lockScreenTitle = "Lock screen",
+    lockScreenEnable = "Windows 11 lock screen",
+    lockScreenHint = "Shown every time the screen turns on. Your Android PIN / fingerprint is still asked when you sign in.",
+    overlayHint = "Allow \"Display over other apps\" so the lock screen can appear on wake-up.",
+    previewLockScreen = "Preview the lock screen",
+    powerButtonTitle = "Power button",
+    powerButtonHint = "Lets Start › Power lock the device, restart and shut down. Uses an accessibility service that only performs these actions and never reads the screen.",
+    powerButtonEnable = "Turn on \"Windows 11 Desktop\" in Accessibility",
+    enabled = "Enabled",
+    powerNeedsAccessibility = "Turn on the power button in Settings first.",
 )
 
 val IndonesianStrings = Strings(
@@ -477,6 +504,19 @@ val IndonesianStrings = Strings(
     rotationLock = "Kunci rotasi",
     allowBrightnessHint = "Ketuk untuk mengizinkan pengaturan kecerahan sistem",
     timeAgo = { relativeTime(it, "baru saja", "mnt", "j") },
+    signIn = "Masuk",
+    lockHint = "Geser ke atas atau ketuk untuk membuka",
+    lockScreenServiceTitle = "Layar kunci Windows aktif",
+    lockScreenTitle = "Layar kunci",
+    lockScreenEnable = "Layar kunci Windows 11",
+    lockScreenHint = "Tampil setiap kali layar dinyalakan. PIN / sidik jari Android tetap diminta saat Anda masuk.",
+    overlayHint = "Izinkan \"Tampilkan di atas aplikasi lain\" agar layar kunci muncul saat layar menyala.",
+    previewLockScreen = "Pratinjau layar kunci",
+    powerButtonTitle = "Tombol daya",
+    powerButtonHint = "Membuat Start › Daya bisa mengunci, memulai ulang, dan mematikan perangkat. Memakai layanan aksesibilitas yang hanya menjalankan aksi ini dan tidak pernah membaca layar.",
+    powerButtonEnable = "Aktifkan \"Desktop Windows 11\" di Aksesibilitas",
+    enabled = "Aktif",
+    powerNeedsAccessibility = "Aktifkan tombol daya di Pengaturan terlebih dahulu.",
 )
 
 fun stringsFor(language: AppLanguage): Strings = when (language) {

@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Desktop Windows 11</string>
+    <string name="power_service_description">Membuat tombol daya di menu Start bisa mengunci layar dan membuka menu daya (mulai ulang / matikan). Layanan ini tidak membaca atau mengumpulkan apa pun dari layar Anda.</string>
 </resources>

@@ -189,4 +189,25 @@ class TabletDesktopTest {
     composeTestRule.onNodeWithText("Sinta").assertIsDisplayed()
     NotificationHub.replaceAll(emptyList())
   }
+
+  @Test
+  fun windows_lock_screen() {
+    composeTestRule.setContent {
+      MyApplicationTheme { WindowsLockScreen(WallpaperTheme.BLOOM_DARK, userName = "User", onSignIn = {}) }
+    }
+    composeTestRule.onRoot().captureRoboImage(filePath = "build/screenshots/megapad11_lock.png")
+    composeTestRule.onNodeWithTag("lock_screen").performClick() // tap -> sign-in
+    composeTestRule.onNodeWithTag("lock_sign_in").assertIsDisplayed()
+    composeTestRule.onRoot().captureRoboImage(filePath = "build/screenshots/megapad11_signin.png")
+  }
+
+  @Test
+  fun settings_shows_lock_and_power_sections() {
+    composeTestRule.setContent { MyApplicationTheme { Windows11SimulatorApp() } }
+    composeTestRule.onNodeWithTag("taskbar_start_button").performClick()
+    composeTestRule.onNode(hasText("Settings") and hasAnyAncestor(hasTestTag("start_menu"))).performClick()
+    composeTestRule.onNodeWithTag("caption_maximize").performClick()
+    composeTestRule.onNodeWithTag("lockscreen_switch").assertExists()
+    composeTestRule.onRoot().captureRoboImage(filePath = "build/screenshots/megapad11_settings_full.png")
+  }
 }
