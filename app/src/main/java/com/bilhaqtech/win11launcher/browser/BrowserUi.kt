@@ -13,6 +13,15 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Calculate
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.Lightbulb
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.draganddrop.dragAndDropTarget
@@ -704,6 +713,9 @@ private fun Toolbar(
                             session.updateSettings { it.copy(searchEngine = engine) }
                         }
                     }
+                    MenuRow(Icons.Outlined.Lightbulb, strings.searchSuggestionsLabel, "", checked = session.settings.searchSuggestions) {
+                        session.updateSettings { it.copy(searchSuggestions = !it.searchSuggestions) }
+                    }
                 }
             }
         }
@@ -723,20 +735,84 @@ private fun Toolbar(
 @Composable
 private fun AddressBar(session: BrowserSession, tab: BrowserTab, strings: BrowserStrings, focus: FocusRequester, modifier: Modifier) {
     val focusManager = LocalFocusManager.current
+    val context = LocalContext.current
     var focused by remember { mutableStateOf(false) }
     var value by remember { mutableStateOf(TextFieldValue("")) }
+    var selected by remember { mutableIntStateOf(-1) }
+    var remote by remember { mutableStateOf<List<String>>(emptyList()) }
+    var barWidth by remember { mutableIntStateOf(0) }
     LaunchedEffect(tab.id, tab.url, focused) {
         if (!focused) value = TextFieldValue(if (tab.isNewTab) "" else prettyUrl(tab.url))
     }
+    // Typed text, not the page address shown when the field gets focus
+    val typing = focused && value.text != tab.url && value.text.isNotBlank()
+    LaunchedEffect(value.text, typing) {
+        remote = emptyList()
+        selected = -1
+        if (!typing) return@LaunchedEffect
+        kotlinx.coroutines.delay(180)
+        session.fetchSuggestions(value.text.trim()) { remote = it }
+    }
+    val suggestions = if (!typing) emptyList() else {
+        val local = Omnibox.suggest(value.text, session.tabs, session.bookmarks, session.readingList, session.history, session.settings.searchEngine, strings)
+        val engine = session.settings.searchEngine
+        val searchRows = remote.map { Suggestion(Suggestion.Kind.SEARCH, it, strings.searchWith(engine.label), addressToUrl(it, engine)) }
+        val firstLocal = local.indexOfFirst { it.kind != Suggestion.Kind.SEARCH && it.kind != Suggestion.Kind.ANSWER }
+        val at = if (firstLocal == -1) local.size else firstLocal
+        (local.take(at) + searchRows + local.drop(at)).distinctBy { it.kind to it.url + it.title }.take(10)
+    }
+    val scope = OmniboxScope.parse(value.text)?.first
+
+    fun done() { focusManager.clearFocus(); remote = emptyList() }
+    fun activate(s: Suggestion) {
+        when {
+            s.url.startsWith("@") -> value = TextFieldValue(s.url, TextRange(s.url.length))
+            s.kind == Suggestion.Kind.ANSWER -> {
+                val result = s.title.removePrefix("= ")
+                (context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
+                    .setPrimaryClip(android.content.ClipData.newPlainText("result", result))
+                Toast.makeText(context, strings.copied, Toast.LENGTH_SHORT).show()
+                value = TextFieldValue(result, TextRange(result.length))
+            }
+            s.kind == Suggestion.Kind.TAB -> { session.tabs.firstOrNull { it.id == s.tabId }?.let { session.select(it) }; done() }
+            else -> { session.navigate(tab, s.url); done() }
+        }
+    }
+    fun go() {
+        val pick = suggestions.getOrNull(selected)
+            ?: suggestions.firstOrNull { scope != null && it.kind != Suggestion.Kind.ANSWER }
+        if (pick != null) activate(pick) else if (scope == null) { session.navigate(tab, value.text); done() }
+    }
+
+    val voice = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        result.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let {
+            session.navigate(tab, it)
+            done()
+        }
+    }
+    val startVoice = {
+        runCatching {
+            voice.launch(
+                Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                    .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_WEB_SEARCH)
+                    .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, strings.voiceSearch)
+            )
+        }.onFailure { Toast.makeText(context, strings.voiceUnavailable, Toast.LENGTH_SHORT).show() }
+        Unit
+    }
+
     val secure = tab.url.startsWith("https://")
     val hover = remember { MutableInteractionSource() }
     val hovered by hover.collectIsHoveredAsState()
+    val open = suggestions.isNotEmpty()
+    val shape = if (open) RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp) else RoundedCornerShape(16.dp)
     Box(
         modifier = modifier
             .height(32.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .onGloballyPositioned { barWidth = it.size.width }
+            .clip(shape)
             .background(if (focused) Color(0xFF1A1A1A) else if (hovered) Color(0xFF232323) else FieldBg)
-            .border(1.dp, if (focused) Accent else FieldBorder, RoundedCornerShape(16.dp))
+            .border(1.dp, if (focused) Accent else FieldBorder, shape)
             .clickable(interactionSource = hover, indication = null) { focus.requestFocus() }
     ) {
         Row(Modifier.fillMaxSize().padding(start = 4.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -746,6 +822,7 @@ private fun AddressBar(session: BrowserSession, tab: BrowserTab, strings: Browse
                 contentAlignment = Alignment.Center
             ) {
                 when {
+                    scope != null -> Icon(scope.icon(), null, tint = Accent, modifier = Modifier.size(16.dp))
                     tab.isNewTab || focused -> Icon(Icons.Outlined.Search, null, tint = Muted, modifier = Modifier.size(16.dp))
                     secure -> Icon(Icons.Outlined.Lock, null, tint = TextSecondary, modifier = Modifier.size(14.dp))
                     else -> Icon(Icons.Outlined.Info, strings.notSecure, tint = Color(0xFFFFB454), modifier = Modifier.size(15.dp))
@@ -760,10 +837,7 @@ private fun AddressBar(session: BrowserSession, tab: BrowserTab, strings: Browse
                     textStyle = TextStyle(color = if (focused) TextPrimary else TextSecondary, fontSize = 13.sp),
                     cursorBrush = SolidColor(Accent),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-                    keyboardActions = KeyboardActions(onGo = {
-                        session.navigate(tab, value.text)
-                        focusManager.clearFocus()
-                    }),
+                    keyboardActions = KeyboardActions(onGo = { go() }),
                     modifier = Modifier
                         .fillMaxWidth()
                         .focusRequester(focus)
@@ -775,19 +849,30 @@ private fun AddressBar(session: BrowserSession, tab: BrowserTab, strings: Browse
                             focused = state.isFocused
                         }
                         .onPreviewKeyEvent { e ->
-                            if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER) {
-                                session.navigate(tab, value.text)
-                                focusManager.clearFocus()
-                                true
-                            } else false
+                            if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                            when (e.nativeKeyEvent.keyCode) {
+                                KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> { go(); true }
+                                KeyEvent.KEYCODE_DPAD_DOWN -> { if (open) selected = (selected + 1).coerceAtMost(suggestions.lastIndex); open }
+                                KeyEvent.KEYCODE_DPAD_UP -> { if (open) selected = (selected - 1).coerceAtLeast(-1); open }
+                                KeyEvent.KEYCODE_TAB -> {
+                                    // Completes an @ shortcut
+                                    val s = suggestions.firstOrNull { it.url.startsWith("@") }
+                                    if (s != null) activate(s)
+                                    s != null
+                                }
+                                KeyEvent.KEYCODE_ESCAPE -> { done(); true }
+                                else -> false
+                            }
                         }
                         .testTag("browser_address")
                 )
             }
-            if (!tab.isNewTab && tab.zoom != 100) {
+            if (!tab.isNewTab && tab.zoom != 100 && !focused) {
                 Text("${tab.zoom}%", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 4.dp))
             }
-            if (!tab.isNewTab) {
+            if (tab.isNewTab || focused) {
+                IconButtonSmall(Icons.Outlined.Mic, strings.voiceSearch, size = 28.dp, iconSize = 17.dp, tag = "browser_voice", onClick = startVoice)
+            } else {
                 val saved = session.isBookmarked(tab.url)
                 IconButtonSmall(
                     icon = if (saved) Icons.Filled.Star else Icons.Outlined.StarOutline,
@@ -797,6 +882,73 @@ private fun AddressBar(session: BrowserSession, tab: BrowserTab, strings: Browse
                     iconSize = 17.dp,
                     tag = "browser_star"
                 ) { session.toggleBookmark(tab) }
+            }
+        }
+        if (open) {
+            val density = LocalDensity.current
+            Popup(
+                offset = IntOffset(0, with(density) { 31.dp.roundToPx() }),
+                properties = PopupProperties(focusable = false)
+            ) {
+                Column(
+                    Modifier
+                        .width(with(density) { barWidth.toDp() })
+                        .shadow(12.dp, RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp))
+                        .clip(RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp))
+                        .background(Color(0xFF1A1A1A))
+                        .border(1.dp, Accent, RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp))
+                        .padding(vertical = 4.dp)
+                        .testTag("omnibox_suggestions")
+                ) {
+                    suggestions.forEachIndexed { i, s -> SuggestionRow(session, s, i == selected) { activate(s) } }
+                }
+            }
+        }
+    }
+}
+
+private fun OmniboxScope.icon(): ImageVector = when (this) {
+    OmniboxScope.TABS -> Icons.Outlined.Tab
+    OmniboxScope.FAVORITES -> Icons.Outlined.StarOutline
+    OmniboxScope.HISTORY -> Icons.Outlined.History
+    OmniboxScope.READING -> Icons.AutoMirrored.Outlined.ChromeReaderMode
+    OmniboxScope.GEMINI, OmniboxScope.CLAUDE -> Icons.Outlined.AutoAwesome
+}
+
+@Composable
+private fun SuggestionRow(session: BrowserSession, s: Suggestion, selected: Boolean, onClick: () -> Unit) {
+    HoverBox(onClick = onClick, selected = selected, modifier = Modifier.fillMaxWidth().height(36.dp).padding(horizontal = 4.dp).testTag("omnibox_row")) {
+        Row(Modifier.fillMaxSize().padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
+                val icon = when (s.kind) {
+                    Suggestion.Kind.ANSWER -> Icons.Outlined.Calculate
+                    Suggestion.Kind.TAB -> Icons.Outlined.Tab
+                    Suggestion.Kind.FAVORITE -> Icons.Outlined.StarOutline
+                    Suggestion.Kind.READING -> Icons.AutoMirrored.Outlined.ChromeReaderMode
+                    Suggestion.Kind.AI -> Icons.Outlined.AutoAwesome
+                    Suggestion.Kind.SEARCH -> if (s.url.startsWith("@")) OmniboxScope.parse(s.url)?.first?.icon() ?: Icons.Outlined.Search else Icons.Outlined.Search
+                    Suggestion.Kind.HISTORY -> null
+                }
+                if (icon != null) Icon(icon, null, tint = if (s.kind == Suggestion.Kind.AI || s.kind == Suggestion.Kind.ANSWER) Accent else Muted, modifier = Modifier.size(16.dp))
+                else SiteIcon(session, s.url, 16.dp)
+            }
+            Text(
+                s.title,
+                color = TextPrimary,
+                fontSize = if (s.kind == Suggestion.Kind.ANSWER) 15.sp else 13.sp,
+                fontWeight = if (s.kind == Suggestion.Kind.ANSWER) FontWeight.SemiBold else FontWeight.Normal,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = 12.dp).weight(1f, fill = false)
+            )
+            if (s.subtitle.isNotEmpty()) {
+                Text(
+                    " – ${s.subtitle}",
+                    color = if (s.kind == Suggestion.Kind.TAB) Accent else Muted,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }

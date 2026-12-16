@@ -11,6 +11,8 @@ data class BrowserSettings(
     val searchEngine: SearchEngine = SearchEngine.GOOGLE,
     val desktopMode: Boolean = false,
     val enabledExtensions: Set<BuiltInExtension> = setOf(BuiltInExtension.AD_BLOCKER),
+    /** Send what is typed in the address bar to the search engine for suggestions. */
+    val searchSuggestions: Boolean = true,
 )
 
 /** Favorites, history, extensions and settings, kept in SharedPreferences as JSON. */
@@ -88,6 +90,7 @@ class BrowserStore(context: Context) {
         return BrowserSettings(
             searchEngine = runCatching { SearchEngine.valueOf(o.getString("engine")) }.getOrDefault(SearchEngine.GOOGLE),
             desktopMode = o.optBoolean("desktop", false),
+            searchSuggestions = o.optBoolean("suggest", true),
             enabledExtensions = if (ext == null) BrowserSettings().enabledExtensions else
                 (0 until ext.length()).mapNotNull { runCatching { BuiltInExtension.valueOf(ext.getString(it)) }.getOrNull() }.toSet(),
         )
@@ -97,6 +100,7 @@ class BrowserStore(context: Context) {
         val o = JSONObject()
             .put("engine", s.searchEngine.name)
             .put("desktop", s.desktopMode)
+            .put("suggest", s.searchSuggestions)
             .put("ext", JSONArray(s.enabledExtensions.map { it.name }))
             .put("mt", now())
         prefs.edit().putString(KEY_SETTINGS, o.toString()).apply()

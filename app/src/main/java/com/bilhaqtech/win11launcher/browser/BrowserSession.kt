@@ -487,6 +487,28 @@ class BrowserSession(context: Context) {
         keepActive?.let { k -> tabs.indexOf(k).takeIf { it >= 0 }?.let { activeIndex = it } }
     }
 
+    // ---- Search suggestions ----
+
+    /** Asks the search engine for completions of [query] (OpenSearch JSON); [onResult] runs on the main thread. */
+    fun fetchSuggestions(query: String, onResult: (List<String>) -> Unit) {
+        if (query.isBlank() || query.startsWith("@") || !settings.searchSuggestions) return
+        if (android.os.Build.FINGERPRINT == "robolectric") return // unit tests stay offline
+        val engine = settings.searchEngine
+        thread(isDaemon = true) {
+            val list = runCatching {
+                val conn = URL(engine.suggestUrl + java.net.URLEncoder.encode(query, "UTF-8")).openConnection() as HttpURLConnection
+                conn.connectTimeout = 3000
+                conn.readTimeout = 3000
+                try {
+                    val body = conn.inputStream.bufferedReader().use { it.readText() }
+                    val arr = org.json.JSONArray(body).getJSONArray(1)
+                    (0 until arr.length()).map { arr.getString(it) }.filter { !it.equals(query, true) }.take(5)
+                } finally { conn.disconnect() }
+            }.getOrDefault(emptyList())
+            main.post { onResult(list) }
+        }
+    }
+
     // ---- Reading list ----
 
     fun isInReadingList(url: String) = readingList.any { it.url == url }

@@ -134,6 +134,50 @@ class BrowserTest {
   }
 
   @Test
+  fun omnibox_answers_and_scopes() {
+    assertEquals(14.0, Calculator.evaluate("2+3*4")!!, 1e-9)
+    assertEquals(20.0, Calculator.evaluate("(2+3)*4")!!, 1e-9)
+    assertEquals(1024.0, Calculator.evaluate("2^10")!!, 1e-9)
+    assertEquals(0.5, Calculator.evaluate("50%")!!, 1e-9)
+    assertEquals(3.0, Calculator.evaluate("sqrt(9)")!!, 1e-9)
+    assertEquals(null, Calculator.evaluate("2+"))
+    assertEquals(null, Calculator.evaluate("hello"))
+    assertEquals("= 14" to "2+3*4", Omnibox.answer("2+3*4"))
+    assertEquals(null, Omnibox.answer("42"))
+    assertEquals(null, Omnibox.answer("example.com"))
+
+    assertEquals("6.2137 mi" to "10 km", UnitConverter.convert("10 km to mi"))
+    assertEquals("37.7778 °C" to "100 °F", UnitConverter.convert("100 f in c"))
+    assertEquals("2,048 MB" to "2 GB", UnitConverter.convert("2 gb ke mb"))
+    assertEquals(null, UnitConverter.convert("10 km to kg"))
+
+    assertEquals(OmniboxScope.HISTORY to "news", OmniboxScope.parse("@history news"))
+    assertEquals(OmniboxScope.FAVORITES to "", OmniboxScope.parse("@bookmarks "))
+    assertEquals(null, OmniboxScope.parse("@history"))
+    assertEquals(listOf(OmniboxScope.HISTORY), OmniboxScope.matching("@hi"))
+
+    val history = listOf(HistoryEntry("Kotlin news", "https://kotlinlang.org/news", 2), HistoryEntry("Other", "https://other.example", 1))
+    val all = Omnibox.suggest("kot", emptyList(), emptyList(), emptyList(), history, SearchEngine.GOOGLE, EnglishBrowserStrings)
+    assertEquals(Suggestion.Kind.SEARCH, all.first().kind)
+    assertTrue(all.any { it.kind == Suggestion.Kind.HISTORY && it.url == "https://kotlinlang.org/news" })
+    val scoped = Omnibox.suggest("@history ", emptyList(), emptyList(), emptyList(), history, SearchEngine.GOOGLE, EnglishBrowserStrings)
+    assertEquals(2, scoped.size)
+    val ai = Omnibox.suggest("@claude hi there", emptyList(), emptyList(), emptyList(), history, SearchEngine.GOOGLE, EnglishBrowserStrings)
+    assertEquals("https://claude.ai/new?q=hi+there", ai.single().url)
+  }
+
+  @Test
+  fun address_bar_shows_suggestions() {
+    openBrowser()
+    compose.onNodeWithTag("browser_address").performClick()
+    compose.onNodeWithTag("browser_address").performTextInput("12*(3+4)")
+    compose.waitForIdle()
+    compose.onNodeWithTag("omnibox_suggestions").assertIsDisplayed()
+    compose.onNodeWithText("= 84").assertIsDisplayed()
+    compose.onRoot().captureRoboImage(filePath = "build/screenshots/browser_omnibox.png")
+  }
+
+  @Test
   fun menu_lists_developer_tools() {
     openBrowser()
     compose.onNodeWithTag("browser_menu").performClick()

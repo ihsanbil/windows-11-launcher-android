@@ -100,6 +100,14 @@ data class BrowserStrings(
     val playingAudio: String,
     val tabMuted: String,
     val tabCount: (Int) -> String,
+    val switchToTab: String,
+    val voiceSearch: String,
+    val voiceUnavailable: String,
+    val copied: String,
+    val searchSuggestionsLabel: String,
+    val searchWith: (String) -> String,
+    val askAi: (String) -> String,
+    val scopeHint: (OmniboxScope) -> String,
 )
 
 val EnglishBrowserStrings = BrowserStrings(
@@ -213,6 +221,23 @@ val EnglishBrowserStrings = BrowserStrings(
     playingAudio = "This tab is playing audio",
     tabMuted = "This tab is muted",
     tabCount = { if (it == 1) "1 tab" else "$it tabs" },
+    switchToTab = "Switch to this tab",
+    voiceSearch = "Search by voice",
+    voiceUnavailable = "Voice search isn't available on this device",
+    copied = "Copied",
+    searchSuggestionsLabel = "Search suggestions",
+    searchWith = { "Search with $it" },
+    askAi = { "Ask $it" },
+    scopeHint = {
+        when (it) {
+            OmniboxScope.TABS -> "Search tabs"
+            OmniboxScope.FAVORITES -> "Search favorites"
+            OmniboxScope.HISTORY -> "Search history"
+            OmniboxScope.READING -> "Search reading list"
+            OmniboxScope.GEMINI -> "Ask Gemini (Google AI Mode)"
+            OmniboxScope.CLAUDE -> "Ask Claude"
+        }
+    },
 )
 
 val IndonesianBrowserStrings = BrowserStrings(
@@ -326,6 +351,23 @@ val IndonesianBrowserStrings = BrowserStrings(
     playingAudio = "Tab ini memutar audio",
     tabMuted = "Tab ini dibisukan",
     tabCount = { "$it tab" },
+    switchToTab = "Beralih ke tab ini",
+    voiceSearch = "Telusuri dengan suara",
+    voiceUnavailable = "Penelusuran suara tidak tersedia di perangkat ini",
+    copied = "Disalin",
+    searchSuggestionsLabel = "Saran penelusuran",
+    searchWith = { "Telusuri dengan $it" },
+    askAi = { "Tanya $it" },
+    scopeHint = {
+        when (it) {
+            OmniboxScope.TABS -> "Cari di tab"
+            OmniboxScope.FAVORITES -> "Cari di favorit"
+            OmniboxScope.HISTORY -> "Cari di riwayat"
+            OmniboxScope.READING -> "Cari di daftar bacaan"
+            OmniboxScope.GEMINI -> "Tanya Gemini (Google AI Mode)"
+            OmniboxScope.CLAUDE -> "Tanya Claude"
+        }
+    },
 )
 
 fun browserStringsFor(language: AppLanguage) =

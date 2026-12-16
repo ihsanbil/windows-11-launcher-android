@@ -16,10 +16,10 @@ enum class GroupColor(val argb: Long) {
     RED(0xFFFF99A4), PINK(0xFFE48BD9), PURPLE(0xFFB4A0FF), CYAN(0xFF4FD8E0), GREY(0xFFA0A0A0),
 }
 
-enum class SearchEngine(val label: String, val queryUrl: String) {
-    GOOGLE("Google", "https://www.google.com/search?q="),
-    BING("Bing", "https://www.bing.com/search?q="),
-    DUCKDUCKGO("DuckDuckGo", "https://duckduckgo.com/?q="),
+enum class SearchEngine(val label: String, val queryUrl: String, val suggestUrl: String) {
+    GOOGLE("Google", "https://www.google.com/search?q=", "https://suggestqueries.google.com/complete/search?client=firefox&q="),
+    BING("Bing", "https://www.bing.com/search?q=", "https://api.bing.com/osjson.aspx?query="),
+    DUCKDUCKGO("DuckDuckGo", "https://duckduckgo.com/?q=", "https://duckduckgo.com/ac/?type=list&q="),
 }
 
 enum class RunAt { DOCUMENT_START, DOCUMENT_END, DOCUMENT_IDLE }
