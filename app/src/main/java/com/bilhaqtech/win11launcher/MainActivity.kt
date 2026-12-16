@@ -172,11 +172,22 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         ShadeGuard.desktopVisible = true
+        // App widgets on the Widgets board update while the desktop is showing
+        runCatching { WidgetBoard.host(this).startListening() }
     }
 
     override fun onStop() {
         ShadeGuard.desktopVisible = false
+        runCatching { WidgetBoard.host(this).stopListening() }
         super.onStop()
+    }
+
+    // A widget's own setup screen is started by AppWidgetHost, which reports back here
+    @Deprecated("AppWidgetHost starts widget setup screens with startActivityForResult")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == WidgetBoard.CONFIGURE_REQUEST) WidgetBoard.onConfigureResult(resultCode == RESULT_OK)
     }
 
     override fun onDestroy() {
@@ -341,6 +352,7 @@ fun Windows11SimulatorApp() {
     var isStartMenuOpen by remember { mutableStateOf(false) }
     var trayPanel by remember { mutableStateOf(TrayPanel.BOTH) }
     var isActionCenterOpen by remember { mutableStateOf(false) }
+    var isWidgetsOpen by remember { mutableStateOf(false) }
     var isTaskViewOpen by remember { mutableStateOf(false) }
     var isHiddenIconsOpen by remember { mutableStateOf(false) }
     var chevronCenterPx by remember { mutableStateOf(Float.NaN) }
@@ -616,6 +628,7 @@ fun Windows11SimulatorApp() {
     BackHandler {
         when {
             isTaskViewOpen -> isTaskViewOpen = false
+            isWidgetsOpen -> isWidgetsOpen = false
             isStartMenuOpen -> isStartMenuOpen = false
             isActionCenterOpen -> isActionCenterOpen = false
             isHiddenIconsOpen -> isHiddenIconsOpen = false
@@ -651,6 +664,7 @@ fun Windows11SimulatorApp() {
                 isHiddenIconsOpen = false
                 isTaskViewOpen = false
                 showContextMenu = false
+                isWidgetsOpen = false
             }
             when (shortcut) {
                 DesktopShortcut.START -> {
@@ -688,6 +702,7 @@ fun Windows11SimulatorApp() {
                     isActionCenterOpen = open
                 }
                 DesktopShortcut.SETTINGS -> { closeMenus(); openWindow(WindowType.SETTINGS, null, strings.settings) }
+                DesktopShortcut.WIDGETS -> { val open = !isWidgetsOpen; closeMenus(); isWidgetsOpen = open }
                 DesktopShortcut.TERMINAL -> { closeMenus(); openWindow(WindowType.TERMINAL, null, strings.terminal) }
                 DesktopShortcut.CLOSE_WINDOW -> {
                     if (isStartMenuOpen || isActionCenterOpen || isTaskViewOpen) closeMenus()
@@ -715,6 +730,7 @@ fun Windows11SimulatorApp() {
     LaunchedEffect(Unit) {
         HomeEvents.homePressed.collect {
             isTaskViewOpen = false
+            isWidgetsOpen = false
             isStartMenuOpen = false
             isActionCenterOpen = false
             isHiddenIconsOpen = false
@@ -1166,7 +1182,16 @@ fun Windows11SimulatorApp() {
             time = currentSystemTime,
             date = currentSystemDate,
             notificationCount = deviceNotifications.size,
+            isWidgetsOpen = isWidgetsOpen,
+            onWidgets = {
+                val open = !isWidgetsOpen
+                isStartMenuOpen = false
+                isActionCenterOpen = false
+                isHiddenIconsOpen = false
+                isWidgetsOpen = open
+            },
             onStart = {
+                isWidgetsOpen = false
                 startMenuFocusSearch = false
                 isStartMenuOpen = !isStartMenuOpen
                 isActionCenterOpen = false
@@ -1256,6 +1281,29 @@ fun Windows11SimulatorApp() {
                     }
                 },
                 userName = strings.user
+            )
+        }
+
+        // 5a. Widgets board, sliding in from the left; tapping outside closes it
+        if (isWidgetsOpen) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .padding(bottom = TaskbarHeight)
+                    .clickable(interactionSource = null, indication = null) { isWidgetsOpen = false }
+            )
+        }
+        AnimatedVisibility(
+            visible = isWidgetsOpen,
+            enter = slideInHorizontally { -it } + fadeIn(),
+            exit = slideOutHorizontally { -it } + fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(start = 12.dp, top = 12.dp, bottom = TaskbarHeight + 12.dp)
+        ) {
+            WidgetsBoard(
+                onClose = { isWidgetsOpen = false },
+                maxHeight = screenHeight - TaskbarHeight - 24.dp
             )
         }
 

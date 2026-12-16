@@ -169,6 +169,12 @@ data class Strings(
     val pinToStart: String,
     val unpinFromStart: String,
     val addToDesktop: String,
+    val widgets: String,
+    val addWidget: String,
+    val removeWidget: String,
+    val widgetsEmpty: String,
+    val noWidgetsInstalled: String,
+    val moreOptions: String,
     val appInfo: String,
     val uninstall: String,
     val lock: String,
@@ -270,7 +276,7 @@ val EnglishStrings = Strings(
 
         KEYBOARD SHORTCUTS
         - Win: Start. Win+S: search. Win+D: show desktop. Win+E: File Explorer.
-        - Win+Tab or Alt+Tab: Task View. Win+A: quick settings. Win+N: notifications and calendar.
+        - Win+Tab or Alt+Tab: Task View. Win+A: quick settings. Win+N: notifications and calendar. Win+W: widgets.
         - Win+Left/Right/Up/Down: snap the window. Hold or hover the maximize button for Snap layouts, or drag a window to a screen edge.
         - Win+I: Settings. Win+R: Terminal. Win+L: lock. Alt+F4: close the window.
         - In other apps too once the title bar service (accessibility) is on.
@@ -420,6 +426,12 @@ val EnglishStrings = Strings(
     pinToStart = "Pin to Start",
     unpinFromStart = "Unpin from Start",
     addToDesktop = "Add to desktop",
+    widgets = "Widgets",
+    addWidget = "Add widget",
+    removeWidget = "Remove widget",
+    widgetsEmpty = "Add widgets from the apps on this tablet: clock, calendar, weather, notes and more.",
+    noWidgetsInstalled = "None of the installed apps offers a widget.",
+    moreOptions = "More options",
     appInfo = "App info",
     uninstall = "Uninstall",
     lock = "Lock",
@@ -519,7 +531,7 @@ val IndonesianStrings = Strings(
 
         SHORTCUT KEYBOARD
         - Win: Start. Win+S: cari. Win+D: tampilkan desktop. Win+E: File Explorer.
-        - Win+Tab atau Alt+Tab: Tampilan Tugas. Win+A: pengaturan cepat. Win+N: notifikasi dan kalender.
+        - Win+Tab atau Alt+Tab: Tampilan Tugas. Win+A: pengaturan cepat. Win+N: notifikasi dan kalender. Win+W: widget.
         - Win+Kiri/Kanan/Atas/Bawah: atur posisi jendela. Tahan atau arahkan kursor ke tombol maximize untuk Tata Letak Snap, atau seret jendela ke tepi layar.
         - Win+I: Pengaturan. Win+R: Terminal. Win+L: kunci. Alt+F4: tutup jendela.
         - Juga di aplikasi lain setelah layanan title bar (aksesibilitas) aktif.
@@ -669,6 +681,12 @@ val IndonesianStrings = Strings(
     pinToStart = "Sematkan ke Start",
     unpinFromStart = "Lepas dari Start",
     addToDesktop = "Tambahkan ke desktop",
+    widgets = "Widget",
+    addWidget = "Tambah widget",
+    removeWidget = "Hapus widget",
+    widgetsEmpty = "Tambahkan widget dari aplikasi di tablet ini: jam, kalender, cuaca, catatan, dan lainnya.",
+    noWidgetsInstalled = "Tidak ada aplikasi terpasang yang menyediakan widget.",
+    moreOptions = "Opsi lainnya",
     appInfo = "Info aplikasi",
     uninstall = "Copot pemasangan",
     lock = "Kunci",

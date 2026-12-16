@@ -20,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Widgets
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
@@ -78,6 +79,8 @@ fun Taskbar(
     onChevronPositioned: (centerXPx: Float) -> Unit = {},
     isTaskViewOpen: Boolean = false,
     onTaskView: () -> Unit = {},
+    isWidgetsOpen: Boolean = false,
+    onWidgets: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val strings = LocalStrings.current
@@ -94,7 +97,22 @@ fun Taskbar(
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(modifier = Modifier.weight(1f))
+        // Widgets sit at the left end of the taskbar, as on Windows 11
+        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            Row(
+                Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(if (isWidgetsOpen) Color(0x22FFFFFF) else Color.Transparent)
+                    .clickable(onClickLabel = strings.widgets, onClick = onWidgets)
+                    .testTag("taskbar_widgets")
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(Icons.Outlined.Widgets, contentDescription = null, tint = Color(0xFF4CC2FF), modifier = Modifier.size(20.dp))
+                Text(strings.widgets, color = Color(0xFFDCDCE6), fontSize = 12.sp)
+            }
+        }
 
         // Centered buttons (scrolls if many apps are pinned on a narrow screen)
         Row(

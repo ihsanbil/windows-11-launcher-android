@@ -22,6 +22,8 @@ enum class DesktopShortcut {
     NOTIFICATIONS,
     /** Win+I */
     SETTINGS,
+    /** Win+W */
+    WIDGETS,
     /** Win+R, Win+X: the terminal stands in for Run and the power-user menu */
     TERMINAL,
     /** Win+L */
@@ -85,6 +87,7 @@ class ShortcutDetector {
         KeyEvent.KEYCODE_A -> DesktopShortcut.ACTION_CENTER
         KeyEvent.KEYCODE_N -> DesktopShortcut.NOTIFICATIONS
         KeyEvent.KEYCODE_I -> DesktopShortcut.SETTINGS
+        KeyEvent.KEYCODE_W -> DesktopShortcut.WIDGETS
         KeyEvent.KEYCODE_R, KeyEvent.KEYCODE_X -> DesktopShortcut.TERMINAL
         KeyEvent.KEYCODE_L -> DesktopShortcut.LOCK
         KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_Q -> DesktopShortcut.SEARCH

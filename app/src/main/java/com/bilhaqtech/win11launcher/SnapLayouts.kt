@@ -3,6 +3,7 @@ package com.bilhaqtech.win11launcher
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.hoverable
@@ -33,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -253,7 +255,7 @@ fun SnapAssist(
     Box(
         Modifier
             .fillMaxSize()
-            .clickable(interactionSource = null, indication = null, onClick = onDismiss)
+            .pointerInput(Unit) { detectTapGestures { onDismiss() } }
     ) {
         LazyColumn(
             Modifier
@@ -264,7 +266,7 @@ fun SnapAssist(
                 .clip(RoundedCornerShape(10.dp))
                 .background(Color(0xCC161B2B))
                 .border(1.dp, Color(0x664CC2FF), RoundedCornerShape(10.dp))
-                .clickable(interactionSource = null, indication = null) {}
+                .pointerInput(Unit) { detectTapGestures { } } // taps inside don't close it
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
