@@ -22,6 +22,16 @@ class BrowserStore(context: Context) {
     fun saveBookmarks(list: List<Bookmark>) =
         writeArray(KEY_BOOKMARKS, list) { JSONObject().put("t", it.title).put("u", it.url).put("a", it.added) }
 
+    fun loadReadingList(): List<ReadingItem> = readArray(KEY_READING) {
+        ReadingItem(it.getString("t"), it.getString("u"), it.optLong("a"), it.optBoolean("r"))
+    }
+
+    fun saveReadingList(list: List<ReadingItem>) = writeArray(KEY_READING, list) {
+        JSONObject().put("t", it.title).put("u", it.url).put("a", it.added).put("r", it.read)
+    }
+
+    fun markReadingRemoved(url: String) = updateTombstones { it.put("rl", (it.optJSONObject("rl") ?: JSONObject()).put(url, now())) }
+
     // ---- Deletion markers, so a sync doesn't bring back what was removed on another device ----
 
     private fun tombstones(): JSONObject =
@@ -129,9 +139,10 @@ class BrowserStore(context: Context) {
         private const val KEY_SCRIPTS = "scripts"
         private const val KEY_SETTINGS = "settings"
         private const val KEY_TOMBSTONES = "tombstones"
+        private const val KEY_READING = "reading"
         private const val KEY_ACCOUNT = "account"
         private const val EXPORT_FORMAT = "bilhaqtech-browser-backup"
-        private val EXPORT_KEYS = listOf(KEY_SETTINGS, KEY_BOOKMARKS, KEY_HISTORY, KEY_SCRIPTS, KEY_TOMBSTONES)
+        private val EXPORT_KEYS = listOf(KEY_SETTINGS, KEY_BOOKMARKS, KEY_HISTORY, KEY_SCRIPTS, KEY_READING, KEY_TOMBSTONES)
         const val MAX_HISTORY = 500
     }
 }

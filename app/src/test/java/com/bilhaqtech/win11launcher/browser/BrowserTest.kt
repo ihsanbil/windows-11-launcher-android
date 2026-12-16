@@ -11,6 +11,8 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.longClick
 import androidx.test.core.app.ApplicationProvider
 import com.bilhaqtech.win11launcher.Windows11SimulatorApp
 import com.bilhaqtech.win11launcher.ui.theme.Win11Theme
@@ -59,6 +61,76 @@ class BrowserTest {
     compose.onAllNodesWithTag("browser_tab").assertCountEquals(3)
     compose.onAllNodesWithTag("browser_tab_close")[0].performClick()
     compose.onAllNodesWithTag("browser_tab").assertCountEquals(2)
+  }
+
+  @Test
+  fun tab_menu_pins_and_groups() {
+    openBrowser()
+    compose.onNodeWithTag("ntp_search").performTextInput("example.com")
+    compose.onNodeWithTag("ntp_search").performImeAction()
+    compose.onNodeWithTag("browser_new_tab").performClick()
+    compose.onNodeWithTag("browser_new_tab").performClick()
+    compose.waitForIdle()
+
+    compose.onAllNodesWithTag("browser_tab")[0].performTouchInput { longClick() }
+    compose.onNodeWithText("Pin tab").performClick()
+    compose.onAllNodesWithTag("browser_tab_pinned").assertCountEquals(1)
+    compose.onAllNodesWithTag("browser_tab").assertCountEquals(2)
+
+    compose.onAllNodesWithTag("browser_tab")[0].performTouchInput { longClick() }
+    compose.onNodeWithText("Add tab to new group").performClick()
+    compose.onAllNodesWithTag("browser_group").assertCountEquals(1)
+    compose.onRoot().captureRoboImage(filePath = "build/screenshots/browser_tab_groups.png")
+
+    // Collapsing hides the group's tab behind its chip
+    compose.onNodeWithTag("browser_group").performClick()
+    compose.waitForIdle()
+    compose.onAllNodesWithTag("browser_tab").assertCountEquals(1)
+  }
+
+  @Test
+  fun tab_session_order_reading_list_and_reopen() {
+    val session = BrowserSession(ApplicationProvider.getApplicationContext())
+    val a = session.activeTab!!
+    val b = session.newTab("https://b.example/")
+    val c = session.newTab("https://c.example/")
+    val d = session.newTab("https://d.example/")
+
+    // Pinned tabs move to the front
+    session.setPinned(d, true)
+    assertEquals(listOf(d, a, b, c), session.tabs.toList())
+    assertEquals(d, session.activeTab)
+
+    // A group keeps its tabs together, and new tabs opened from a grouped tab join it
+    val g = session.addToNewGroup(a)
+    session.addToGroup(c, g)
+    assertEquals(listOf(d, a, c, b), session.tabs.toList())
+    val e = session.newTab("https://e.example/", after = a)
+    assertEquals(g.id, e.groupId)
+    assertEquals(listOf(d, a, e, c, b), session.tabs.toList())
+
+    // Collapsing moves the selection out of the group; closing the last tab drops the group
+    session.select(a)
+    session.toggleCollapsed(g)
+    assertTrue(g.collapsed)
+    assertTrue(session.activeTab!!.groupId != g.id)
+    session.closeGroup(g)
+    assertTrue(session.groups.isEmpty())
+    assertEquals(listOf(d, b), session.tabs.toList())
+
+    // Ctrl+Shift+T brings back the last closed page
+    assertTrue(session.reopenClosedTab())
+    assertEquals("https://c.example/", session.activeTab!!.url)
+
+    // Reading list survives a restart and its removals are remembered for sync
+    session.addToReadingList(b)
+    session.setRead(session.readingList.first(), true)
+    val again = BrowserSession(ApplicationProvider.getApplicationContext())
+    assertEquals(1, again.readingList.size)
+    assertTrue(again.readingList.first().read)
+    again.removeFromReadingList(again.readingList.first())
+    val merged = org.json.JSONObject(SyncMerge.merge(again.exportData(), session.exportData()))
+    assertEquals(0, merged.getJSONArray("reading").length())
   }
 
   @Test

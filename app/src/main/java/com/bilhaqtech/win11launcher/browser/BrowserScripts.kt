@@ -32,6 +32,22 @@ internal object BrowserScripts {
   (document.head||document.documentElement).appendChild(s);
 })();"""
 
+    /** Tells the browser whether any media element on the page is playing (tab speaker icon). */
+    const val AUDIO_WATCH = """
+(function(){if(window.__w11audio)return;window.__w11audio=1;
+var t=0;function report(){clearTimeout(t);t=setTimeout(function(){var p=false;
+document.querySelectorAll('video,audio').forEach(function(e){if(!e.paused&&!e.ended&&!e.muted&&e.volume>0)p=true});
+if(window.__w11extra)p=true;try{W11Tab.audio(p)}catch(x){}},120)}
+['play','playing','pause','ended','emptied','volumechange'].forEach(function(n){document.addEventListener(n,report,true)});
+var op=HTMLMediaElement.prototype.play;HTMLMediaElement.prototype.play=function(){if(window.__w11muted)this.muted=true;report();return op.apply(this,arguments)};
+})();"""
+
+    /** Mutes (or unmutes) every audio and video element on the page, including ones added later. */
+    fun mute(on: Boolean) = """
+(function(m){window.__w11muted=m;function apply(){document.querySelectorAll('video,audio').forEach(function(e){e.muted=m})}
+apply();if(m&&!window.__w11muteObs){window.__w11muteObs=new MutationObserver(function(){if(window.__w11muted)apply()});
+window.__w11muteObs.observe(document.documentElement,{childList:true,subtree:true})}})($on);"""
+
     const val DARK_MODE_OFF = """(function(){var s=document.getElementById('w11-dark');if(s)s.remove();})();"""
 
     /** Lets text be selected / copied and the context menu open on sites that block it. */

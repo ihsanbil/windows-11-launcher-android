@@ -12,7 +12,29 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.draganddrop.dragAndDropTarget
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.material.icons.automirrored.outlined.ChromeReaderMode
+import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
+import androidx.compose.material.icons.automirrored.outlined.VolumeOff
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
+import androidx.compose.material.icons.outlined.Circle
+import androidx.compose.material.icons.outlined.DoneAll
+import androidx.compose.material.icons.outlined.LayersClear
+import androidx.compose.material.icons.outlined.MarkEmailUnread
+import androidx.compose.material.icons.outlined.PushPin
+import androidx.compose.material.icons.outlined.Restore
+import androidx.compose.material.icons.outlined.Tab
+import androidx.compose.ui.draganddrop.DragAndDropEvent
+import androidx.compose.ui.draganddrop.DragAndDropTarget
+import androidx.compose.ui.draganddrop.mimeTypes
+import androidx.compose.ui.draganddrop.toAndroidDragEvent
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -165,22 +187,49 @@ private val Muted = Color(0xFF9D9D9D)
 private val Accent = Color(0xFF4CC2FF)
 private val Line = Color(0x14FFFFFF)
 
-private enum class SidePanel { FAVORITES, HISTORY, EXTENSIONS, SOURCE, PROFILE }
+private enum class SidePanel { FAVORITES, READING_LIST, HISTORY, EXTENSIONS, SOURCE, PROFILE }
 
 // ---------------------------------------------------------------------------------------------
 // Tabs (in the window title bar)
 // ---------------------------------------------------------------------------------------------
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun BrowserTabStrip(session: BrowserSession, strings: BrowserStrings, modifier: Modifier = Modifier) {
-    BoxWithConstraints(modifier.fillMaxHeight()) {
-        val count = session.tabs.size.coerceAtLeast(1)
-        val tabWidth = ((maxWidth - 44.dp) / count).coerceIn(64.dp, 240.dp)
+    val context = LocalContext.current
+    // Links, text and files dropped on the tab strip open in a new tab
+    val dropTarget = remember(session) {
+        object : DragAndDropTarget {
+            override fun onDrop(event: DragAndDropEvent): Boolean {
+                val e = event.toAndroidDragEvent()
+                val item = e.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0) ?: return false
+                if (item.uri != null) context.findActivity()?.requestDragAndDropPermissions(e)
+                session.openDropped(item.uri, item.text)
+                return true
+            }
+        }
+    }
+    BoxWithConstraints(
+        modifier
+            .fillMaxHeight()
+            .dragAndDropTarget(shouldStartDragAndDrop = { it.mimeTypes().isNotEmpty() }, target = dropTarget)
+    ) {
+        val visible = session.tabs.count { !it.pinned && session.groupOf(it)?.collapsed != true }.coerceAtLeast(1)
+        val pinnedWidth = 40.dp * session.tabs.count { it.pinned }
+        val chipsWidth = 56.dp * session.groups.size
+        val tabWidth = ((maxWidth - 44.dp - pinnedWidth - chipsWidth) / visible).coerceIn(64.dp, 240.dp)
         Row(
             modifier = Modifier.fillMaxHeight().horizontalScroll(rememberScrollState()),
             verticalAlignment = Alignment.Bottom
         ) {
+            var shownGroup: Long? = null
             session.tabs.forEachIndexed { index, tab ->
+                val group = session.groupOf(tab)
+                if (group != null && group.id != shownGroup) {
+                    shownGroup = group.id
+                    key("g${group.id}") { GroupChip(session, group, strings) }
+                }
+                if (group?.collapsed == true) return@forEachIndexed
                 key(tab.id) {
                     val active = index == session.activeIndex
                     val nextActive = index + 1 == session.activeIndex
@@ -189,10 +238,11 @@ fun BrowserTabStrip(session: BrowserSession, strings: BrowserStrings, modifier: 
                         session = session,
                         strings = strings,
                         active = active,
+                        group = group,
                         // Windows draws a hairline between inactive neighbours only
                         separator = !active && !nextActive && index != session.tabs.lastIndex,
-                        width = tabWidth,
-                        onSelect = { session.select(index) },
+                        width = if (tab.pinned) 40.dp else tabWidth,
+                        onSelect = { session.select(tab) },
                         onClose = { session.closeTab(tab) }
                     )
                 }
@@ -209,12 +259,27 @@ fun BrowserTabStrip(session: BrowserSession, strings: BrowserStrings, modifier: 
     }
 }
 
+/** Opens [onMenu] on a right click (mouse / touchpad) as well as on long press. */
+private fun Modifier.onSecondaryClick(onMenu: () -> Unit) = pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) {
+            val e = awaitPointerEvent()
+            if (e.type == PointerEventType.Press && e.buttons.isSecondaryPressed) {
+                e.changes.forEach { it.consume() }
+                onMenu()
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun BrowserTabItem(
     tab: BrowserTab,
     session: BrowserSession,
     strings: BrowserStrings,
     active: Boolean,
+    group: TabGroup?,
     separator: Boolean,
     width: Dp,
     onSelect: () -> Unit,
@@ -222,6 +287,7 @@ private fun BrowserTabItem(
 ) {
     val hover = remember { MutableInteractionSource() }
     val hovered by hover.collectIsHoveredAsState()
+    var menu by remember { mutableStateOf(false) }
     val bg by animateColorAsState(
         when {
             active -> ToolbarBg
@@ -229,16 +295,19 @@ private fun BrowserTabItem(
             else -> Color.Transparent
         }, label = "tabBg"
     )
+    val groupColor = group?.let { Color(it.color.argb) }
     Box(Modifier.width(width).height(34.dp)) {
         Row(
             modifier = Modifier
                 .fillMaxSize()
                 .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
                 .background(bg)
-                .clickable(interactionSource = hover, indication = null, onClick = onSelect)
-                .testTag("browser_tab")
-                .padding(start = 12.dp, end = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .onSecondaryClick { menu = true }
+                .combinedClickable(interactionSource = hover, indication = null, onLongClick = { menu = true }, onClick = onSelect)
+                .testTag(if (tab.pinned) "browser_tab_pinned" else "browser_tab")
+                .padding(start = if (tab.pinned) 0.dp else 12.dp, end = if (tab.pinned) 0.dp else 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = if (tab.pinned) Arrangement.Center else Arrangement.Start
         ) {
             Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
                 when {
@@ -248,26 +317,149 @@ private fun BrowserTabItem(
                     else -> SiteIcon(session, tab.url, 16.dp, tab.favicon)
                 }
             }
-            Text(
-                text = when {
-                    tab.isNewTab -> strings.newTab
-                    tab.title.isNotBlank() -> tab.title
-                    else -> displayHost(tab.url)
-                },
-                color = if (active) TextPrimary else TextSecondary,
-                fontSize = 12.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
-            )
-            if (active || hovered || width >= 120.dp) {
-                IconButtonSmall(Icons.Outlined.Close, strings.close, size = 22.dp, iconSize = 13.dp, tag = "browser_tab_close", onClick = onClose)
+            if (!tab.pinned) {
+                Text(
+                    text = when {
+                        tab.isNewTab -> strings.newTab
+                        tab.title.isNotBlank() -> tab.title
+                        else -> displayHost(tab.url)
+                    },
+                    color = if (active) TextPrimary else TextSecondary,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
+                )
+                if (tab.audible || tab.muted) {
+                    IconButtonSmall(
+                        if (tab.muted) Icons.AutoMirrored.Outlined.VolumeOff else Icons.AutoMirrored.Outlined.VolumeUp,
+                        if (tab.muted) strings.unmuteSite else strings.muteSite,
+                        size = 22.dp, iconSize = 14.dp, tag = "browser_tab_audio"
+                    ) { session.toggleMute(tab) }
+                }
+                if (active || hovered || width >= 120.dp) {
+                    IconButtonSmall(Icons.Outlined.Close, strings.close, size = 22.dp, iconSize = 13.dp, tag = "browser_tab_close", onClick = onClose)
+                }
             }
+        }
+        if (tab.pinned && (tab.audible || tab.muted)) {
+            Icon(
+                if (tab.muted) Icons.AutoMirrored.Outlined.VolumeOff else Icons.AutoMirrored.Outlined.VolumeUp, null,
+                tint = TextSecondary,
+                modifier = Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 4.dp).size(10.dp)
+            )
+        }
+        if (groupColor != null) {
+            // Group colour runs under its tabs, as in desktop browsers
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(2.dp).background(groupColor))
         }
         if (separator) {
             Box(Modifier.align(Alignment.CenterEnd).width(1.dp).height(16.dp).background(Color(0x22FFFFFF)))
         }
+        TabMenu(session, tab, strings, expanded = menu) { menu = false }
     }
+}
+
+@Composable
+private fun TabMenu(session: BrowserSession, tab: BrowserTab, strings: BrowserStrings, expanded: Boolean, onDismiss: () -> Unit) {
+    FluentMenu(expanded = expanded, onDismiss = onDismiss) {
+        val act = { f: () -> Unit -> { onDismiss(); f() } }
+        MenuRow(Icons.Outlined.Add, strings.newTabRight, "", onClick = act { session.newTab(after = tab) })
+        MenuRow(Icons.Outlined.Refresh, strings.reload, "", enabled = !tab.isNewTab, onClick = act { session.select(tab); session.reloadOrStop(tab) })
+        MenuRow(Icons.Outlined.ContentCopy, strings.duplicateTab, "", enabled = !tab.isNewTab, onClick = act { session.duplicate(tab) })
+        MenuRow(Icons.Outlined.PushPin, if (tab.pinned) strings.unpinTab else strings.pinTab, "", onClick = act { session.setPinned(tab, !tab.pinned) })
+        MenuRow(
+            if (tab.muted) Icons.AutoMirrored.Outlined.VolumeUp else Icons.AutoMirrored.Outlined.VolumeOff,
+            if (tab.muted) strings.unmuteSite else strings.muteSite, "",
+            onClick = act { session.toggleMute(tab) }
+        )
+        MenuDivider()
+        MenuRow(Icons.Outlined.Tab, strings.addToNewGroup, "", onClick = act { session.addToNewGroup(tab) })
+        session.groups.filter { it.id != tab.groupId }.forEach { g ->
+            MenuRow(Icons.Outlined.Circle, "${strings.addToGroup}: ${g.name.ifBlank { strings.unnamedGroup }}", "", tint = Color(g.color.argb), onClick = act { session.addToGroup(tab, g) })
+        }
+        if (tab.groupId != null) MenuRow(Icons.Outlined.Remove, strings.removeFromGroup, "", onClick = act { session.removeFromGroup(tab) })
+        MenuDivider()
+        MenuRow(Icons.AutoMirrored.Outlined.PlaylistAdd, strings.addToReadingList, "", enabled = !tab.isNewTab && !session.isInReadingList(tab.url), onClick = act { session.addToReadingList(tab) })
+        MenuDivider()
+        MenuRow(Icons.Outlined.Close, strings.close, "Ctrl+W", onClick = act { session.closeTab(tab) })
+        MenuRow(Icons.Outlined.Close, strings.closeOtherTabs, "", enabled = session.tabs.size > 1, onClick = act { session.closeOtherTabs(tab) })
+        MenuRow(Icons.Outlined.Close, strings.closeTabsRight, "", enabled = session.tabs.last() !== tab, onClick = act { session.closeTabsToRight(tab) })
+        MenuRow(Icons.Outlined.Restore, strings.reopenClosedTab, "Ctrl+Shift+T", enabled = session.canReopenClosedTab, onClick = act { session.reopenClosedTab() })
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun GroupChip(session: BrowserSession, group: TabGroup, strings: BrowserStrings) {
+    var menu by remember { mutableStateOf(false) }
+    val color = Color(group.color.argb)
+    Box(Modifier.height(34.dp).padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
+        Row(
+            Modifier
+                .padding(bottom = 2.dp)
+                .height(22.dp)
+                .widthIn(min = 22.dp, max = 160.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(color)
+                .onSecondaryClick { menu = true }
+                .combinedClickable(onLongClick = { menu = true }) { session.toggleCollapsed(group) }
+                .semantics { contentDescription = group.name.ifBlank { strings.unnamedGroup } }
+                .testTag("browser_group")
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (group.name.isNotBlank()) {
+                Text(group.name, color = Color(0xFF111111), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (group.collapsed) {
+                Text(
+                    session.tabsIn(group).size.toString(),
+                    color = Color(0xFF111111), fontSize = 11.sp,
+                    modifier = Modifier.padding(start = if (group.name.isNotBlank()) 6.dp else 0.dp)
+                )
+            }
+        }
+        FluentMenu(expanded = menu, onDismiss = { menu = false }) {
+            var name by remember(group.id) { mutableStateOf(group.name) }
+            Box(Modifier.padding(horizontal = 12.dp, vertical = 6.dp).width(220.dp)) {
+                SearchField(name, strings.groupName, Modifier.fillMaxWidth().testTag("group_name"), icon = null) {
+                    name = it.take(40)
+                    group.name = name
+                }
+            }
+            Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                GroupColor.entries.forEach { c ->
+                    Box(
+                        Modifier
+                            .size(20.dp)
+                            .clip(CircleShape)
+                            .background(Color(c.argb))
+                            .border(2.dp, if (c == group.color) TextPrimary else Color.Transparent, CircleShape)
+                            .clickable { group.color = c }
+                    )
+                }
+            }
+            MenuDivider()
+            MenuRow(Icons.Outlined.Add, strings.newTabRight, "") { menu = false; session.newTab(after = session.tabsIn(group).last()) }
+            MenuRow(Icons.Outlined.LayersClear, strings.ungroup, "") { menu = false; session.ungroup(group) }
+            MenuRow(Icons.Outlined.Close, strings.closeGroup, "") { menu = false; session.closeGroup(group) }
+        }
+    }
+}
+
+/** Windows 11 style context / overflow menu surface. */
+@Composable
+private fun FluentMenu(expanded: Boolean, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(8.dp),
+        containerColor = Surface,
+        border = androidx.compose.foundation.BorderStroke(1.dp, SurfaceBorder),
+        modifier = Modifier.widthIn(min = 240.dp),
+        content = content
+    )
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -307,6 +499,7 @@ fun BrowserContent(session: BrowserSession, strings: BrowserStrings) {
         val active = session.activeTab
         when {
             active == null -> false
+            ctrl && shift && e.keyCode == KeyEvent.KEYCODE_T -> { session.reopenClosedTab(); true }
             ctrl && e.keyCode == KeyEvent.KEYCODE_T -> { session.newTab(); addressFocus.requestFocus(); true }
             ctrl && e.keyCode == KeyEvent.KEYCODE_W -> { session.closeTab(active); true }
             ctrl && e.keyCode == KeyEvent.KEYCODE_TAB -> { session.nextTab(if (shift) -1 else 1); true }
@@ -378,6 +571,7 @@ fun BrowserContent(session: BrowserSession, strings: BrowserStrings) {
                     SidePanelFrame(
                         title = when (p) {
                             SidePanel.FAVORITES -> strings.favorites
+                            SidePanel.READING_LIST -> strings.readingList
                             SidePanel.HISTORY -> strings.history
                             SidePanel.EXTENSIONS -> strings.extensions
                             SidePanel.SOURCE -> strings.viewSource
@@ -385,6 +579,7 @@ fun BrowserContent(session: BrowserSession, strings: BrowserStrings) {
                         },
                         icon = when (p) {
                             SidePanel.FAVORITES -> Icons.Outlined.CollectionsBookmark
+                            SidePanel.READING_LIST -> Icons.AutoMirrored.Outlined.ChromeReaderMode
                             SidePanel.HISTORY -> Icons.Outlined.History
                             SidePanel.EXTENSIONS -> Icons.Outlined.Extension
                             SidePanel.SOURCE -> Icons.Outlined.Code
@@ -397,6 +592,7 @@ fun BrowserContent(session: BrowserSession, strings: BrowserStrings) {
                     ) {
                         when (p) {
                             SidePanel.FAVORITES -> FavoritesPanel(session, strings) { session.navigate(tab, it); panel = null }
+                            SidePanel.READING_LIST -> ReadingListPanel(session, strings) { session.navigate(tab, it); panel = null }
                             SidePanel.HISTORY -> HistoryPanel(session, strings) { session.navigate(tab, it); panel = null }
                             SidePanel.EXTENSIONS -> ExtensionsPanel(session, strings) { url -> session.newTab(url); panel = null }
                             SidePanel.SOURCE -> SourcePanel(source)
@@ -480,10 +676,16 @@ private fun Toolbar(
                     ZoomRow(strings, tab.zoom, enabled = !tab.isNewTab) { session.setZoom(tab, it) }
                     MenuDivider()
                     MenuRow(Icons.Outlined.CollectionsBookmark, strings.favorites, "Ctrl+Shift+O") { menu = false; onPanel(SidePanel.FAVORITES) }
+                    MenuRow(Icons.AutoMirrored.Outlined.ChromeReaderMode, strings.readingList, "") { menu = false; onPanel(SidePanel.READING_LIST) }
                     MenuRow(Icons.Outlined.History, strings.history, "Ctrl+H") { menu = false; onPanel(SidePanel.HISTORY) }
+                    MenuRow(Icons.Outlined.Restore, strings.reopenClosedTab, "Ctrl+Shift+T", enabled = session.canReopenClosedTab) { menu = false; session.reopenClosedTab() }
                     MenuRow(Icons.Outlined.FileDownload, strings.downloads, "Ctrl+J") { menu = false; onDownloads() }
                     MenuRow(Icons.Outlined.Extension, strings.extensions, "") { menu = false; onPanel(SidePanel.EXTENSIONS) }
                     MenuDivider()
+                    MenuRow(Icons.AutoMirrored.Outlined.PlaylistAdd, strings.addToReadingList, "", enabled = !tab.isNewTab && !session.isInReadingList(tab.url)) {
+                        menu = false
+                        session.addToReadingList(tab)
+                    }
                     MenuRow(Icons.Outlined.Print, strings.print, "Ctrl+P", enabled = !tab.isNewTab) { menu = false; session.print(tab, context) }
                     MenuRow(Icons.Outlined.FindInPage, strings.findOnPage, "Ctrl+F", enabled = !tab.isNewTab) { menu = false; onFind() }
                     MenuRow(Icons.Outlined.DesktopWindows, strings.desktopSite, "", checked = tab.desktopMode) {
@@ -875,6 +1077,41 @@ private fun FavoritesPanel(session: BrowserSession, strings: BrowserStrings, onO
 }
 
 @Composable
+private fun ReadingListPanel(session: BrowserSession, strings: BrowserStrings, onOpen: (String) -> Unit) {
+    if (session.readingList.isEmpty()) {
+        EmptyState(Icons.AutoMirrored.Outlined.ChromeReaderMode, strings.noReadingList)
+        return
+    }
+    val (read, unread) = session.readingList.partition { it.read }
+    LazyColumn(Modifier.fillMaxSize().padding(4.dp).testTag("reading_list")) {
+        listOf(strings.unread to unread, strings.readItems to read).forEach { (label, list) ->
+            if (list.isEmpty()) return@forEach
+            item(key = "h_$label") { SectionLabel(label) }
+            items(list, key = { it.url }) { item ->
+                HoverBox(
+                    onClick = { session.setRead(item, true); onOpen(item.url) },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                ) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        SiteIcon(session, item.url, 18.dp)
+                        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                            Text(item.title, color = if (item.read) TextSecondary else TextPrimary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(displayHost(item.url), color = Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        IconButtonSmall(
+                            if (item.read) Icons.Outlined.MarkEmailUnread else Icons.Outlined.DoneAll,
+                            if (item.read) strings.markUnread else strings.markRead,
+                            size = 28.dp, iconSize = 16.dp, tag = "reading_toggle"
+                        ) { session.setRead(item, !item.read) }
+                        IconButtonSmall(Icons.Outlined.Delete, strings.remove, size = 28.dp, iconSize = 16.dp) { session.removeFromReadingList(item) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun HistoryPanel(session: BrowserSession, strings: BrowserStrings, onOpen: (String) -> Unit) {
     var filter by remember { mutableStateOf("") }
     val items = session.history.filter {
@@ -914,13 +1151,13 @@ private fun HistoryPanel(session: BrowserSession, strings: BrowserStrings, onOpe
 }
 
 @Composable
-private fun SearchField(value: String, hint: String, modifier: Modifier, onChange: (String) -> Unit) {
+private fun SearchField(value: String, hint: String, modifier: Modifier, icon: ImageVector? = Icons.Outlined.Search, onChange: (String) -> Unit) {
     Row(
         modifier.height(32.dp).clip(RoundedCornerShape(6.dp)).background(FieldBg).border(1.dp, FieldBorder, RoundedCornerShape(6.dp)).padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(Icons.Outlined.Search, null, tint = Muted, modifier = Modifier.size(15.dp))
-        Box(Modifier.weight(1f).padding(start = 8.dp), contentAlignment = Alignment.CenterStart) {
+        if (icon != null) Icon(icon, null, tint = Muted, modifier = Modifier.size(15.dp))
+        Box(Modifier.weight(1f).padding(start = if (icon != null) 8.dp else 0.dp), contentAlignment = Alignment.CenterStart) {
             if (value.isEmpty()) Text(hint, color = Muted, fontSize = 12.sp)
             BasicTextField(
                 value = value, onValueChange = onChange, singleLine = true,
@@ -1265,6 +1502,7 @@ private fun MenuRow(
     shortcut: String,
     enabled: Boolean = true,
     checked: Boolean = false,
+    tint: Color? = null,
     onClick: () -> Unit,
 ) {
     val hover = remember { MutableInteractionSource() }
@@ -1280,8 +1518,7 @@ private fun MenuRow(
             .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        val tint = if (enabled) TextSecondary else Color(0x55FFFFFF)
-        Icon(icon, null, tint = tint, modifier = Modifier.size(16.dp))
+        Icon(icon, null, tint = if (enabled) tint ?: TextSecondary else Color(0x55FFFFFF), modifier = Modifier.size(16.dp))
         Text(
             label,
             color = if (enabled) TextPrimary else Color(0x66FFFFFF),

@@ -7,6 +7,15 @@ data class Bookmark(val title: String, val url: String, val added: Long = 0L)
 
 data class HistoryEntry(val title: String, val url: String, val time: Long)
 
+/** An article saved for later. */
+data class ReadingItem(val title: String, val url: String, val added: Long, val read: Boolean = false)
+
+/** Colours a tab group can take (Windows accent palette). */
+enum class GroupColor(val argb: Long) {
+    BLUE(0xFF4CC2FF), GREEN(0xFF6CCB5F), YELLOW(0xFFFFC83D), ORANGE(0xFFFF8C64),
+    RED(0xFFFF99A4), PINK(0xFFE48BD9), PURPLE(0xFFB4A0FF), CYAN(0xFF4FD8E0), GREY(0xFFA0A0A0),
+}
+
 enum class SearchEngine(val label: String, val queryUrl: String) {
     GOOGLE("Google", "https://www.google.com/search?q="),
     BING("Bing", "https://www.bing.com/search?q="),
@@ -142,7 +151,8 @@ fun addressToUrl(input: String, engine: SearchEngine): String {
     if (text.isEmpty()) return ""
     val lower = text.lowercase()
     if (lower.startsWith("http://") || lower.startsWith("https://") || lower.startsWith("file://") ||
-        lower.startsWith("about:") || lower.startsWith("data:") || lower.startsWith("javascript:")
+        lower.startsWith("about:") || lower.startsWith("data:") || lower.startsWith("javascript:") ||
+        lower.startsWith("content://")
     ) return text
     val looksLikeHost = !text.contains(' ') && (
         Regex("""^[\w-]+(\.[\w-]+)+(:\d+)?(/.*)?$""").matches(text) ||

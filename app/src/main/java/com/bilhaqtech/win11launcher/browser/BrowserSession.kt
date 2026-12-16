@@ -10,8 +10,13 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
+import android.app.Activity
+import android.content.ContextWrapper
+import android.view.DragEvent
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
+import android.webkit.JavascriptInterface
 import android.webkit.CookieManager
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
@@ -47,11 +52,23 @@ class BrowserTab(val id: Long, initialUrl: String) {
     var findMatches by mutableIntStateOf(0)
     var findActive by mutableIntStateOf(0)
     var zoom by mutableIntStateOf(100)
+    var pinned by mutableStateOf(false)
+    var groupId by mutableStateOf<Long?>(null)
+    /** The page is playing sound (reported by the page's media elements). */
+    var audible by mutableStateOf(false)
+    var muted by mutableStateOf(false)
     internal var webView: WebView? = null
 
     /** The new-tab page is drawn natively, not as a web page. */
     val isNewTab: Boolean get() = url.isEmpty()
     val isLoading: Boolean get() = progress < 100
+}
+
+/** A named, coloured set of tabs kept next to each other in the strip. */
+class TabGroup(val id: Long, name: String, color: GroupColor) {
+    var name by mutableStateOf(name)
+    var color by mutableStateOf(color)
+    var collapsed by mutableStateOf(false)
 }
 
 /** What the user is asked about by a page (file upload, userscript install). */
@@ -74,6 +91,9 @@ class BrowserSession(context: Context) {
     val bookmarks = mutableStateListOf<Bookmark>().apply { addAll(store.loadBookmarks()) }
     val history = mutableStateListOf<HistoryEntry>().apply { addAll(store.loadHistory()) }
     val scripts = mutableStateListOf<UserScript>().apply { addAll(store.loadScripts()) }
+    val readingList = mutableStateListOf<ReadingItem>().apply { addAll(store.loadReadingList()) }
+    val groups = mutableStateListOf<TabGroup>()
+    private val closedTabs = ArrayDeque<String>()
     var settings by mutableStateOf(store.loadSettings())
         private set
     // ---- Google account and sync ----
@@ -186,6 +206,7 @@ class BrowserSession(context: Context) {
         bookmarks.clear(); bookmarks.addAll(store.loadBookmarks())
         history.clear(); history.addAll(store.loadHistory())
         scripts.clear(); scripts.addAll(store.loadScripts())
+        readingList.clear(); readingList.addAll(store.loadReadingList())
         settings = store.loadSettings()
         return true
     }
@@ -291,9 +312,18 @@ class BrowserSession(context: Context) {
 
     // ---- Tabs ----
 
-    fun newTab(url: String = "", select: Boolean = true): BrowserTab {
+    fun newTab(url: String = "", select: Boolean = true, after: BrowserTab? = null): BrowserTab {
         val tab = BrowserTab(nextId++, url).also { it.desktopMode = settings.desktopMode }
-        tabs.add(if (select) tabs.size else (activeIndex + 1).coerceAtMost(tabs.size), tab)
+        val at = when {
+            after != null -> tabs.indexOf(after) + 1
+            select -> tabs.size
+            else -> activeIndex + 1
+        }.coerceIn(0, tabs.size)
+        val activeTab = activeTab
+        tabs.add(at, tab)
+        // A tab opened inside a group joins it, like in desktop browsers
+        if (after != null && after.groupId != null) tab.groupId = after.groupId
+        arrange(activeTab)
         if (select) select(tabs.indexOf(tab))
         return tab
     }
@@ -302,15 +332,24 @@ class BrowserSession(context: Context) {
         if (index !in tabs.indices) return
         tabs.getOrNull(activeIndex)?.webView?.onPause()
         activeIndex = index
-        tabs[index].webView?.onResume()
+        val tab = tabs[index]
+        groupOf(tab)?.collapsed = false
+        tab.webView?.onResume()
     }
+
+    fun select(tab: BrowserTab) = select(tabs.indexOf(tab))
 
     fun closeTab(tab: BrowserTab) {
         val index = tabs.indexOf(tab)
         if (index == -1) return
         val wasActive = index == activeIndex
+        if (!tab.isNewTab && !tab.url.startsWith("about:")) {
+            closedTabs.addLast(tab.url)
+            while (closedTabs.size > MAX_CLOSED) closedTabs.removeFirst()
+        }
         tab.webView?.destroy()
         tabs.removeAt(index)
+        dropEmptyGroups()
         if (tabs.isEmpty()) {
             activeIndex = 0
             newTab()
@@ -321,11 +360,168 @@ class BrowserSession(context: Context) {
             wasActive -> index.coerceAtMost(tabs.lastIndex)
             else -> activeIndex
         }
+        groupOf(tabs[activeIndex])?.collapsed = false
         tabs[activeIndex].webView?.onResume()
+    }
+
+    fun closeOtherTabs(keep: BrowserTab) = tabs.filter { it !== keep && !it.pinned }.forEach { closeTab(it) }
+
+    fun closeTabsToRight(of: BrowserTab) {
+        val i = tabs.indexOf(of)
+        if (i >= 0) tabs.drop(i + 1).filter { !it.pinned }.forEach { closeTab(it) }
+    }
+
+    /** Ctrl+Shift+T: brings back the last closed tab. */
+    fun reopenClosedTab(): Boolean {
+        val url = closedTabs.removeLastOrNull() ?: return false
+        newTab(url)
+        return true
+    }
+
+    val canReopenClosedTab: Boolean get() = closedTabs.isNotEmpty()
+
+    fun duplicate(tab: BrowserTab) {
+        val copy = newTab(tab.url, select = true, after = tab)
+        copy.zoom = tab.zoom
+        copy.desktopMode = tab.desktopMode
     }
 
     fun nextTab(step: Int = 1) {
         if (tabs.isNotEmpty()) select(((activeIndex + step) % tabs.size + tabs.size) % tabs.size)
+    }
+
+    // ---- Pinning, groups and mute ----
+
+    fun setPinned(tab: BrowserTab, pinned: Boolean) {
+        val active = activeTab
+        tab.pinned = pinned
+        if (pinned) tab.groupId = null
+        tabs.remove(tab)
+        // Pinned tabs go to the end of the pinned run; unpinned ones right after it
+        tabs.add(tabs.count { it.pinned }, tab)
+        dropEmptyGroups()
+        arrange(active)
+    }
+
+    fun groupOf(tab: BrowserTab): TabGroup? = tab.groupId?.let { id -> groups.firstOrNull { it.id == id } }
+
+    fun tabsIn(group: TabGroup): List<BrowserTab> = tabs.filter { it.groupId == group.id }
+
+    fun addToNewGroup(tab: BrowserTab): TabGroup {
+        val used = groups.map { it.color }.toSet()
+        val color = GroupColor.entries.firstOrNull { it !in used } ?: GroupColor.entries[groups.size % GroupColor.entries.size]
+        val group = TabGroup(nextId++, "", color)
+        groups.add(group)
+        addToGroup(tab, group)
+        return group
+    }
+
+    fun addToGroup(tab: BrowserTab, group: TabGroup) {
+        val active = activeTab
+        tab.pinned = false
+        tab.groupId = group.id
+        group.collapsed = false
+        // Move next to the group's other tabs
+        val last = tabs.indexOfLast { it.groupId == group.id && it !== tab }
+        if (last >= 0) {
+            tabs.remove(tab)
+            tabs.add(tabs.indexOfLast { it.groupId == group.id } + 1, tab)
+        }
+        dropEmptyGroups()
+        arrange(active)
+    }
+
+    fun removeFromGroup(tab: BrowserTab) {
+        val group = groupOf(tab) ?: return
+        val active = activeTab
+        tab.groupId = null
+        tabs.remove(tab)
+        // Lands just right of the group it left
+        tabs.add((tabs.indexOfLast { it.groupId == group.id } + 1).coerceAtLeast(tabs.count { it.pinned }), tab)
+        dropEmptyGroups()
+        arrange(active)
+    }
+
+    fun ungroup(group: TabGroup) {
+        tabs.forEach { if (it.groupId == group.id) it.groupId = null }
+        groups.remove(group)
+    }
+
+    fun closeGroup(group: TabGroup) = tabsIn(group).forEach { closeTab(it) }
+
+    /** Collapsing hides the group's tabs behind its chip; the active tab moves out of it first. */
+    fun toggleCollapsed(group: TabGroup) {
+        if (!group.collapsed && activeTab?.groupId == group.id) {
+            val outside = tabs.indexOfFirst { it.groupId != group.id }
+            if (outside == -1) return
+            select(tabs.indices.filter { tabs[it].groupId != group.id }.minBy { kotlin.math.abs(it - activeIndex) })
+        }
+        group.collapsed = !group.collapsed
+    }
+
+    fun toggleMute(tab: BrowserTab) {
+        tab.muted = !tab.muted
+        tab.webView?.evaluateJavascript(BrowserScripts.mute(tab.muted), null)
+    }
+
+    private fun dropEmptyGroups() {
+        groups.removeAll { g -> tabs.none { it.groupId == g.id } }
+    }
+
+    /** Keeps pinned tabs first and each group's tabs side by side, then restores the selection. */
+    private fun arrange(keepActive: BrowserTab?) {
+        val pinned = tabs.filter { it.pinned }
+        val rest = tabs.filter { !it.pinned }
+        val ordered = ArrayList<BrowserTab>(tabs.size)
+        ordered += pinned
+        val placed = HashSet<Long>()
+        for (t in rest) {
+            val g = t.groupId
+            if (g == null) ordered += t
+            else if (placed.add(g)) ordered += rest.filter { it.groupId == g }
+        }
+        if (ordered != tabs.toList()) {
+            tabs.clear()
+            tabs.addAll(ordered)
+        }
+        keepActive?.let { k -> tabs.indexOf(k).takeIf { it >= 0 }?.let { activeIndex = it } }
+    }
+
+    // ---- Reading list ----
+
+    fun isInReadingList(url: String) = readingList.any { it.url == url }
+
+    fun addToReadingList(tab: BrowserTab) {
+        if (tab.isNewTab || isInReadingList(tab.url)) return
+        readingList.add(0, ReadingItem(tab.title.ifBlank { displayHost(tab.url) }, tab.url, System.currentTimeMillis()))
+        store.saveReadingList(readingList)
+        requestSync()
+    }
+
+    fun setRead(item: ReadingItem, read: Boolean) {
+        val i = readingList.indexOfFirst { it.url == item.url }
+        if (i < 0) return
+        // Re-stamped so the change wins when merged with another device
+        readingList[i] = item.copy(read = read, added = System.currentTimeMillis())
+        store.saveReadingList(readingList)
+        requestSync()
+    }
+
+    fun removeFromReadingList(item: ReadingItem) {
+        readingList.removeAll { it.url == item.url }
+        store.markReadingRemoved(item.url)
+        store.saveReadingList(readingList)
+        requestSync()
+    }
+
+    // ---- Dropped files and links ----
+
+    /** Opens something dragged onto the browser: a file (content: URI), a link or plain text. */
+    fun openDropped(uri: Uri?, text: CharSequence?) {
+        when {
+            uri != null -> newTab(uri.toString())
+            !text.isNullOrBlank() -> newTab(addressToUrl(text.toString().trim().lineSequence().first(), settings.searchEngine))
+        }
     }
 
     /** Window minimized / restored. */
@@ -338,6 +534,7 @@ class BrowserSession(context: Context) {
         exitFullscreen()
         tabs.forEach { it.webView?.destroy() }
         tabs.clear()
+        groups.clear()
         activeIndex = 0
         newTab()
     }
@@ -547,6 +744,32 @@ class BrowserSession(context: Context) {
             tab.findMatches = count
         }
         wv.setDownloadListener { url, userAgent, disposition, mimeType, _ -> download(url, userAgent, disposition, mimeType) }
+        // Ctrl + mouse wheel / touchpad scroll zooms the page
+        wv.setOnGenericMotionListener { _, e ->
+            if (e.action == MotionEvent.ACTION_SCROLL && e.metaState and KeyEvent.META_CTRL_ON != 0) {
+                val v = e.getAxisValue(MotionEvent.AXIS_VSCROLL)
+                if (v != 0f) setZoom(tab, tab.zoom + if (v > 0) 10 else -10)
+                true
+            } else false
+        }
+        // Files dragged in from other apps open in a new tab; text drops into fields stay with the page
+        wv.setOnDragListener { v, e ->
+            when (e.action) {
+                DragEvent.ACTION_DRAG_STARTED -> e.clipDescription?.let { d ->
+                    (0 until d.mimeTypeCount).any { !d.getMimeType(it).startsWith("text/") }
+                } ?: false
+                DragEvent.ACTION_DROP -> {
+                    val uri = e.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
+                    if (uri == null) false else {
+                        (v.context.findActivity())?.requestDragAndDropPermissions(e)
+                        openDropped(uri, null)
+                        true
+                    }
+                }
+                else -> true
+            }
+        }
+        wv.addJavascriptInterface(TabBridge(tab), "W11Tab")
         wv.webViewClient = Client(tab)
         wv.webChromeClient = Chrome(tab)
         tab.webView = wv
@@ -573,7 +796,16 @@ class BrowserSession(context: Context) {
         }
     }
 
+    /** Lets a page report whether it is playing sound (for the speaker icon in its tab). */
+    private inner class TabBridge(private val tab: BrowserTab) {
+        @JavascriptInterface
+        fun audio(playing: Boolean) { main.post { tab.audible = playing } }
+    }
+
     private fun injectExtensions(wv: WebView, url: String, documentStart: Boolean) {
+        if (!url.startsWith("http") && !url.startsWith("content:") && !url.startsWith("file:")) return
+        wv.evaluateJavascript(BrowserScripts.AUDIO_WATCH, null)
+        if (tabFor(wv)?.muted == true) wv.evaluateJavascript(BrowserScripts.mute(true), null)
         if (!url.startsWith("http")) return
         val ext = settings.enabledExtensions
         if (!documentStart) {
@@ -584,6 +816,8 @@ class BrowserSession(context: Context) {
         scripts.filter { it.enabled && it.appliesTo(url) && (it.runAt == RunAt.DOCUMENT_START) == documentStart }
             .forEach { wv.evaluateJavascript(BrowserScripts.wrapUserScript(it), null) }
     }
+
+    private fun tabFor(wv: WebView) = tabs.firstOrNull { it.webView === wv }
 
     private fun updateNav(tab: BrowserTab, wv: WebView) {
         tab.canGoBack = wv.canGoBack()
@@ -601,7 +835,7 @@ class BrowserSession(context: Context) {
                 }
                 return false
             }
-            if (scheme == "about" || scheme == "data" || scheme == "javascript" || scheme == "blob") return false
+            if (scheme == "about" || scheme == "data" || scheme == "javascript" || scheme == "blob" || scheme == "content") return false
             // intent:, mailto:, tel:, market: … hand over to the matching app
             runCatching {
                 val intent = if (scheme == "intent") Intent.parseUri(uri.toString(), Intent.URI_INTENT_SCHEME) else Intent(Intent.ACTION_VIEW, uri)
@@ -629,6 +863,7 @@ class BrowserSession(context: Context) {
             tab.url = url
             tab.favicon = favicon
             tab.inspecting = false
+            tab.audible = false
             updateNav(tab, view)
             injectExtensions(view, url, documentStart = true)
         }
@@ -681,7 +916,7 @@ class BrowserSession(context: Context) {
         /** target=_blank / window.open: open as a new tab. */
         override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
             if (!isUserGesture) return false
-            val newTab = newTab(select = true)
+            val newTab = newTab(select = true, after = tab)
             val wv = webViewFor(newTab, view.context)
             newTab.url = "about:blank#loading"
             (resultMsg.obj as WebView.WebViewTransport).webView = wv
@@ -689,4 +924,17 @@ class BrowserSession(context: Context) {
             return true
         }
     }
+
+    private companion object {
+        const val MAX_CLOSED = 25
+    }
+}
+
+internal fun Context.findActivity(): Activity? {
+    var c: Context? = this
+    while (c is ContextWrapper) {
+        if (c is Activity) return c
+        c = c.baseContext
+    }
+    return null
 }

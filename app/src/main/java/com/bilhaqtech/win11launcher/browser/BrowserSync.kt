@@ -164,18 +164,20 @@ object SyncMerge {
         val rt = remote.optJSONObject("tombstones") ?: JSONObject()
         val bmRemoved = maxMap(lt.optJSONObject("bm"), rt.optJSONObject("bm"))
         val usRemoved = maxMap(lt.optJSONObject("us"), rt.optJSONObject("us"))
+        val rlRemoved = maxMap(lt.optJSONObject("rl"), rt.optJSONObject("rl"))
         val histCleared = maxOf(lt.optLong("hist"), rt.optLong("hist"))
-        out.put("tombstones", JSONObject().put("bm", JSONObject(bmRemoved as Map<*, *>)).put("us", JSONObject(usRemoved as Map<*, *>)).put("hist", histCleared))
+        out.put(
+            "tombstones",
+            JSONObject()
+                .put("bm", JSONObject(bmRemoved as Map<*, *>))
+                .put("us", JSONObject(usRemoved as Map<*, *>))
+                .put("rl", JSONObject(rlRemoved as Map<*, *>))
+                .put("hist", histCleared)
+        )
 
-        // Favorites: this device's order first, then ones only the other device has
-        val bookmarks = LinkedHashMap<String, JSONObject>()
-        for (o in objects(local.optJSONArray("bookmarks")) + objects(remote.optJSONArray("bookmarks"))) {
-            val url = o.optString("u")
-            if (url.isBlank()) continue
-            val prev = bookmarks[url]
-            if (prev == null || o.optLong("a") > prev.optLong("a")) bookmarks[url] = o
-        }
-        out.put("bookmarks", JSONArray(bookmarks.values.filter { b -> (bmRemoved[b.getString("u")] ?: -1L) < b.optLong("a") }))
+        // Favorites and reading list: this device's order first, then ones only the other device has
+        out.put("bookmarks", mergeByUrl(local.optJSONArray("bookmarks"), remote.optJSONArray("bookmarks"), bmRemoved))
+        out.put("reading", mergeByUrl(local.optJSONArray("reading"), remote.optJSONArray("reading"), rlRemoved))
 
         // History: union, newest first, after the last "clear history"
         val history = (objects(local.optJSONArray("history")) + objects(remote.optJSONArray("history")))
@@ -205,6 +207,18 @@ object SyncMerge {
         }
         if (settings != null) out.put("settings", settings)
         return out.toString()
+    }
+
+    /** Union by "u"; the newer "a" (added) wins; entries deleted after they were added are dropped. */
+    private fun mergeByUrl(local: JSONArray?, remote: JSONArray?, removed: Map<String, Long>): JSONArray {
+        val items = LinkedHashMap<String, JSONObject>()
+        for (o in objects(local) + objects(remote)) {
+            val url = o.optString("u")
+            if (url.isBlank()) continue
+            val prev = items[url]
+            if (prev == null || o.optLong("a") > prev.optLong("a")) items[url] = o
+        }
+        return JSONArray(items.values.filter { (removed[it.getString("u")] ?: -1L) < it.optLong("a") })
     }
 
     private fun objects(a: JSONArray?): List<JSONObject> =
