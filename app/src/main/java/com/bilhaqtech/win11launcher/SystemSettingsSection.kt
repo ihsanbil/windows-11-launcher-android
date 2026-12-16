@@ -1,5 +1,9 @@
 package com.bilhaqtech.win11launcher
 
+import androidx.compose.runtime.collectAsState
+import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Slider
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ErrorOutline
@@ -198,6 +202,38 @@ private fun AppWindowsSettings(titleBarsEnabled: Boolean) {
         }
         PermissionRow(strings.testWindow, strings.open) {
             WindowMode.start(context, Intent(Settings.ACTION_SETTINGS), forceWindow = true)
+        }
+    }
+}
+
+/** Settings > Personalization > Night light: on/off, strength, and where it applies. */
+@Composable
+fun NightLightSettings() {
+    val strings = LocalStrings.current
+    val context = LocalContext.current
+    val control = LocalNightLight.current
+    val systemWide by NightLight.systemWide.collectAsState()
+    SettingsCard {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.LightMode, contentDescription = null, tint = Color(0xFFF0A040), modifier = Modifier.size(18.dp))
+            Text(strings.nightLight, color = Color.White, fontSize = 12.sp, modifier = Modifier.weight(1f).padding(start = 8.dp))
+            Switch(
+                checked = control.enabled,
+                onCheckedChange = control.onEnabledChange,
+                modifier = Modifier.testTag("night_light_switch"),
+                colors = SwitchDefaults.colors(checkedTrackColor = Color(0xFF4CC2FF), checkedThumbColor = Color(0xFF0B1220))
+            )
+        }
+        Text(strings.nightLightStrength, color = Color(0xFF8FA0B2), fontSize = 11.sp)
+        Slider(
+            value = control.strength,
+            onValueChange = control.onStrengthChange,
+            modifier = Modifier.testTag("night_light_strength"),
+            colors = SliderDefaults.colors(thumbColor = Color(0xFFF0A040), activeTrackColor = Color(0xFFF0A040))
+        )
+        if (control.enabled) {
+            StatusLine(strings.nightLightCoverage, systemWide, if (systemWide) strings.nightLightWholeScreen else strings.nightLightDesktopOnly)
+            if (!systemWide) PermissionRow(strings.nightLightHowTo, strings.allowOverlay) { NightLight.requestOverlayPermission(context) }
         }
     }
 }

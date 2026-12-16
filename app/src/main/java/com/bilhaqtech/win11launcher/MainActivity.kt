@@ -348,6 +348,12 @@ fun Windows11SimulatorApp() {
     val runningAppPackages by AppWindows.running.collectAsState()
     val visibleAppWindows by AppWindows.visible.collectAsState()
     var nightLightEnabled by remember { mutableStateOf(saved?.nightLightEnabled ?: false) }
+    var nightLightStrength by remember { mutableStateOf(NightLight.savedStrength(context)) }
+    val nightLightSystemWide by NightLight.systemWide.collectAsState()
+    // Over every app when Android allows it; re-checked when the user comes back from granting access
+    LaunchedEffect(nightLightEnabled, nightLightStrength) {
+        NightLight.apply(context, nightLightEnabled, nightLightStrength)
+    }
     var isShuttingDown by remember { mutableStateOf(false) }
 
     // While another launcher is the home app, Home (and Android after any crash) goes back to it:
@@ -361,6 +367,8 @@ fun Windows11SimulatorApp() {
                 isDefaultHome = HomeRole.isDefault(context)
                 // Back on the desktop: forget apps that quit while we were away
                 AppWindows.pruneExited(context)
+                // Overlay access may have just been granted in Settings
+                NightLight.apply(context, nightLightEnabled, nightLightStrength)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -750,7 +758,15 @@ fun Windows11SimulatorApp() {
         Toast.makeText(context, strings.fileAddedToast(app.label), Toast.LENGTH_SHORT).show()
     }
 
-    CompositionLocalProvider(LocalStrings provides strings) {
+    CompositionLocalProvider(
+        LocalStrings provides strings,
+        LocalNightLight provides NightLightControl(
+            enabled = nightLightEnabled,
+            strength = nightLightStrength,
+            onEnabledChange = { nightLightEnabled = it },
+            onStrengthChange = { nightLightStrength = it; NightLight.saveStrength(context, it) },
+        ),
+    ) {
     // Container filling full screen
     Box(
         modifier = Modifier
@@ -1257,11 +1273,12 @@ fun Windows11SimulatorApp() {
         }
 
         // 8. Night light: warm tint over the desktop
-        if (nightLightEnabled) {
+        // (only when the system-wide layer can't be shown; otherwise it already covers the desktop)
+        if (nightLightEnabled && !nightLightSystemWide) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0x35E0A124)) // translucent amber filter (purely visual, touches pass through)
+                    .background(Color(NightLight.tintColor(nightLightStrength))) // purely visual, touches pass through
             )
         }
 
@@ -2228,6 +2245,7 @@ fun SettingsWindowContent(
             listOf(IconSize.SMALL to strings.small, IconSize.MEDIUM to strings.medium, IconSize.LARGE to strings.large)
                 .forEach { (size, label) -> SettingsChoiceChip(label, size == iconSize) { onIconSizeChange(size) } }
         }
+        NightLightSettings()
 
         // Core system info inside settings
         Text(strings.aboutSystem, color = Color(0xFF00ADEF), fontSize = 13.sp, fontWeight = FontWeight.Bold)

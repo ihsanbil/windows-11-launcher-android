@@ -446,11 +446,13 @@ class WinPowerService : AccessibilityService() {
         captions = WindowCaptionController(this)
         instance = this
         captions.onWindowsChanged()
+        NightLight.onServiceConnected(this)
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
         if (::captions.isInitialized) captions.destroy()
         instance = null
+        NightLight.onServiceGone()
         return super.onUnbind(intent)
     }
 
