@@ -78,6 +78,25 @@ class TabletDesktopTest {
   }
 
   @Test
+  fun back_minimizes_a_window_instead_of_closing_it() {
+    var back: androidx.activity.OnBackPressedDispatcher? = null
+    composeTestRule.setContent {
+      back = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+      Win11Theme { Windows11SimulatorApp() }
+    }
+    composeTestRule.onNodeWithTag("taskbar_terminal").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("terminal", useUnmergedTree = true).assertIsDisplayed()
+
+    composeTestRule.runOnIdle { back!!.onBackPressed() }
+    composeTestRule.onAllNodesWithTag("terminal", useUnmergedTree = true).assertCountEquals(0)
+
+    // Still running: the taskbar brings it back
+    composeTestRule.onNodeWithTag("taskbar_terminal").performClick()
+    composeTestRule.onNodeWithTag("terminal", useUnmergedTree = true).assertIsDisplayed()
+  }
+
+  @Test
   fun night_light_does_not_block_touches() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     DesktopStore(context)

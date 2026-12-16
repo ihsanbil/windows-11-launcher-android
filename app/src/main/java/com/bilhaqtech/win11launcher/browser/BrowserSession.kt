@@ -72,6 +72,8 @@ class BrowserTab(val id: Long, initialUrl: String) {
     /** When the tab was last in front, for Memory Saver. */
     internal var lastActive = System.currentTimeMillis()
     internal var savedState: Bundle? = null
+    /** Bumped when the page's renderer died, so the window builds a fresh WebView for it. */
+    var renderer by mutableIntStateOf(0)
     internal var webView: WebView? = null
 
     /** The new-tab page is drawn natively, not as a web page. */
@@ -899,6 +901,24 @@ class BrowserSession(context: Context, val profile: BrowserProfile = BrowserProf
     }
 
     private inner class Client(private val tab: BrowserTab) : WebViewClient() {
+        /**
+         * A page's renderer crashed or was killed for memory. Without this, WebView takes the whole
+         * app down with it, which here would be the home screen. The tab loads again instead.
+         */
+        @android.annotation.TargetApi(26)
+        override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+            if (tab.webView === view) {
+                (view.parent as? ViewGroup)?.removeView(view)
+                tab.webView = null
+                tab.savedState = null
+                tab.progress = 100
+                tab.audible = false
+                if (tab === activeTab) tab.renderer++ else tab.sleeping = true
+            }
+            view.destroy()
+            return true
+        }
+
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val uri = request.url
             val scheme = uri.scheme?.lowercase()

@@ -585,7 +585,7 @@ fun BrowserContent(session: BrowserSession, strings: BrowserStrings) {
                 if (tab.isNewTab) {
                     NewTabPage(session, strings) { input -> session.navigate(tab, input) }
                 } else {
-                    key(tab.id) {
+                    key(tab.id, tab.renderer) {
                         AndroidView(
                             factory = { ctx ->
                                 session.webViewFor(tab, ctx).also { (it.parent as? ViewGroup)?.removeView(it) }

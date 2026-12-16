@@ -262,6 +262,14 @@ fun Windows11SimulatorApp() {
         if (!profile.ephemeral) browserProfiles.lastUsedId = profile.id
     }
     var terminalSession by remember { mutableStateOf<TerminalSession?>(null) }
+    // The activity is going away for good: free pages, timers and the shell instead of leaking them
+    DisposableEffect(Unit) {
+        onDispose {
+            browserSessions.values.forEach { it.closeAll() }
+            browserSessions.clear()
+            terminalSession?.close()
+        }
+    }
     var focusedWindowId by remember { mutableStateOf<String?>(null) }
 
     // Overlay indicators
@@ -344,9 +352,12 @@ fun Windows11SimulatorApp() {
     LaunchedEffect(Unit) {
         while (true) {
             val now = Date()
-            currentSystemTime = SimpleDateFormat("HH:mm", Locale.getDefault()).format(now)
+            // Follows the device's 12/24-hour setting, like the Windows clock follows regional settings
+            val pattern = if (android.text.format.DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm a"
+            currentSystemTime = SimpleDateFormat(pattern, Locale.getDefault()).format(now)
             currentSystemDate = java.text.DateFormat.getDateInstance(java.text.DateFormat.SHORT).format(now)
-            delay(10000) // update every 10s
+            // Wake right as the minute changes instead of polling, so the clock is never late
+            delay(60_000 - System.currentTimeMillis() % 60_000 + 50)
         }
     }
 
@@ -482,7 +493,19 @@ fun Windows11SimulatorApp() {
             isActionCenterOpen -> isActionCenterOpen = false
             isHiddenIconsOpen -> isHiddenIconsOpen = false
             showContextMenu -> showContextMenu = false
-            focusedWindowId != null -> closeWindow(focusedWindowId!!)
+            focusedWindowId != null -> {
+                // Back means "previous page" in the browser; elsewhere it tucks the window away.
+                // It never closes a window, so unsaved text and open tabs are not lost by accident.
+                val id = focusedWindowId!!
+                val session = browserSessions[id]
+                val tab = session?.activeTab
+                val index = openWindows.indexOfFirst { it.id == id }
+                if (session != null && tab != null && !tab.isNewTab) session.back(tab)
+                else if (index != -1) {
+                    openWindows[index] = openWindows[index].copy(isMinimized = true)
+                    focusedWindowId = openWindows.lastOrNull { !it.isMinimized && it.id != id }?.id
+                }
+            }
         }
     }
     LaunchedEffect(Unit) {
@@ -1005,7 +1028,7 @@ fun Windows11SimulatorApp() {
             }
         }
 
-        // 7. Desktop Context Menu Popup (Masaüstü Sağ tık/Basılı Tutma)
+        // 7. Desktop context menu (right-click / long press)
         if (showContextMenu) {
             DesktopContextMenu(
                 offset = contextMenuOffset,
@@ -1040,7 +1063,7 @@ fun Windows11SimulatorApp() {
             )
         }
 
-        // 8. Custom Virtual Night Light Filter Hue (Göz Koruyucu Turuncu Maske)
+        // 8. Night light: warm tint over the desktop
         if (nightLightEnabled) {
             Box(
                 modifier = Modifier
@@ -1054,6 +1077,8 @@ fun Windows11SimulatorApp() {
             WindowsShutdownScreen(
                 onShutdownFinish = {
                     isShuttingDown = false
+                    // Close each window properly so browser tabs and the terminal shell are freed too
+                    openWindows.map { it.id }.forEach(closeWindow)
                     openWindows.clear()
                     focusedWindowId = null
                     LockScreenActivity.show(context)
@@ -1642,7 +1667,7 @@ fun NotepadWindowContent(
     var showNotepadMenu by remember { mutableStateOf(false) }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Notepad Menu Row (Dosya / Düzen / Görünüm)
+        // Notepad menu row (File / Edit / View)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -2077,17 +2102,17 @@ fun DesktopContextMenu(
             colors = CardDefaults.cardColors(containerColor = Color(0xEC121824))
         ) {
             Column(modifier = Modifier.padding(6.dp)) {
-                // Item 1: Yenile (Refresh)
+                // Refresh
                 ContextMenuItem(strings.refresh, onClick = onRefreshDesktop)
 
                 HorizontalDivider(color = Color(0x1AFFFFFF), modifier = Modifier.padding(vertical = 4.dp))
 
-                // Item 2: Yeni Not Defteri
+                // New text document
                 ContextMenuItem(strings.newTextDocument, onClick = onNewNotepadFile)
 
                 HorizontalDivider(color = Color(0x1AFFFFFF), modifier = Modifier.padding(vertical = 4.dp))
 
-                // Item 3: Duvar Kağıdı Değiştir
+                // Wallpaper
                 ContextMenuItem(strings.chooseWallpaper, onClick = { showWallpaperSubMenu = !showWallpaperSubMenu })
                 if (showWallpaperSubMenu) {
                     Column(
@@ -2104,7 +2129,7 @@ fun DesktopContextMenu(
                     }
                 }
 
-                // Item 4: Simge boyutu değiştir
+                // Icon size
                 ContextMenuItem(strings.iconSizeMenu, onClick = { showSizesSubMenu = !showSizesSubMenu })
                 if (showSizesSubMenu) {
                     Column(
