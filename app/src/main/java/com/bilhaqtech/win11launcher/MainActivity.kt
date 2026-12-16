@@ -1031,7 +1031,7 @@ fun Windows11SimulatorApp() {
                         val win = openWindows.getOrNull(index)
                         if (win != null && (win.isMaximized || win.snap != null)) {
                             // Like Windows: dragging a maximized or snapped window restores it under the pointer
-                            val size = defaultWindowSize(screenWidth, screenHeight, window.type)
+                            val size = WindowResize.size(win, screenWidth, screenHeight)
                             val (nx, ny) = with(density) {
                                 clampWindowPosition(
                                     (pointer.x - desktopAreaBounds.left).toDp() - size.width / 2,
@@ -1048,7 +1048,7 @@ fun Windows11SimulatorApp() {
                         if (win != null && !win.isMaximized && win.snap == null) {
                             val (nx, ny) = clampWindowPosition(
                                 win.xDp + dx, win.yDp + dy,
-                                defaultWindowSize(screenWidth, screenHeight, window.type), screenWidth, screenHeight
+                                WindowResize.size(win, screenWidth, screenHeight), screenWidth, screenHeight
                             )
                             openWindows[index] = win.copy(xDp = nx, yDp = ny)
                         }
@@ -1057,6 +1057,19 @@ fun Windows11SimulatorApp() {
                                 (pointer.x - desktopAreaBounds.left).toDp(), (pointer.y - desktopAreaBounds.top).toDp(),
                                 desktopAreaBounds.width.toDp(), desktopAreaBounds.height.toDp()
                             )
+                        }
+                    },
+                    onWindowResize = { edge, dx, dy ->
+                        val index = openWindows.indexOfFirst { it.id == window.id }
+                        val win = openWindows.getOrNull(index)
+                        if (win != null && !win.isMaximized && win.snap == null) {
+                            val size = WindowResize.size(win, screenWidth, screenHeight)
+                            val (x, y) = clampWindowPosition(win.xDp, win.yDp, size, screenWidth, screenHeight)
+                            val b = WindowResize.resize(
+                                WindowBounds(x, y, size.width, size.height), edge, dx, dy,
+                                screenWidth, screenHeight - TaskbarHeight
+                            )
+                            openWindows[index] = win.copy(xDp = b.x, yDp = b.y, widthDp = b.width, heightDp = b.height)
                         }
                     },
                     onWindowDragEnd = { dropped ->
@@ -1688,6 +1701,8 @@ fun DesktopWindowLayer(
     /** Title-bar drags; the pointer is in root coordinates (px). */
     onWindowDragStart: (Offset) -> Unit,
     onWindowDrag: (Dp, Dp, Offset) -> Unit,
+    /** A floating window's edge or corner was dragged. */
+    onWindowResize: (ResizeEdge, Dp, Dp) -> Unit,
     /** True when the drag ended normally (a drop), false when it was cancelled. */
     onWindowDragEnd: (Boolean) -> Unit,
     onDraftChange: (String) -> Unit,
@@ -1710,25 +1725,32 @@ fun DesktopWindowLayer(
     val configuration = LocalConfiguration.current
     val screenWidth = configuration.screenWidthDp.dp
     val screenHeight = configuration.screenHeightDp.dp
-    val windowSize = defaultWindowSize(screenWidth, screenHeight, window.type)
+    val windowSize = WindowResize.size(window, screenWidth, screenHeight)
     // Re-clamp on every layout so windows stay reachable after rotation / split-screen resize.
     val (posX, posY) = clampWindowPosition(window.xDp, window.yDp, windowSize, screenWidth, screenHeight)
     var titleBarOrigin by remember { mutableStateOf(Offset.Zero) }
     var snapFlyoutOpen by remember { mutableStateOf(false) }
 
-    // Maximized and snapped windows fill the desktop area (or their zone of it), above the taskbar
+    // Maximized and snapped windows fill the desktop area (or their zone of it), above the taskbar.
+    // A floating window's box reaches a little past its border on every side, for the resize grips.
+    val floating = !window.isMaximized && window.snap == null
+    val grip = WindowResize.GRIP
     val boxModifier = if (window.isMaximized) {
         Modifier.desktopArea()
     } else if (window.snap != null) {
         Modifier.desktopArea().snapZone(window.snap)
     } else {
         Modifier
-            .offset(x = posX, y = posY)
-            .size(windowSize)
+            .offset(x = posX - grip, y = posY - grip)
+            .size(windowSize.width + grip * 2, windowSize.height + grip * 2)
     }
+    val maximizeToggle by rememberUpdatedState(onMaximizeToggle)
 
+    Box(boxModifier) {
     Card(
-        modifier = boxModifier
+        modifier = Modifier
+            .fillMaxSize()
+            .then(if (floating) Modifier.padding(grip) else Modifier)
             .shadow(if (isFocused) 20.dp else 6.dp, shape = RoundedCornerShape(12.dp))
             .clickable(interactionSource = null, indication = null) { onFocus() }
             .border(
@@ -1755,6 +1777,9 @@ fun DesktopWindowLayer(
                         }
                     )
                     .onGloballyPositioned { titleBarOrigin = it.positionInRoot() }
+                    .testTag("title_bar")
+                    // Double-click the title bar to maximize or restore, as on Windows
+                    .pointerInput(Unit) { detectTapGestures(onDoubleTap = { maximizeToggle() }) }
                     .pointerInput(Unit) {
                         detectDragGestures(
                             onDragStart = { start ->
@@ -1872,6 +1897,8 @@ fun DesktopWindowLayer(
                 }
             }
         }
+    }
+    if (floating) with(WindowResize) { Grips(onStart = onFocus, onResize = onWindowResize) }
     }
 }
 

@@ -31,6 +31,9 @@ data class OpenWindow(
     val isMinimized: Boolean = false,
     /** Snapped to part of the desktop (Snap layouts); null when floating or maximized. */
     val snap: SnapRect? = null,
+    /** Size the user gave it by dragging an edge; null keeps the default for its type. */
+    val widthDp: Dp? = null,
+    val heightDp: Dp? = null,
     val xDp: Dp = 40.dp,
     val yDp: Dp = 100.dp,
     val associatedFileId: String? = null,
