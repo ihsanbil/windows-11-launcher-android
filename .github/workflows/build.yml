@@ -2,7 +2,8 @@ name: Build Android APK
 
 on:
   push:
-    branches: [ "main", "master" ]
+    branches: [ "main", "master", "claude/**" ]
+  pull_request:
   workflow_dispatch:
 
 jobs:
@@ -20,23 +21,26 @@ jobs:
           distribution: 'temurin'
           cache: gradle
 
-      - name: Generate debug.keystore
-        run: |
-          if [ ! -f "debug.keystore" ]; then
-            keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
-          fi
+      # Always sign debug builds with the same key (committed as base64), so a new APK
+      # installs as an update over the previous one instead of failing with a signature conflict.
+      - name: Restore debug.keystore
+        run: base64 -d debug.keystore.base64 > debug.keystore
+
+      - name: Unit tests
+        run: ./gradlew testDebugUnitTest --stacktrace
 
       - name: Build Debug APK
-        run: |
-          if [ -f "./gradlew" ]; then
-            chmod +x gradlew
-            ./gradlew assembleDebug --stacktrace
-          else
-            gradle assembleDebug --stacktrace
-          fi
+        run: ./gradlew assembleDebug --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v6
         with:
           name: Windows11-Launcher-APK
-          path: "**/build/outputs/apk/debug/*.apk"
+          path: app/build/outputs/apk/debug/*.apk
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: test-reports
+          path: app/build/reports/tests/

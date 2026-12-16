@@ -16,3 +16,6 @@
 local.properties
 .env
 debug.keystore
+
+# Build outputs must not be committed
+.build-outputs/

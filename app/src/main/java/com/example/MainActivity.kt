@@ -49,16 +49,28 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.MyApplicationTheme
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -66,62 +78,79 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        hideSystemBars()
         setContent {
             MyApplicationTheme {
                 Windows11SimulatorApp()
             }
         }
     }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        // Some OEM skins (e.g. HiOS on Tecno tablets) bring the bars back after dialogs/toasts.
+        if (hasFocus) hideSystemBars()
+    }
+
+    // Full-screen desktop: the simulated taskbar replaces the system navigation bar.
+    // Swiping from the screen edge shows the system bars temporarily.
+    private fun hideSystemBars() {
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller.hide(WindowInsetsCompat.Type.systemBars())
+    }
 }
 
-@OptIn(ExperimentalAnimationApi::class)
+// Height of the simulated Windows taskbar.
+val TaskbarHeight = 48.dp
+
+// Default (non-maximized) window size, scaled to the screen: compact on phones,
+// roomy on tablets such as an 11" 2000x1200 panel (~1333x800 dp in landscape).
+fun defaultWindowSize(screenWidth: Dp, screenHeight: Dp): DpSize {
+    val width = (screenWidth * 0.45f).coerceIn(320.dp, 640.dp).coerceAtMost(screenWidth - 16.dp)
+    val height = (screenHeight * 0.72f).coerceIn(400.dp, 620.dp).coerceAtMost(screenHeight - TaskbarHeight - 16.dp)
+    return DpSize(width, height)
+}
+
+// Keeps at least the title bar of a window reachable so it can never be dragged out of reach.
+fun clampWindowPosition(x: Dp, y: Dp, size: DpSize, screenWidth: Dp, screenHeight: Dp): Pair<Dp, Dp> {
+    val minVisible = 96.dp
+    val clampedX = x.coerceIn(minVisible - size.width, (screenWidth - minVisible).coerceAtLeast(0.dp))
+    val clampedY = y.coerceIn(0.dp, (screenHeight - TaskbarHeight - 38.dp).coerceAtLeast(0.dp))
+    return clampedX to clampedY
+}
+
+@OptIn(ExperimentalAnimationApi::class, FlowPreview::class, ExperimentalLayoutApi::class)
 @Composable
 fun Windows11SimulatorApp() {
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
+    val screenWidth = configuration.screenWidthDp.dp
+    val screenHeight = configuration.screenHeightDp.dp
+    val store = remember { DesktopStore(context) }
+    val saved = remember { store.load() }
 
-    // Wallpaper and Personalization state
-    var wallpaperTheme by remember { mutableStateOf(WallpaperTheme.BLOOM_DARK) }
-    var iconSize by remember { mutableStateOf(IconSize.MEDIUM) }
+    // Wallpaper and Personalization state (restored from the previous session if any)
+    var wallpaperTheme by remember { mutableStateOf(saved?.wallpaperTheme ?: WallpaperTheme.BLOOM_DARK) }
+    var iconSize by remember { mutableStateOf(saved?.iconSize ?: IconSize.MEDIUM) }
+
+    // UI language (English / Indonesian), defaults to the device language on first launch
+    var language by remember { mutableStateOf(saved?.language ?: AppLanguage.fromSystem()) }
+    val strings = stringsFor(language)
 
     // Desktop virtual file system state
     val desktopFiles = remember {
-        mutableStateListOf(
-            DesktopFile("this_pc", "Bu Bilgisayar", "Sistem Klasörü", isSystem = true, type = DesktopFileType.THIS_PC),
-            DesktopFile("recycle_bin", "Geri Dönüşüm Kutusu", "Geri Dönüşüm Kutusu", isSystem = true, type = DesktopFileType.RECYCLE_BIN),
-            DesktopFile(
-                "readme_txt", 
-                "Beni_Oku.txt", 
-                "Windows 11 Masaüstü Simülatörüne Hoş Geldiniz!\n\n" +
-                        "Bu tamamen çevrimdışı (OFFLINE) çalışan modern bir Jetpack Compose simülatörüdür.\n\n" +
-                        "ÖZELLİKLER:\n" +
-                        "1. Bu Bilgisayar (This PC):\n" +
-                        "   - Çift tıklayarak açabilirsiniz.\n" +
-                        "   - Telefonunuzun modelini, CPU mimarisini, kurulu gerçek RAM miktarını ve Android sürümünü simüle edilmeyen gerçek veriyle gösterir.\n\n" +
-                        "2. Not Defteri (Notepad):\n" +
-                        "   - Metin dosyalarını açıp düzenleyebilir, \"Dosya > Kaydet\" ile değişiklikleri masaüstüne kaydedebilirsiniz.\n" +
-                        "   - Masaüstüne basılı tutarak \"Yeni Not Defteri\" oluşturabilirsiniz.\n\n" +
-                        "3. Geri Dönüşüm Kutusu (Recycle Bin):\n" +
-                        "   - Masaüstündeki txt dosyalarını Not Defteri ile açıp Dosya menüsünden sildiğinizde buraya taşınır.\n" +
-                        "   - Boşalt tuşuna basıldığında boşaltma efekti çalışır ve simgesi boş olarak değişir.\n" +
-                        "   - Kurtar tuşuna tıklandığında silinen dosyalarınızı masaüstüne geri döndürür.\n\n" +
-                        "4. Hesap Makinesi:\n" +
-                        "   - Görev çubuğunda veya Başlat Menüsü'nde yer alır. Tam fonksiyonel aritmetik işlemler sunar.\n\n" +
-                        "5. Action Center (Sistem Paneli):\n" +
-                        "   - Sağ alttaki saat ve pil simgelerine tıklayarak açabilirsiniz.\n" +
-                        "   - Gece Işığı (Night Light) modunu açarak ekranı göz yormaması için turuncu tonlarına bürüyebilirsiniz.\n" +
-                        "   - Ses ve cihaz özelliklerini kontrol edip, kişiselleştirme yapabilirsiniz.\n\n" +
-                        "6. Kapatma İşlemi (Shut Down):\n" +
-                        "   - Windows logosuna basıp sol alttaki Güç simgesine tıkladığınızda otantik Windows 11 kapatma ekranı devreye girer ve 3 saniye sonra uygulama kapanır.\n\n" +
-                        "Tasarlayan ve Geliştiren: Mustafa\n" +
-                        "Tasarım Altyapısı: Jetpack Compose & Google AI Studio Build",
-                isSystem = false,
-                type = DesktopFileType.NOTEPAD
-            )
+        saved?.desktopFiles?.toMutableStateList() ?: mutableStateListOf(
+            DesktopFile("this_pc", strings.thisPc, "", isSystem = true, type = DesktopFileType.THIS_PC),
+            DesktopFile("recycle_bin", strings.recycleBin, "", isSystem = true, type = DesktopFileType.RECYCLE_BIN),
+            DesktopFile(README_FILE_ID, strings.readmeFileName, strings.readmeContent, type = DesktopFileType.NOTEPAD)
         )
     }
 
     // List of deleted files inside Recycle Bin
-    val recycleBinFiles = remember { mutableStateListOf<DesktopFile>() }
+    val recycleBinFiles = remember {
+        saved?.recycleBinFiles?.toMutableStateList() ?: mutableStateListOf<DesktopFile>()
+    }
 
     // Active opened window state
     val openWindows = remember { mutableStateListOf<OpenWindow>() }
@@ -130,7 +159,7 @@ fun Windows11SimulatorApp() {
     // Overlay indicators
     var isStartMenuOpen by remember { mutableStateOf(false) }
     var isActionCenterOpen by remember { mutableStateOf(false) }
-    var nightLightEnabled by remember { mutableStateOf(false) }
+    var nightLightEnabled by remember { mutableStateOf(saved?.nightLightEnabled ?: false) }
     var isShuttingDown by remember { mutableStateOf(false) }
 
     // Desktop interaction
@@ -140,6 +169,34 @@ fun Windows11SimulatorApp() {
 
     // Screen brightness dimension layer alpha
     var screenBrightnessOverlayAlpha by remember { mutableStateOf(0f) }
+
+    // Persist desktop changes (debounced) so files and settings survive closing the app
+    LaunchedEffect(store) {
+        snapshotFlow {
+            DesktopStore.Snapshot(
+                desktopFiles = desktopFiles.toList(),
+                recycleBinFiles = recycleBinFiles.toList(),
+                wallpaperTheme = wallpaperTheme,
+                iconSize = iconSize,
+                nightLightEnabled = nightLightEnabled,
+                language = language
+            )
+        }
+            .drop(1) // nothing changed yet on first emission
+            .distinctUntilChanged()
+            .debounce(300)
+            .collect { store.save(it) }
+    }
+    // Final save when the activity goes away (shutdown, back, process going to background)
+    DisposableEffect(store) {
+        onDispose {
+            store.save(
+                DesktopStore.Snapshot(
+                    desktopFiles.toList(), recycleBinFiles.toList(), wallpaperTheme, iconSize, nightLightEnabled, language
+                )
+            )
+        }
+    }
 
     // Real System Tickers: Time and Battery
     var currentSystemTime by remember { mutableStateOf("00:00") }
@@ -172,8 +229,24 @@ fun Windows11SimulatorApp() {
         }
     }
 
+    val changeLanguage: (AppLanguage) -> Unit = { newLanguage ->
+        val old = stringsFor(language)
+        val new = stringsFor(newLanguage)
+        val index = desktopFiles.indexOfFirst { it.id == README_FILE_ID }
+        if (index != -1 && desktopFiles[index].content == old.readmeContent) {
+            desktopFiles[index] = desktopFiles[index].copy(name = new.readmeFileName, content = new.readmeContent)
+            // keep an open, unedited readme window in sync too
+            val w = openWindows.indexOfFirst { it.associatedFileId == README_FILE_ID }
+            if (w != -1 && openWindows[w].draftContent == old.readmeContent) {
+                openWindows[w] = openWindows[w].copy(title = new.readmeFileName, draftContent = new.readmeContent)
+            }
+        }
+        language = newLanguage
+    }
+
     // Double tap detector
     var lastIconClickTime by remember { mutableStateOf(0L) }
+    var lastIconClickId by remember { mutableStateOf<String?>(null) }
 
     // Functions to interact with windows
     val openWindow: (WindowType, String?, String) -> Unit = { type, associatedId, defaultName ->
@@ -200,8 +273,9 @@ fun Windows11SimulatorApp() {
                     type = type,
                     associatedFileId = associatedId,
                     draftContent = contentDraft,
-                    xDp = (40 + openWindows.size * 20).dp,
-                    yDp = (100 + openWindows.size * 25).dp
+                    // Start right of the desktop icon column so icons stay reachable; cascade new windows
+                    xDp = iconSize.dp + 72.dp + (openWindows.size * 28).dp,
+                    yDp = (48 + openWindows.size * 28).dp
                 )
             )
             focusedWindowId = windowId
@@ -238,6 +312,7 @@ fun Windows11SimulatorApp() {
         }
     }
 
+    CompositionLocalProvider(LocalStrings provides strings) {
     // Container filling full screen
     Box(
         modifier = Modifier
@@ -266,13 +341,14 @@ fun Windows11SimulatorApp() {
                 .fillMaxSize()
                 .padding(top = 40.dp, bottom = 80.dp)
         ) {
-            Column(
+            // Icons fill top-to-bottom, then wrap into the next column (like Windows),
+            // so many files never run off the bottom of a landscape tablet screen.
+            FlowColumn(
                 modifier = Modifier
                     .fillMaxHeight()
-                    .wrapContentWidth()
                     .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 desktopFiles.forEach { file ->
                     val isSelected = selectedIconId == file.id
@@ -280,7 +356,7 @@ fun Windows11SimulatorApp() {
 
                     Column(
                         modifier = Modifier
-                            .width(80.dp)
+                            .width(iconSize.dp + 32.dp) // room for the icon + padding at every icon size
                             .testTag("file_shortcut_${file.id}")
                             .clip(RoundedCornerShape(8.dp))
                             .background(if (isSelected) Color(0x33FFFFFF) else Color.Transparent)
@@ -291,11 +367,12 @@ fun Windows11SimulatorApp() {
                             )
                             .clickable {
                                 val now = System.currentTimeMillis()
-                                if (now - lastIconClickTime < 350) {
+                                // Double tap only counts when both taps hit the same icon.
+                                if (lastIconClickId == file.id && now - lastIconClickTime < 400) {
                                     // DOUBLE CLICKED!
                                     when (file.type) {
-                                        DesktopFileType.THIS_PC -> openWindow(WindowType.THIS_PC, null, "Bu Bilgisayar")
-                                        DesktopFileType.RECYCLE_BIN -> openWindow(WindowType.RECYCLE_BIN, null, "Geri Dönüşüm Kutusu")
+                                        DesktopFileType.THIS_PC -> openWindow(WindowType.THIS_PC, null, strings.thisPc)
+                                        DesktopFileType.RECYCLE_BIN -> openWindow(WindowType.RECYCLE_BIN, null, strings.recycleBin)
                                         DesktopFileType.NOTEPAD -> openWindow(WindowType.NOTEPAD, file.id, file.name)
                                         DesktopFileType.FOLDER -> {}
                                     }
@@ -304,6 +381,7 @@ fun Windows11SimulatorApp() {
                                     selectedIconId = file.id
                                 }
                                 lastIconClickTime = now
+                                lastIconClickId = file.id
                             }
                             .padding(8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
@@ -318,7 +396,7 @@ fun Windows11SimulatorApp() {
                         }
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = file.name,
+                            text = desktopFileDisplayName(file, strings),
                             style = TextStyle(
                                 color = Color.White,
                                 fontSize = iconSize.fontSize.sp,
@@ -357,7 +435,11 @@ fun Windows11SimulatorApp() {
                         val index = openWindows.indexOfFirst { it.id == window.id }
                         if (index != -1 && !window.isMaximized) {
                             val win = openWindows[index]
-                            openWindows[index] = win.copy(xDp = win.xDp + dx, yDp = win.yDp + dy)
+                            val (nx, ny) = clampWindowPosition(
+                                win.xDp + dx, win.yDp + dy,
+                                defaultWindowSize(screenWidth, screenHeight), screenWidth, screenHeight
+                            )
+                            openWindows[index] = win.copy(xDp = nx, yDp = ny)
                         }
                     },
                     onDraftChange = { newDraft ->
@@ -370,7 +452,7 @@ fun Windows11SimulatorApp() {
                         val index = desktopFiles.indexOfFirst { it.id == fileId }
                         if (index != -1) {
                             desktopFiles[index] = desktopFiles[index].copy(content = contentText)
-                            Toast.makeText(context, "${desktopFiles[index].name} kaydedildi.", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, strings.savedToast(desktopFiles[index].name), Toast.LENGTH_SHORT).show()
                         }
                     },
                     onDeleteNotepad = { fileId ->
@@ -380,18 +462,20 @@ fun Windows11SimulatorApp() {
                             desktopFiles.removeAt(fileIndex)
                             recycleBinFiles.add(fileObj)
                             closeWindow(window.id)
-                            Toast.makeText(context, "${fileObj.name} Geri Dönüşüm Kutusu'na gönderildi.", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(context, strings.movedToRecycleBinToast(fileObj.name), Toast.LENGTH_SHORT).show()
                         }
                     },
                     recycleBinFiles = recycleBinFiles,
                     onEmptyRecycleBin = {
                         recycleBinFiles.clear()
-                        Toast.makeText(context, "Geri Dönüşüm Kutusu boşaltıldı.", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, strings.recycleBinEmptiedToast, Toast.LENGTH_SHORT).show()
                     },
+                    language = language,
+                    onLanguageChange = changeLanguage,
                     onRestoreRecycleBin = {
                         desktopFiles.addAll(recycleBinFiles)
                         recycleBinFiles.clear()
-                        Toast.makeText(context, "Dosyalar masaüstüne geri yüklendi.", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, strings.filesRestoredToast, Toast.LENGTH_SHORT).show()
                     }
                 )
             }
@@ -409,7 +493,7 @@ fun Windows11SimulatorApp() {
                 modifier = Modifier
                     .fillMaxWidth()
                     .windowInsetsPadding(WindowInsets.navigationBars)
-                    .height(48.dp)
+                    .height(TaskbarHeight)
                     .background(Color(0x991C1C28))
                     .border(width = 0.5.dp, color = Color(0x22FFFFFF))
                     .padding(horizontal = 8.dp),
@@ -449,7 +533,7 @@ fun Windows11SimulatorApp() {
                     ) {
                         Icon(
                             imageVector = Icons.Default.Search,
-                            contentDescription = "Ara",
+                            contentDescription = strings.search,
                             tint = Color(0xFFDCDCE6),
                             modifier = Modifier.size(20.dp)
                         )
@@ -458,7 +542,7 @@ fun Windows11SimulatorApp() {
                     // Dosyalar Simgesi (File Explorer Trigger - Launch This PC)
                     IconButton(
                         onClick = {
-                            openWindow(WindowType.THIS_PC, null, "Bu Bilgisayar")
+                            openWindow(WindowType.THIS_PC, null, strings.thisPc)
                         },
                         modifier = Modifier.size(36.dp)
                     ) {
@@ -468,7 +552,7 @@ fun Windows11SimulatorApp() {
                     // Calculator Pinned Icon
                     IconButton(
                         onClick = {
-                            openWindow(WindowType.CALCULATOR, null, "Hesap Makinesi")
+                            openWindow(WindowType.CALCULATOR, null, strings.calculator)
                         },
                         modifier = Modifier.size(36.dp)
                     ) {
@@ -528,17 +612,17 @@ fun Windows11SimulatorApp() {
             StartMenuPopup(
                 onClose = { isStartMenuOpen = false },
                 onLaunchApp = { appType ->
-                    launchNativeSystemApp(context, appType) { error ->
+                    launchNativeSystemApp(context, appType, strings) { error ->
                         Toast.makeText(context, error, Toast.LENGTH_LONG).show()
                     }
                     isStartMenuOpen = false
                 },
                 onOpenCalculator = {
-                    openWindow(WindowType.CALCULATOR, null, "Hesap Makinesi")
+                    openWindow(WindowType.CALCULATOR, null, strings.calculator)
                     isStartMenuOpen = false
                 },
                 onOpenSettings = {
-                    openWindow(WindowType.SETTINGS, null, "Ayarlar")
+                    openWindow(WindowType.SETTINGS, null, strings.settings)
                     isStartMenuOpen = false
                 },
                 onTriggerShutdown = {
@@ -581,25 +665,27 @@ fun Windows11SimulatorApp() {
                 iconSize = iconSize,
                 onIconSizeChange = { iconSize = it },
                 onNewNotepadFile = {
-                    val count = desktopFiles.filter { it.name.startsWith("Yeni_Metin") }.size
+                    // Pick the first free number so names never collide (even after deletes)
+                    var number = 1
+                    while (desktopFiles.any { it.name == "${strings.newTextFilePrefix}_$number.txt" }) number++
                     val newId = "new_txt_${System.currentTimeMillis()}"
-                    val newName = "Yeni_Metin_${count + 1}.txt"
+                    val newName = "${strings.newTextFilePrefix}_$number.txt"
                     desktopFiles.add(
                         DesktopFile(
                             id = newId,
                             name = newName,
-                            content = "Yazmaya başlayın...",
+                            content = strings.newTextFileContent,
                             type = DesktopFileType.NOTEPAD
                         )
                     )
                     showContextMenu = false
-                    Toast.makeText(context, "\"$newName\" Masaüstüne eklendi.", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, strings.fileAddedToast(newName), Toast.LENGTH_SHORT).show()
                 },
                 onRefreshDesktop = {
                     // Quick flicker effect to represent refresh
                     selectedIconId = null
                     showContextMenu = false
-                    Toast.makeText(context, "Masaüstü yenilendi.", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, strings.desktopRefreshedToast, Toast.LENGTH_SHORT).show()
                 },
                 onDismiss = { showContextMenu = false }
             )
@@ -610,8 +696,7 @@ fun Windows11SimulatorApp() {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0x35E0A124)) // translucent amber filter
-                    .pointerInput(Unit) {} // consume touch so it's strictly a visual overlay
+                    .background(Color(0x35E0A124)) // translucent amber filter (purely visual, touches pass through)
             )
         }
 
@@ -620,8 +705,7 @@ fun Windows11SimulatorApp() {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = screenBrightnessOverlayAlpha * 0.75f))
-                    .pointerInput(Unit) {} // visual filter
+                    .background(Color.Black.copy(alpha = screenBrightnessOverlayAlpha * 0.75f)) // visual only
             )
         }
 
@@ -635,6 +719,7 @@ fun Windows11SimulatorApp() {
                 }
             )
         }
+    }
     }
 }
 
@@ -780,22 +865,30 @@ fun DesktopWindowLayer(
     onDeleteNotepad: (String) -> Unit,
     recycleBinFiles: List<DesktopFile>,
     onEmptyRecycleBin: () -> Unit,
-    onRestoreRecycleBin: () -> Unit
+    onRestoreRecycleBin: () -> Unit,
+    language: AppLanguage,
+    onLanguageChange: (AppLanguage) -> Unit
 ) {
+    val strings = LocalStrings.current
     val density = LocalDensity.current
-    var windowWidth by remember { mutableStateOf(340.dp) }
-    var windowHeight by remember { mutableStateOf(440.dp) }
+    val configuration = LocalConfiguration.current
+    val screenWidth = configuration.screenWidthDp.dp
+    val screenHeight = configuration.screenHeightDp.dp
+    val windowSize = defaultWindowSize(screenWidth, screenHeight)
+    // Re-clamp on every layout so windows stay reachable after rotation / split-screen resize.
+    val (posX, posY) = clampWindowPosition(window.xDp, window.yDp, windowSize, screenWidth, screenHeight)
 
     // Position setup adjusting dynamically for maximize mode
     val boxModifier = if (window.isMaximized) {
         Modifier
-            .fillMaxWidth()
-            .fillMaxHeight()
-            .padding(bottom = 48.dp) // leave space for taskbar
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+            .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
+            .padding(bottom = TaskbarHeight) // leave space for taskbar
     } else {
         Modifier
-            .offset(x = window.xDp, y = window.yDp)
-            .size(width = windowWidth, height = windowHeight)
+            .offset(x = posX, y = posY)
+            .size(windowSize)
     }
 
     Card(
@@ -813,7 +906,7 @@ fun DesktopWindowLayer(
         )
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // TITLE BAR (Sürüklenebilir/Drag Header)
+            // TITLE BAR (draggable header)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -830,7 +923,7 @@ fun DesktopWindowLayer(
                             }
                         )
                     }
-                    .padding(horizontal = 10.dp),
+                    .padding(start = 10.dp), // caption buttons sit flush with the right edge
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -849,7 +942,14 @@ fun DesktopWindowLayer(
                         }
                     }
                     Text(
-                        text = window.title,
+                        // System windows follow the current language; Notepad shows the file name.
+                        text = when (window.type) {
+                            WindowType.THIS_PC -> strings.thisPc
+                            WindowType.RECYCLE_BIN -> strings.recycleBin
+                            WindowType.CALCULATOR -> strings.calculator
+                            WindowType.SETTINGS -> strings.settings
+                            WindowType.NOTEPAD -> window.title
+                        },
                         color = Color.White,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -858,46 +958,27 @@ fun DesktopWindowLayer(
                     )
                 }
 
-                // Window Actions Right Hand
+                // Window caption buttons (Windows 11 style): minimize, maximize/restore, close
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    modifier = Modifier.fillMaxHeight(),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Minimize Window icon
-                    IconButton(
-                        onClick = onMinimize,
-                        modifier = Modifier.size(24.dp)
-                    ) {
-                        Text(text = "—", color = Color(0xFFA0AACC), fontSize = 10.sp)
-                    }
-
-                    // Maximize Window icon
-                    IconButton(
-                        onClick = onMaximizeToggle,
-                        modifier = Modifier.size(24.dp)
-                    ) {
-                        Text(
-                            text = if (window.isMaximized) "❐" else "❑",
-                            color = Color(0xFFA0AACC),
-                            fontSize = 12.sp
-                        )
-                    }
-
-                    // Close Window Button (Red accent)
-                    IconButton(
+                    WindowCaptionButton(
+                        kind = CaptionButtonKind.MINIMIZE,
+                        contentDescription = strings.minimize,
+                        onClick = onMinimize
+                    )
+                    WindowCaptionButton(
+                        kind = if (window.isMaximized) CaptionButtonKind.RESTORE else CaptionButtonKind.MAXIMIZE,
+                        contentDescription = if (window.isMaximized) strings.restore else strings.maximize,
+                        onClick = onMaximizeToggle
+                    )
+                    WindowCaptionButton(
+                        kind = CaptionButtonKind.CLOSE,
+                        contentDescription = strings.close,
                         onClick = onClose,
-                        modifier = Modifier
-                            .size(24.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(Color(0xFFC0392B))
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Kapat",
-                            tint = Color.White,
-                            modifier = Modifier.size(10.dp)
-                        )
-                    }
+                        roundTopEnd = !window.isMaximized
+                    )
                 }
             }
 
@@ -922,7 +1003,7 @@ fun DesktopWindowLayer(
                         onDelete = onDeleteNotepad
                     )
                     WindowType.CALCULATOR -> CalculationWindowContent()
-                    WindowType.SETTINGS -> SettingsWindowContent()
+                    WindowType.SETTINGS -> SettingsWindowContent(language, onLanguageChange)
                 }
             }
         }
@@ -932,6 +1013,7 @@ fun DesktopWindowLayer(
 // 1. This PC Windows Content - Reads ACTUAL real device statistics!
 @Composable
 fun RealHardwareSpecsWindow() {
+    val strings = LocalStrings.current
     val context = LocalContext.current
     var selectedCategory by remember { mutableStateOf("Specs") }
 
@@ -945,7 +1027,7 @@ fun RealHardwareSpecsWindow() {
                 .padding(vertical = 12.dp, horizontal = 4.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            val items = listOf("Specs" to "Donanım", "Drives" to "Sürücüler", "Folders" to "Klasörler")
+            val items = listOf("Specs" to strings.tabHardware, "Drives" to strings.tabDrives, "Folders" to strings.tabFolders)
             items.forEach { (catId, label) ->
                 val isSelected = selectedCategory == catId
                 Text(
@@ -980,30 +1062,32 @@ fun RealHardwareSpecsWindow() {
                     val memInfo = ActivityManager.MemoryInfo()
                     actManager?.getMemoryInfo(memInfo)
                     val totalRamGb = memInfo.totalMem / (1024 * 1024 * 1024.0)
-                    val displayRam = if (totalRamGb > 0) String.format("%.2f GB", totalRamGb) else "8.0 GB"
+                    val displayRam = if (totalRamGb > 0) String.format(Locale.US, "%.2f GB", totalRamGb) else "-"
 
                     // Read virtual uptime
                     val rawUptimeMin = SystemClock.elapsedRealtime() / 60000
-                    val uptimeFormatted = "${rawUptimeMin / 60} saat ${rawUptimeMin % 60} dakika"
+                    val uptimeFormatted = strings.uptimeValue(rawUptimeMin / 60, rawUptimeMin % 60)
 
-                    Text("Cihaz Özellikleri", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text(strings.deviceSpecs, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     Divider(color = Color(0x228FA0B2))
 
-                    SpecItemRow("Cihaz Adı", "MUSTAFA-ANDROID-PC")
-                    SpecItemRow("İşlemci", "${Build.BOARD.uppercase()} (Architecture: ${Build.SUPPORTED_ABIS[0]})")
-                    SpecItemRow("Kurulu RAM", displayRam)
-                    SpecItemRow("Sistem Türü", "64-bit İşletim Sistemi, ARM-64 tabanlı")
-                    SpecItemRow("Sürüm", "Windows 11 Home (Android OS ${Build.VERSION.RELEASE})")
-                    SpecItemRow("Derleme", "API Seviyesi: ${Build.VERSION.SDK_INT}")
-                    SpecItemRow("Uptime Süresi", uptimeFormatted)
-                    SpecItemRow("Üretici", Build.MANUFACTURER.uppercase())
+                    SpecItemRow(strings.deviceName, deviceDisplayName(context))
+                    SpecItemRow(strings.model, "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}")
+                    SpecItemRow(strings.processor, "${socName()} (Architecture: ${Build.SUPPORTED_ABIS.firstOrNull() ?: "?"})")
+                    SpecItemRow(strings.installedRam, displayRam)
+                    SpecItemRow(strings.systemType, systemTypeLabel(strings))
+                    SpecItemRow(strings.version, "Windows 11 Home (Android OS ${Build.VERSION.RELEASE})")
+                    SpecItemRow(strings.build, strings.apiLevel(Build.VERSION.SDK_INT))
+                    SpecItemRow(strings.uptime, uptimeFormatted)
+                    SpecItemRow(strings.manufacturer, Build.MANUFACTURER.uppercase())
                 }
 
                 "Drives" -> {
-                    Text("Cihazlar ve Sürücüler", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text(strings.devicesAndDrives, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     Divider(color = Color(0x228FA0B2))
 
-                    // Simulated storage sizes derived cleanly
+                    // Real internal storage usage of this device
+                    val storage = remember { readInternalStorage() }
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1017,11 +1101,11 @@ fun RealHardwareSpecsWindow() {
                         ) {
                             Text("💾", fontSize = 24.sp)
                             Column {
-                                Text("Yerel Disk (C:)", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                Text(strings.localDisk, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                 Spacer(modifier = Modifier.height(6.dp))
                                 // Styled storage progress indicator
                                 LinearProgressIndicator(
-                                    progress = 0.65f,
+                                    progress = storage.usedFraction,
                                     color = Color(0xFF00ADEF),
                                     trackColor = Color(0xFF223650),
                                     modifier = Modifier
@@ -1030,17 +1114,21 @@ fun RealHardwareSpecsWindow() {
                                         .clip(RoundedCornerShape(4.dp))
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
-                                Text("89.3 GB boş / 256 GB", color = Color(0xFF8FA0B2), fontSize = 11.sp)
+                                Text(
+                                    strings.diskFree(String.format(Locale.US, "%.1f", storage.freeGb), String.format(Locale.US, "%.1f", storage.totalGb)),
+                                    color = Color(0xFF8FA0B2),
+                                    fontSize = 11.sp
+                                )
                             }
                         }
                     }
                 }
 
                 "Folders" -> {
-                    Text("Sistem Klasörleri", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text(strings.systemFolders, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     Divider(color = Color(0x228FA0B2))
 
-                    val folders = listOf("Belgeler" to "📁", "İndirilenler" to "📥", "Resimler" to "🖼️", "Sistem" to "🗄️")
+                    val folders = listOf(strings.folderDocuments to "📁", strings.folderDownloads to "📥", strings.folderPictures to "🖼️", strings.folderSystem to "🗄️")
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(2),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1090,6 +1178,7 @@ fun RecycleBinWindowContent(
     onEmpty: () -> Unit,
     onRestore: () -> Unit
 ) {
+    val strings = LocalStrings.current
     Column(modifier = Modifier.fillMaxSize()) {
         // Toolbar with action buttons
         Row(
@@ -1109,7 +1198,7 @@ fun RecycleBinWindowContent(
             ) {
                 Icon(Icons.Outlined.Delete, contentDescription = null, modifier = Modifier.size(12.dp))
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("Boşalt", fontSize = 10.sp, color = Color.White)
+                Text(strings.empty, fontSize = 10.sp, color = Color.White)
             }
 
             Button(
@@ -1122,7 +1211,7 @@ fun RecycleBinWindowContent(
             ) {
                 Icon(Icons.Outlined.Refresh, contentDescription = null, modifier = Modifier.size(12.dp))
                 Spacer(modifier = Modifier.width(4.dp))
-                Text("Hepsini Kurtar", fontSize = 10.sp, color = Color.White)
+                Text(strings.restoreAll, fontSize = 10.sp, color = Color.White)
             }
         }
 
@@ -1135,7 +1224,7 @@ fun RecycleBinWindowContent(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("🗑️", fontSize = 52.sp)
                     Spacer(modifier = Modifier.height(10.dp))
-                    Text("Klasör Boş", color = Color(0xFF8FA0B2), fontSize = 13.sp)
+                    Text(strings.folderEmpty, color = Color(0xFF8FA0B2), fontSize = 13.sp)
                 }
             }
         } else {
@@ -1180,6 +1269,7 @@ fun NotepadWindowContent(
     onSave: (String, String) -> Unit,
     onDelete: (String) -> Unit
 ) {
+    val strings = LocalStrings.current
     var showNotepadMenu by remember { mutableStateOf(false) }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -1194,7 +1284,7 @@ fun NotepadWindowContent(
         ) {
             Box {
                 Text(
-                    text = "Dosya",
+                    text = strings.menuFile,
                     color = Color.White,
                     fontSize = 12.sp,
                     modifier = Modifier
@@ -1208,7 +1298,7 @@ fun NotepadWindowContent(
                     modifier = Modifier.background(Color(0xFF1E263E))
                 ) {
                     DropdownMenuItem(
-                        text = { Text("Kaydet", color = Color.White, fontSize = 12.sp) },
+                        text = { Text(strings.save, color = Color.White, fontSize = 12.sp) },
                         onClick = {
                             showNotepadMenu = false
                             if (window.associatedFileId != null) {
@@ -1218,7 +1308,7 @@ fun NotepadWindowContent(
                         leadingIcon = { Text("💾", fontSize = 14.sp) }
                     )
                     DropdownMenuItem(
-                        text = { Text("Masaüstünden Sil", color = Color(0xFFEF5350), fontSize = 12.sp) },
+                        text = { Text(strings.deleteFromDesktop, color = Color(0xFFEF5350), fontSize = 12.sp) },
                         onClick = {
                             showNotepadMenu = false
                             if (window.associatedFileId != null) {
@@ -1230,8 +1320,8 @@ fun NotepadWindowContent(
                 }
             }
 
-            Text("Düzen", color = Color(0xFF8FA0B2), fontSize = 12.sp)
-            Text("Görünüm", color = Color(0xFF8FA0B2), fontSize = 12.sp)
+            Text(strings.menuEdit, color = Color(0xFF8FA0B2), fontSize = 12.sp)
+            Text(strings.menuView, color = Color(0xFF8FA0B2), fontSize = 12.sp)
         }
 
         // Multi Line Input Pad
@@ -1249,7 +1339,7 @@ fun NotepadWindowContent(
                 .padding(12.dp),
             decorationBox = { innerTextField ->
                 if (window.draftContent.isEmpty()) {
-                    Text("Buraya yazmaya başlayın...", color = Color.LightGray, fontSize = 13.sp)
+                    Text(strings.startTyping, color = Color.LightGray, fontSize = 13.sp)
                 }
                 innerTextField()
             }
@@ -1260,11 +1350,13 @@ fun NotepadWindowContent(
 // 4. Windows 11 Fluent Calculator Content
 @Composable
 fun CalculationWindowContent() {
+    val strings = LocalStrings.current
     var formulaText by remember { mutableStateOf("") }
     var resultText by remember { mutableStateOf("0") }
     var shouldClearOnNext by remember { mutableStateOf(false) }
 
     val onKeyPress: (String) -> Unit = { key ->
+        val isOperator = key in listOf("+", "-", "*", "/")
         when (key) {
             "C" -> {
                 formulaText = ""
@@ -1272,24 +1364,21 @@ fun CalculationWindowContent() {
                 shouldClearOnNext = false
             }
             "=" -> {
-                try {
-                    val resultVal = evaluateEquationSafe(formulaText)
-                    resultText = if (resultVal == resultVal.toInt().toDouble()) {
-                        resultVal.toInt().toString()
-                    } else {
-                        String.format(Locale.US, "%.5f", resultVal).trimEnd('0').trimEnd('.')
-                    }
-                    shouldClearOnNext = true
-                } catch (e: Exception) {
-                    resultText = "Hata"
-                }
+                val resultVal = evaluateExpression(formulaText)
+                resultText = if (resultVal == null) strings.error else formatCalculatorResult(resultVal)
+                shouldClearOnNext = true
             }
             else -> {
                 if (shouldClearOnNext) {
-                    formulaText = ""
+                    // An operator continues from the previous result; a digit starts over.
+                    formulaText = if (isOperator && resultText != strings.error) resultText else ""
                     shouldClearOnNext = false
                 }
-                formulaText += key
+                formulaText = if (isOperator && formulaText.lastOrNull()?.let { it in "+-*/" } == true) {
+                    formulaText.dropLast(1) + key // replace the previous operator instead of stacking them
+                } else {
+                    formulaText + key
+                }
             }
         }
     }
@@ -1378,32 +1467,72 @@ fun CalculationWindowContent() {
     }
 }
 
-// Math evaluation safety parser
-private fun evaluateEquationSafe(eq: String): Double {
-    if (eq.isEmpty()) return 0.0
-    // Very simple sequential math resolver for stability as a calculator applet
-    var tokens = eq.split("(?<=[-+*/])|(?=[-+*/])".toRegex()).map { it.trim() }.filter { it.isNotEmpty() }
-    if (tokens.isEmpty()) return 0.0
-    
-    var accum = tokens[0].toDoubleOrNull() ?: return 0.0
-    var i = 1
-    while (i < tokens.size - 1) {
-        val op = tokens[i]
-        val nextValVal = tokens[i + 1].toDoubleOrNull() ?: 0.0
-        when (op) {
-            "+" -> accum += nextValVal
-            "-" -> accum -= nextValVal
-            "*" -> accum *= nextValVal
-            "/" -> if (nextValVal != 0.0) accum /= nextValVal else return 0.0
+// Math evaluation: standard operator precedence (* and / before + and -).
+// Returns null for malformed input or division by zero so the UI can show an error.
+internal fun evaluateExpression(eq: String): Double? {
+    val input = eq.replace(" ", "")
+    if (input.isEmpty()) return 0.0
+
+    // Tokenize into numbers and operators; a leading "-" or one right after an operator is a sign.
+    val numbers = mutableListOf<Double>()
+    val ops = mutableListOf<Char>()
+    var i = 0
+    var expectNumber = true
+    while (i < input.length) {
+        val c = input[i]
+        if (expectNumber) {
+            var j = i
+            if (input[j] == '-' || input[j] == '+') j++
+            while (j < input.length && (input[j].isDigit() || input[j] == '.')) j++
+            val value = input.substring(i, j).toDoubleOrNull() ?: return null
+            numbers += value
+            i = j
+            expectNumber = false
+        } else {
+            if (c !in "+-*/") return null
+            ops += c
+            i++
+            expectNumber = true
         }
-        i += 2
     }
-    return accum
+    if (expectNumber) return null // expression ends with an operator
+
+    // First pass: * and /
+    val terms = mutableListOf(numbers[0])
+    val addOps = mutableListOf<Char>()
+    for (k in ops.indices) {
+        val next = numbers[k + 1]
+        when (ops[k]) {
+            '*' -> terms[terms.lastIndex] = terms.last() * next
+            '/' -> {
+                if (next == 0.0) return null
+                terms[terms.lastIndex] = terms.last() / next
+            }
+            else -> {
+                addOps += ops[k]
+                terms += next
+            }
+        }
+    }
+    // Second pass: + and -
+    var result = terms[0]
+    for (k in addOps.indices) {
+        result = if (addOps[k] == '+') result + terms[k + 1] else result - terms[k + 1]
+    }
+    return result
 }
+
+internal fun formatCalculatorResult(value: Double): String =
+    if (value == Math.rint(value) && kotlin.math.abs(value) < 1e15) {
+        value.toLong().toString()
+    } else {
+        String.format(Locale.US, "%.8f", value).trimEnd('0').trimEnd('.')
+    }
 
 // 5. Windows 11 Fluent Settings Content - Dynamic Personalization
 @Composable
-fun SettingsWindowContent() {
+fun SettingsWindowContent(language: AppLanguage, onLanguageChange: (AppLanguage) -> Unit) {
+    val strings = LocalStrings.current
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -1416,23 +1545,57 @@ fun SettingsWindowContent() {
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             WinIconSettings(sizeDp = 32.dp)
-            Text("Ayarlar", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text(strings.settings, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         }
 
         Divider(color = Color(0x1AFFFFFF))
 
-        // Personalization info
-        Text("Kişiselleştirme Ayarları", color = Color(0xFF00ADEF), fontSize = 13.sp, fontWeight = FontWeight.Bold)
-        Text(
-            "Duvar kağıdını ve simge boyutlarını değiştirmek için masaüstüne uzun basarak açılan \"Masaüstü Bağlam Menüsü\" panelini kullanabilirsiniz.",
-            color = Color(0xFF8FA0B2),
-            fontSize = 11.sp
-        )
+        // Language selection
+        Text(strings.language, color = Color(0xFF00ADEF), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color(0xFF131824))
+                .padding(4.dp)
+        ) {
+            AppLanguage.entries.forEach { option ->
+                val selected = option == language
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(if (selected) Color(0x1A00ADEF) else Color.Transparent)
+                        .clickable { onLanguageChange(option) }
+                        .testTag("language_${option.name.lowercase()}")
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    RadioButton(
+                        selected = selected,
+                        onClick = { onLanguageChange(option) },
+                        colors = RadioButtonDefaults.colors(
+                            selectedColor = Color(0xFF00ADEF),
+                            unselectedColor = Color(0xFF8FA0B2)
+                        )
+                    )
+                    Text(
+                        option.nativeName,
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                    )
+                }
+            }
+        }
 
-        Spacer(modifier = Modifier.height(10.dp))
+        // Personalization info
+        Text(strings.personalization, color = Color(0xFF00ADEF), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Text(strings.personalizationHint, color = Color(0xFF8FA0B2), fontSize = 11.sp)
 
         // Core system info inside settings
-        Text("Sistem Hakkında", color = Color(0xFF00ADEF), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Text(strings.aboutSystem, color = Color(0xFF00ADEF), fontSize = 13.sp, fontWeight = FontWeight.Bold)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1441,19 +1604,18 @@ fun SettingsWindowContent() {
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                Text("Ürün Sürümü", color = Color(0xFF8FA0B2), fontSize = 11.sp)
-                Text("Windows 11 Simülatörü v2.4", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            }
-            Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                Text("Geliştirici", color = Color(0xFF8FA0B2), fontSize = 11.sp)
-                Text("Mustafa", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            }
-            Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                Text("Altyapı", color = Color(0xFF8FA0B2), fontSize = 11.sp)
-                Text("Jetpack Compose", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            }
+            SettingsInfoRow(strings.productVersion, "Windows 11 Simulator v2.5")
+            SettingsInfoRow(strings.originalDesign, "Mustafa")
+            SettingsInfoRow(strings.framework, "Jetpack Compose")
         }
+    }
+}
+
+@Composable
+private fun SettingsInfoRow(label: String, value: String) {
+    Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+        Text(label, color = Color(0xFF8FA0B2), fontSize = 11.sp)
+        Text(value, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -1466,10 +1628,14 @@ fun StartMenuPopup(
     onOpenSettings: () -> Unit,
     onTriggerShutdown: () -> Unit
 ) {
+    val strings = LocalStrings.current
+    val screenHeight = LocalConfiguration.current.screenHeightDp.dp
+    val context = LocalContext.current
+    val deviceName = remember { deviceDisplayName(context) }
     Card(
         modifier = Modifier
             .width(360.dp)
-            .height(480.dp)
+            .height(480.dp.coerceAtMost(screenHeight - TaskbarHeight - 24.dp))
             .padding(horizontal = 8.dp)
             .border(width = 1.dp, color = Color(0x33FFFFFF), shape = RoundedCornerShape(16.dp))
             .shadow(24.dp, shape = RoundedCornerShape(16.dp)),
@@ -1495,7 +1661,7 @@ fun StartMenuPopup(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(Icons.Default.Search, contentDescription = null, tint = Color(0xFF8FA0B2), modifier = Modifier.size(16.dp))
-                Text("Uygulama, ayar ve belge arayın...", color = Color(0xFF8FA0B2), fontSize = 11.sp)
+                Text(strings.searchPlaceholder, color = Color(0xFF8FA0B2), fontSize = 11.sp)
             }
 
             Spacer(modifier = Modifier.height(10.dp))
@@ -1506,9 +1672,9 @@ fun StartMenuPopup(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Sabitlenenler", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text(strings.pinned, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 Text(
-                    "Tüm uygulamalar >",
+                    strings.allApps,
                     color = Color(0xFF00ADEF),
                     fontSize = 11.sp,
                     modifier = Modifier.clickable { }
@@ -1528,19 +1694,19 @@ fun StartMenuPopup(
                     // Kamera Kısayolu
                     StartMenuItem(
                         symbolSymbol = "📷",
-                        title = "Kamera",
+                        title = strings.camera,
                         onTap = { onLaunchApp("camera") }
                     )
                     // Galeri Kısayolu
                     StartMenuItem(
                         symbolSymbol = "🖼️",
-                        title = "Galeri",
+                        title = strings.gallery,
                         onTap = { onLaunchApp("gallery") }
                     )
                     // Gerçek Cihaz Ayarları
                     StartMenuItem(
                         symbolSymbol = "⚙️",
-                        title = "Ayarlar",
+                        title = strings.settings,
                         onTap = { onLaunchApp("settings") }
                     )
                 }
@@ -1561,7 +1727,7 @@ fun StartMenuPopup(
                     ) {
                         WinIconCalculator(sizeDp = 28.dp)
                         Spacer(modifier = Modifier.height(6.dp))
-                        Text("Hesap Mak.", color = Color.White, fontSize = 10.sp, textAlign = TextAlign.Center)
+                        Text(strings.calculatorShort, color = Color.White, fontSize = 10.sp, textAlign = TextAlign.Center)
                     }
 
                     // settings trigger shortcut
@@ -1575,13 +1741,13 @@ fun StartMenuPopup(
                     ) {
                         WinIconSettings(sizeDp = 28.dp)
                         Spacer(modifier = Modifier.height(6.dp))
-                        Text("Kişiselleştir", color = Color.White, fontSize = 10.sp, textAlign = TextAlign.Center)
+                        Text(strings.personalize, color = Color.White, fontSize = 10.sp, textAlign = TextAlign.Center)
                     }
 
                     // Simulated Web browser
                     StartMenuItem(
                         symbolSymbol = "🌐",
-                        title = "Tarayıcı",
+                        title = strings.browser,
                         onTap = { onLaunchApp("browser") }
                     )
                 }
@@ -1608,11 +1774,14 @@ fun StartMenuPopup(
                             .background(Color(0xFF00ADEF)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("M", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            strings.user.first().uppercase(),
+                            color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold
+                        )
                     }
                     Column {
-                        Text("Mustafa", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        Text("mustafa.tire.1997@gmail.com", color = Color(0xFF8FA0B2), fontSize = 8.sp)
+                        Text(strings.user, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(deviceName, color = Color(0xFF8FA0B2), fontSize = 8.sp)
                     }
                 }
 
@@ -1624,12 +1793,8 @@ fun StartMenuPopup(
                         .clip(CircleShape)
                         .background(Color(0x1AFFFFFF))
                 ) {
-                    Text(
-                        text = "⏻",
-                        color = Color(0xFFEF5350),
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                    // Drawn instead of the "⏻" glyph, which most Android fonts lack (renders as a box).
+                    PowerGlyph(color = Color(0xFFEF5350), modifier = Modifier.size(16.dp))
                 }
             }
         }
@@ -1667,6 +1832,7 @@ fun ActionCenterTray(
     isCharging: Boolean,
     onClose: () -> Unit
 ) {
+    val strings = LocalStrings.current
     Card(
         modifier = Modifier
             .width(300.dp)
@@ -1686,7 +1852,7 @@ fun ActionCenterTray(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Hızlı Ayarlar", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text(strings.quickSettings, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 IconButton(onClick = onClose, modifier = Modifier.size(20.dp)) {
                     Icon(Icons.Default.Close, contentDescription = null, tint = Color.LightGray, modifier = Modifier.size(12.dp))
                 }
@@ -1709,7 +1875,7 @@ fun ActionCenterTray(
                 ) {
                     Text(if (nightLightEnabled) "☀️" else "🌙", fontSize = 18.sp)
                     Spacer(modifier = Modifier.height(4.dp))
-                    Text("Gece Işığı", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text(strings.nightLight, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                 }
 
                 // Toggle 2: Wallpaper theme cycle switcher
@@ -1732,13 +1898,13 @@ fun ActionCenterTray(
                 ) {
                     Text("🎨", fontSize = 18.sp)
                     Spacer(modifier = Modifier.height(4.dp))
-                    Text("Duvar Kağıdı", color = Color.White, fontSize = 10.sp)
+                    Text(strings.wallpaper, color = Color.White, fontSize = 10.sp)
                 }
             }
 
             // Sliders for Brightness (Injected overlay controller)
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Ekran Karartma (Karartıcı)", color = Color(0xFF8FA0B2), fontSize = 11.sp)
+                Text(strings.dimScreen, color = Color(0xFF8FA0B2), fontSize = 11.sp)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1759,7 +1925,7 @@ fun ActionCenterTray(
 
             // Desktop Icon sizes selector
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Simgeler Boyutu", color = Color(0xFF8FA0B2), fontSize = 11.sp)
+                Text(strings.iconSizeTitle, color = Color(0xFF8FA0B2), fontSize = 11.sp)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -1777,9 +1943,9 @@ fun ActionCenterTray(
                         ) {
                             Text(
                                 text = when(sizeVal) {
-                                    IconSize.SMALL -> "Küçük"
-                                    IconSize.MEDIUM -> "Orta"
-                                    IconSize.LARGE -> "Büyük"
+                                    IconSize.SMALL -> strings.small
+                                    IconSize.MEDIUM -> strings.medium
+                                    IconSize.LARGE -> strings.large
                                 },
                                 color = Color.White,
                                 fontSize = 10.sp,
@@ -1799,13 +1965,13 @@ fun ActionCenterTray(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (isCharging) "🔌 Şarj Ediliyor" else "🔋 Pilde Çalışıyor",
+                    text = if (isCharging) strings.charging else strings.onBattery,
                     color = Color.White,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "%$batteryPercent",
+                    text = "$batteryPercent%",
                     color = Color(0xFF8FA0B2),
                     fontSize = 11.sp
                 )
@@ -1826,12 +1992,22 @@ fun DesktopContextMenu(
     onRefreshDesktop: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val strings = LocalStrings.current
     var showWallpaperSubMenu by remember { mutableStateOf(false) }
     var showSizesSubMenu by remember { mutableStateOf(false) }
 
+    // Convert the touch position (px) to dp with the real screen density, and keep the menu on screen.
+    val density = LocalDensity.current
+    val configuration = LocalConfiguration.current
+    val menuWidth = 180.dp
+    val menuMaxHeight = 360.dp
+    val touchX = with(density) { offset.x.toDp() }
+    val touchY = with(density) { offset.y.toDp() }
+    val menuX = touchX.coerceAtMost(configuration.screenWidthDp.dp - menuWidth - 8.dp).coerceAtLeast(0.dp)
+    val menuY = touchY.coerceAtMost(configuration.screenHeightDp.dp - menuMaxHeight - TaskbarHeight).coerceAtLeast(0.dp)
+
     Box(
-        modifier = Modifier
-            .offset(x = offset.x.dp / 2.5f, y = offset.y.dp / 2.5f) // approximate dp positioning safely
+        modifier = Modifier.offset(x = menuX, y = menuY)
     ) {
         Card(
             modifier = Modifier
@@ -1843,17 +2019,17 @@ fun DesktopContextMenu(
         ) {
             Column(modifier = Modifier.padding(6.dp)) {
                 // Item 1: Yenile (Refresh)
-                ContextMenuItem("🔄 Yenile", onClick = onRefreshDesktop)
+                ContextMenuItem(strings.refresh, onClick = onRefreshDesktop)
 
                 Divider(color = Color(0x1AFFFFFF), modifier = Modifier.padding(vertical = 4.dp))
 
                 // Item 2: Yeni Not Defteri
-                ContextMenuItem("📝 Yeni Metin Belgesi", onClick = onNewNotepadFile)
+                ContextMenuItem(strings.newTextDocument, onClick = onNewNotepadFile)
 
                 Divider(color = Color(0x1AFFFFFF), modifier = Modifier.padding(vertical = 4.dp))
 
                 // Item 3: Duvar Kağıdı Değiştir
-                ContextMenuItem("🎨 Duvar Kağıdı Seç", onClick = { showWallpaperSubMenu = !showWallpaperSubMenu })
+                ContextMenuItem(strings.chooseWallpaper, onClick = { showWallpaperSubMenu = !showWallpaperSubMenu })
                 if (showWallpaperSubMenu) {
                     Column(
                         modifier = Modifier
@@ -1862,15 +2038,15 @@ fun DesktopContextMenu(
                             .padding(horizontal = 12.dp, vertical = 4.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        WallpaperSubItem("Bloom Koyu", WallpaperTheme.BLOOM_DARK, wallpaperTheme, onWallpaperChange, onDismiss)
-                        WallpaperSubItem("Bloom Açık", WallpaperTheme.BLOOM_LIGHT, wallpaperTheme, onWallpaperChange, onDismiss)
-                        WallpaperSubItem("Aura Mor", WallpaperTheme.GLOW_PURPLE, wallpaperTheme, onWallpaperChange, onDismiss)
-                        WallpaperSubItem("Zümrüt Yeşil", WallpaperTheme.WAVES_EMERALD, wallpaperTheme, onWallpaperChange, onDismiss)
+                        WallpaperSubItem(strings.wallpaperBloomDark, WallpaperTheme.BLOOM_DARK, wallpaperTheme, onWallpaperChange, onDismiss)
+                        WallpaperSubItem(strings.wallpaperBloomLight, WallpaperTheme.BLOOM_LIGHT, wallpaperTheme, onWallpaperChange, onDismiss)
+                        WallpaperSubItem(strings.wallpaperAuraPurple, WallpaperTheme.GLOW_PURPLE, wallpaperTheme, onWallpaperChange, onDismiss)
+                        WallpaperSubItem(strings.wallpaperEmerald, WallpaperTheme.WAVES_EMERALD, wallpaperTheme, onWallpaperChange, onDismiss)
                     }
                 }
 
                 // Item 4: Simge boyutu değiştir
-                ContextMenuItem("📏 Simge Boyutu", onClick = { showSizesSubMenu = !showSizesSubMenu })
+                ContextMenuItem(strings.iconSizeMenu, onClick = { showSizesSubMenu = !showSizesSubMenu })
                 if (showSizesSubMenu) {
                     Column(
                         modifier = Modifier
@@ -1879,9 +2055,9 @@ fun DesktopContextMenu(
                             .padding(horizontal = 12.dp, vertical = 4.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        SizeSubItem("Küçük", IconSize.SMALL, iconSize, onIconSizeChange, onDismiss)
-                        SizeSubItem("Orta", IconSize.MEDIUM, iconSize, onIconSizeChange, onDismiss)
-                        SizeSubItem("Büyük", IconSize.LARGE, iconSize, onIconSizeChange, onDismiss)
+                        SizeSubItem(strings.small, IconSize.SMALL, iconSize, onIconSizeChange, onDismiss)
+                        SizeSubItem(strings.medium, IconSize.MEDIUM, iconSize, onIconSizeChange, onDismiss)
+                        SizeSubItem(strings.large, IconSize.LARGE, iconSize, onIconSizeChange, onDismiss)
                     }
                 }
             }
@@ -1954,6 +2130,7 @@ fun SizeSubItem(
 // --- Windows 11 Shutdown Animating Sequence Screen Overlay ---
 @Composable
 fun WindowsShutdownScreen(onShutdownFinish: () -> Unit) {
+    val strings = LocalStrings.current
     // Shutdown animations ticker
     var progressAngle by remember { mutableStateOf(0f) }
 
@@ -2001,7 +2178,7 @@ fun WindowsShutdownScreen(onShutdownFinish: () -> Unit) {
             Spacer(modifier = Modifier.height(24.dp))
 
             Text(
-                "Bilgisayarınız Kapatılıyor",
+                strings.shuttingDown,
                 color = Color.White,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Light,
@@ -2009,7 +2186,7 @@ fun WindowsShutdownScreen(onShutdownFinish: () -> Unit) {
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                "Mustafa oturumu kapatıyor...",
+                strings.signingOut,
                 color = Color(0xFFAEC6E8),
                 fontSize = 12.sp,
                 textAlign = TextAlign.Center
@@ -2019,38 +2196,202 @@ fun WindowsShutdownScreen(onShutdownFinish: () -> Unit) {
 }
 
 // --- Native Intent Launcher Helper with Safe Exception Catching ---
-fun launchNativeSystemApp(context: Context, type: String, onError: (String) -> Unit) {
-    val intent = when (type) {
-        "camera" -> {
-            context.packageManager.getLaunchIntentForPackage("com.android.camera")
-                ?: context.packageManager.getLaunchIntentForPackage("com.google.android.GoogleCamera")
-                ?: Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
-        }
-        "gallery" -> {
-            context.packageManager.getLaunchIntentForPackage("com.google.android.apps.photos")
-                ?: context.packageManager.getLaunchIntentForPackage("com.android.gallery3d")
-                ?: context.packageManager.getLaunchIntentForPackage("com.sec.android.gallery3d")
-                ?: Intent(Intent.ACTION_VIEW).apply {
-                    this.type = "image/*"
-                }
-        }
-        "settings" -> {
-            Intent(android.provider.Settings.ACTION_SETTINGS)
-        }
-        "browser" -> {
+// Uses generic category/action intents instead of hard-coded package names: since Android 11,
+// package lookups return null without <queries>, and OEM skins (e.g. Tecno HiOS) ship their own
+// camera/gallery apps with different package names. Each type has fallbacks tried in order.
+fun launchNativeSystemApp(context: Context, type: String, strings: Strings, onError: (String) -> Unit) {
+    val candidates: List<Intent> = when (type) {
+        "camera" -> listOf(
+            Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA),
+            Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, "android.intent.category.APP_CAMERA")
+        )
+        "gallery" -> listOf(
+            Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_GALLERY),
+            Intent(Intent.ACTION_VIEW, MediaStore.Images.Media.EXTERNAL_CONTENT_URI)
+        )
+        "settings" -> listOf(Intent(android.provider.Settings.ACTION_SETTINGS))
+        "browser" -> listOf(
             Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.google.com"))
-        }
-        else -> null
+                .addCategory(Intent.CATEGORY_BROWSABLE),
+            Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_BROWSER)
+        )
+        else -> emptyList()
     }
 
-    if (intent != null) {
+    if (candidates.isEmpty()) {
+        onError(strings.appUnsupported)
+        return
+    }
+
+    var lastError: Exception? = null
+    for (intent in candidates) {
         try {
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(intent)
+            return
         } catch (e: Exception) {
-            onError("Sistem uygulaması bu cihazda bulunamadı veya açılamadı: ${e.localizedMessage}")
+            lastError = e
         }
-    } else {
-        onError("Belirtilen sistem uygulaması uyumsuz.")
+    }
+    onError(strings.appNotFound(lastError?.localizedMessage.orEmpty()))
+}
+
+// --- Real device information helpers (used by "This PC" and the Start menu) ---
+
+// User-visible device name (e.g. "TECNO MEGAPAD 11"), falling back to the model.
+fun deviceDisplayName(context: Context): String {
+    val userName = runCatching {
+        android.provider.Settings.Global.getString(context.contentResolver, "device_name")
+    }.getOrNull()
+    return userName?.takeIf { it.isNotBlank() } ?: "${Build.MANUFACTURER.uppercase()} ${Build.MODEL}"
+}
+
+// Chipset name: Build.SOC_MODEL on Android 12+ (e.g. "MT8781" for Helio G99), else the board name.
+fun socName(): String {
+    val soc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Build.SOC_MODEL else null
+    return (soc?.takeIf { it.isNotBlank() && it != Build.UNKNOWN } ?: Build.HARDWARE.ifBlank { Build.BOARD }).uppercase()
+}
+
+fun systemTypeLabel(strings: Strings): String {
+    val is64 = Build.SUPPORTED_64_BIT_ABIS.isNotEmpty()
+    val abi = Build.SUPPORTED_ABIS.firstOrNull().orEmpty()
+    val arch = when {
+        abi.startsWith("arm64") -> "ARM64"
+        abi.startsWith("armeabi") -> "ARM"
+        abi.startsWith("x86_64") -> "x64"
+        abi.startsWith("x86") -> "x86"
+        else -> abi
+    }
+    return strings.systemTypeValue(if (is64) "64" else "32", arch)
+}
+
+data class StorageInfo(val totalGb: Double, val freeGb: Double) {
+    val usedFraction: Float
+        get() = if (totalGb > 0) ((totalGb - freeGb) / totalGb).toFloat().coerceIn(0f, 1f) else 0f
+}
+
+fun readInternalStorage(): StorageInfo = runCatching {
+    val stat = android.os.StatFs(android.os.Environment.getDataDirectory().path)
+    val gb = 1000.0 * 1000.0 * 1000.0 // storage is marketed in decimal GB
+    StorageInfo(stat.totalBytes / gb, stat.availableBytes / gb)
+}.getOrDefault(StorageInfo(0.0, 0.0))
+
+@Composable
+fun PowerGlyph(color: Color, modifier: Modifier = Modifier) {
+    androidx.compose.foundation.Canvas(modifier = modifier) {
+        val stroke = size.minDimension * 0.13f
+        val inset = stroke / 2 + size.minDimension * 0.06f
+        drawArc(
+            color = color,
+            startAngle = -60f,
+            sweepAngle = 300f,
+            useCenter = false,
+            topLeft = Offset(inset, inset),
+            size = androidx.compose.ui.geometry.Size(size.width - inset * 2, size.height - inset * 2),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        )
+        drawLine(
+            color = color,
+            start = Offset(size.width / 2, size.height * 0.04f),
+            end = Offset(size.width / 2, size.height * 0.48f),
+            strokeWidth = stroke,
+            cap = androidx.compose.ui.graphics.StrokeCap.Round
+        )
+    }
+}
+
+const val README_FILE_ID = "readme_txt"
+
+// System icons are named in the current UI language; user files keep their own names.
+fun desktopFileDisplayName(file: DesktopFile, strings: Strings): String = when (file.type) {
+    DesktopFileType.THIS_PC -> strings.thisPc
+    DesktopFileType.RECYCLE_BIN -> strings.recycleBin
+    else -> file.name
+}
+
+enum class CaptionButtonKind { MINIMIZE, MAXIMIZE, RESTORE, CLOSE }
+
+/**
+ * Title bar button drawn with thin vector strokes like Windows 11 (instead of text glyphs such as
+ * "—", "❑" and "❐", which render inconsistently between Android fonts). 46x38 dp touch target.
+ */
+@Composable
+fun WindowCaptionButton(
+    kind: CaptionButtonKind,
+    contentDescription: String,
+    onClick: () -> Unit,
+    roundTopEnd: Boolean = false
+) {
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val isClose = kind == CaptionButtonKind.CLOSE
+    val background = when {
+        isClose && pressed -> Color(0xFFC42B1C) // Windows 11 close red
+        pressed -> Color(0x26FFFFFF)
+        else -> Color.Transparent
+    }
+    val iconColor = if (isClose && pressed) Color.White else Color(0xFFE4E7F0)
+    val shape = if (roundTopEnd) RoundedCornerShape(topEnd = 12.dp) else androidx.compose.ui.graphics.RectangleShape
+
+    Box(
+        modifier = Modifier
+            .width(46.dp)
+            .fillMaxHeight()
+            .clip(shape)
+            .background(background)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = androidx.compose.ui.semantics.Role.Button,
+                onClickLabel = contentDescription,
+                onClick = onClick
+            )
+            .semantics { this.contentDescription = contentDescription }
+            .testTag("caption_${kind.name.lowercase()}"),
+        contentAlignment = Alignment.Center
+    ) {
+        androidx.compose.foundation.Canvas(modifier = Modifier.size(10.dp)) {
+            val stroke = 1.dp.toPx()
+            val w = size.width
+            val h = size.height
+            val half = stroke / 2
+            val style = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke)
+            when (kind) {
+                CaptionButtonKind.MINIMIZE ->
+                    drawLine(iconColor, Offset(0f, h / 2), Offset(w, h / 2), strokeWidth = stroke)
+                CaptionButtonKind.MAXIMIZE ->
+                    drawRoundRect(
+                        color = iconColor,
+                        topLeft = Offset(half, half),
+                        size = androidx.compose.ui.geometry.Size(w - stroke, h - stroke),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.5.dp.toPx()),
+                        style = style
+                    )
+                CaptionButtonKind.RESTORE -> {
+                    val gap = w * 0.22f
+                    // front window (bottom-left)
+                    drawRoundRect(
+                        color = iconColor,
+                        topLeft = Offset(half, gap + half),
+                        size = androidx.compose.ui.geometry.Size(w - gap - stroke, h - gap - stroke),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.5.dp.toPx()),
+                        style = style
+                    )
+                    // back window outline (top-right corner peeking out)
+                    val path = Path().apply {
+                        moveTo(gap + half, gap)
+                        lineTo(gap + half, half)
+                        lineTo(w - half, half)
+                        lineTo(w - half, h - gap - half)
+                        lineTo(w - gap, h - gap - half)
+                    }
+                    drawPath(path, iconColor, style = style)
+                }
+                CaptionButtonKind.CLOSE -> {
+                    drawLine(iconColor, Offset(0f, 0f), Offset(w, h), strokeWidth = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                    drawLine(iconColor, Offset(w, 0f), Offset(0f, h), strokeWidth = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                }
+            }
+        }
     }
 }
