@@ -55,7 +55,7 @@ class ShortcutsTest {
       KeyEvent.KEYCODE_D to DesktopShortcut.SHOW_DESKTOP,
       KeyEvent.KEYCODE_TAB to DesktopShortcut.TASK_VIEW,
       KeyEvent.KEYCODE_A to DesktopShortcut.ACTION_CENTER,
-      KeyEvent.KEYCODE_N to DesktopShortcut.ACTION_CENTER,
+      KeyEvent.KEYCODE_N to DesktopShortcut.NOTIFICATIONS,
       KeyEvent.KEYCODE_I to DesktopShortcut.SETTINGS,
       KeyEvent.KEYCODE_R to DesktopShortcut.TERMINAL,
       KeyEvent.KEYCODE_L to DesktopShortcut.LOCK,

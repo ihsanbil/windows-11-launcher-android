@@ -318,7 +318,8 @@ class TabletDesktopTest {
       )
     )
     composeTestRule.setContent { Win11Theme { Windows11SimulatorApp() } }
-    composeTestRule.onNodeWithTag("taskbar_tray").performClick()
+    // As on Windows 11, the clock opens the notification center
+    composeTestRule.onNodeWithTag("taskbar_clock").performClick()
     composeTestRule.onNodeWithText("Budi").assertIsDisplayed()
     composeTestRule.onRoot().captureRoboImage(filePath = "build/screenshots/megapad11_action_center.png")
     NotificationHub.replaceAll(emptyList())

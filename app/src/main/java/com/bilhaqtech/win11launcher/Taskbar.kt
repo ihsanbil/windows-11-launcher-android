@@ -55,6 +55,7 @@ fun Taskbar(
     activeAppPackage: String?,
     isStartOpen: Boolean,
     isQuickPanelOpen: Boolean,
+    isCalendarOpen: Boolean,
     isHiddenIconsOpen: Boolean,
     trayStatus: TrayStatus,
     batteryLevel: Int,
@@ -71,6 +72,7 @@ fun Taskbar(
     onRunningApp: (InstalledApp) -> Unit,
     onCloseApp: (InstalledApp) -> Unit,
     onTray: () -> Unit,
+    onClock: () -> Unit,
     onHiddenIcons: () -> Unit,
     onChevronPositioned: (centerXPx: Float) -> Unit = {},
     isTaskViewOpen: Boolean = false,
@@ -191,10 +193,10 @@ fun Taskbar(
                 }
 
                 TrayHover(
-                    selected = false,
+                    selected = isCalendarOpen,
                     description = "$time, $date",
                     tag = "taskbar_clock",
-                    onClick = onTray,
+                    onClick = onClock,
                     horizontalPadding = 8.dp
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

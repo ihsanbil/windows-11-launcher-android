@@ -77,11 +77,23 @@ private fun Modifier.panel() = this
     .background(PanelColor)
     .border(1.dp, Color(0x26FFFFFF), RoundedCornerShape(10.dp))
 
+/** What the right-side flyout shows: the tray icons open quick settings, the clock opens notifications. */
+enum class TrayPanel {
+    /** Wi-Fi / volume / battery, or Win+A. */
+    QUICK_SETTINGS,
+    /** Date and time, or Win+N: notifications over the calendar. */
+    NOTIFICATIONS,
+    /** Swiping down from the top edge (instead of Android's shade): notifications and quick settings. */
+    BOTH,
+}
+
 /**
- * Right-side panel stack, as in Windows 11: notification center on top, quick settings below.
+ * Right-side panel stack, as in Windows 11: notification center on top, quick settings or the
+ * calendar below.
  */
 @Composable
 fun ActionCenter(
+    mode: TrayPanel,
     nightLightEnabled: Boolean,
     onNightLightToggle: (Boolean) -> Unit,
     batteryPercent: Int,
@@ -115,7 +127,7 @@ fun ActionCenter(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         // ---------- Notification center ----------
-        Column(modifier = Modifier.fillMaxWidth().weight(1f, fill = false).panel().padding(14.dp)) {
+        if (mode != TrayPanel.QUICK_SETTINGS) Column(modifier = Modifier.fillMaxWidth().weight(1f, fill = false).panel().padding(14.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -162,8 +174,10 @@ fun ActionCenter(
             }
         }
 
+        if (mode == TrayPanel.NOTIFICATIONS) CalendarPanel(Modifier.fillMaxWidth())
+
         // ---------- Quick settings ----------
-        Column(modifier = Modifier.fillMaxWidth().panel().padding(14.dp)) {
+        if (mode != TrayPanel.NOTIFICATIONS) Column(modifier = Modifier.fillMaxWidth().panel().padding(14.dp)) {
             val tiles = buildList {
                 add(QuickTile(strings.wifi, if (state.wifiEnabled) Icons.Outlined.Wifi else Icons.Outlined.WifiOff, state.wifiEnabled, sub = if (state.wifiConnected) strings.connected else null) {
                     controls.openWifi(activity)

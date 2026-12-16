@@ -19,6 +19,7 @@ enum class DesktopShortcut {
     TASK_VIEW,
     /** Win+A (quick settings), Win+N (notifications): one panel here */
     ACTION_CENTER,
+    NOTIFICATIONS,
     /** Win+I */
     SETTINGS,
     /** Win+R, Win+X: the terminal stands in for Run and the power-user menu */
@@ -76,7 +77,8 @@ class ShortcutDetector {
         KeyEvent.KEYCODE_D, KeyEvent.KEYCODE_M -> DesktopShortcut.SHOW_DESKTOP
         KeyEvent.KEYCODE_E -> DesktopShortcut.FILE_EXPLORER
         KeyEvent.KEYCODE_TAB -> DesktopShortcut.TASK_VIEW
-        KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_N -> DesktopShortcut.ACTION_CENTER
+        KeyEvent.KEYCODE_A -> DesktopShortcut.ACTION_CENTER
+        KeyEvent.KEYCODE_N -> DesktopShortcut.NOTIFICATIONS
         KeyEvent.KEYCODE_I -> DesktopShortcut.SETTINGS
         KeyEvent.KEYCODE_R, KeyEvent.KEYCODE_X -> DesktopShortcut.TERMINAL
         KeyEvent.KEYCODE_L -> DesktopShortcut.LOCK

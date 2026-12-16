@@ -330,6 +330,7 @@ fun Windows11SimulatorApp() {
 
     // Overlay indicators
     var isStartMenuOpen by remember { mutableStateOf(false) }
+    var trayPanel by remember { mutableStateOf(TrayPanel.BOTH) }
     var isActionCenterOpen by remember { mutableStateOf(false) }
     var isTaskViewOpen by remember { mutableStateOf(false) }
     var isHiddenIconsOpen by remember { mutableStateOf(false) }
@@ -651,7 +652,13 @@ fun Windows11SimulatorApp() {
                 }
                 DesktopShortcut.FILE_EXPLORER -> { closeMenus(); openWindow(WindowType.THIS_PC, null, strings.fileExplorer) }
                 DesktopShortcut.TASK_VIEW -> { val open = !isTaskViewOpen; closeMenus(); isTaskViewOpen = open }
-                DesktopShortcut.ACTION_CENTER -> { val open = !isActionCenterOpen; closeMenus(); isActionCenterOpen = open }
+                DesktopShortcut.ACTION_CENTER, DesktopShortcut.NOTIFICATIONS -> {
+                    val panel = if (shortcut == DesktopShortcut.ACTION_CENTER) TrayPanel.QUICK_SETTINGS else TrayPanel.NOTIFICATIONS
+                    val open = !(isActionCenterOpen && trayPanel == panel)
+                    closeMenus()
+                    trayPanel = panel
+                    isActionCenterOpen = open
+                }
                 DesktopShortcut.SETTINGS -> { closeMenus(); openWindow(WindowType.SETTINGS, null, strings.settings) }
                 DesktopShortcut.TERMINAL -> { closeMenus(); openWindow(WindowType.TERMINAL, null, strings.terminal) }
                 DesktopShortcut.CLOSE_WINDOW -> {
@@ -664,6 +671,7 @@ fun Windows11SimulatorApp() {
     }
     LaunchedEffect(Unit) {
         HomeEvents.openNotifications.collect {
+            trayPanel = TrayPanel.BOTH
             isActionCenterOpen = true
             isStartMenuOpen = false
             isHiddenIconsOpen = false
@@ -769,6 +777,7 @@ fun Windows11SimulatorApp() {
             .fillMaxSize()
             // Swipe down from the top edge opens the Windows notification center (Android's shade is replaced)
             .topEdgeSwipe(enabled = remember { ShadeGuard.isEnabled(context) }) {
+                trayPanel = TrayPanel.BOTH
                 isActionCenterOpen = true
                 isStartMenuOpen = false
                 isHiddenIconsOpen = false
@@ -1046,7 +1055,8 @@ fun Windows11SimulatorApp() {
             runningApps = runningAppPackages.mapNotNull { pkg -> installedApps.firstOrNull { it.packageName == pkg } },
             activeAppPackage = visibleAppWindows.firstOrNull()?.packageName,
             isStartOpen = isStartMenuOpen,
-            isQuickPanelOpen = isActionCenterOpen,
+            isQuickPanelOpen = isActionCenterOpen && trayPanel == TrayPanel.QUICK_SETTINGS,
+            isCalendarOpen = isActionCenterOpen && trayPanel == TrayPanel.NOTIFICATIONS,
             isHiddenIconsOpen = isHiddenIconsOpen,
             trayStatus = trayStatus,
             batteryLevel = batteryLevel,
@@ -1077,7 +1087,14 @@ fun Windows11SimulatorApp() {
             },
             onCloseApp = { app -> AppWindows.close(app.packageName) },
             onTray = {
-                isActionCenterOpen = !isActionCenterOpen
+                isActionCenterOpen = !(isActionCenterOpen && trayPanel == TrayPanel.QUICK_SETTINGS)
+                trayPanel = TrayPanel.QUICK_SETTINGS
+                isStartMenuOpen = false
+                isHiddenIconsOpen = false
+            },
+            onClock = {
+                isActionCenterOpen = !(isActionCenterOpen && trayPanel == TrayPanel.NOTIFICATIONS)
+                trayPanel = TrayPanel.NOTIFICATIONS
                 isStartMenuOpen = false
                 isHiddenIconsOpen = false
             },
@@ -1150,6 +1167,7 @@ fun Windows11SimulatorApp() {
                 .padding(bottom = TaskbarHeight + 12.dp, end = 12.dp)
         ) {
             ActionCenter(
+                mode = trayPanel,
                 nightLightEnabled = nightLightEnabled,
                 onNightLightToggle = { nightLightEnabled = it },
                 batteryPercent = batteryLevel,

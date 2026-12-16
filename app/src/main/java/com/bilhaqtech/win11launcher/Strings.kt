@@ -266,7 +266,7 @@ val EnglishStrings = Strings(
 
         KEYBOARD SHORTCUTS
         - Win: Start. Win+S: search. Win+D: show desktop. Win+E: File Explorer.
-        - Win+Tab or Alt+Tab: Task View. Win+A or Win+N: quick settings and notifications.
+        - Win+Tab or Alt+Tab: Task View. Win+A: quick settings. Win+N: notifications and calendar.
         - Win+I: Settings. Win+R: Terminal. Win+L: lock. Alt+F4: close the window.
         - In other apps too once the title bar service (accessibility) is on.
 
@@ -510,7 +510,7 @@ val IndonesianStrings = Strings(
 
         SHORTCUT KEYBOARD
         - Win: Start. Win+S: cari. Win+D: tampilkan desktop. Win+E: File Explorer.
-        - Win+Tab atau Alt+Tab: Tampilan Tugas. Win+A atau Win+N: pengaturan cepat dan notifikasi.
+        - Win+Tab atau Alt+Tab: Tampilan Tugas. Win+A: pengaturan cepat. Win+N: notifikasi dan kalender.
         - Win+I: Pengaturan. Win+R: Terminal. Win+L: kunci. Alt+F4: tutup jendela.
         - Juga di aplikasi lain setelah layanan title bar (aksesibilitas) aktif.
 
