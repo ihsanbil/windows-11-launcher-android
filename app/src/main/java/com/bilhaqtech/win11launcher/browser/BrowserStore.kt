@@ -15,6 +15,8 @@ data class BrowserSettings(
     val searchSuggestions: Boolean = true,
     /** Memory Saver: background tabs idle this long are put to sleep; 0 turns it off. */
     val memorySaverMinutes: Int = 10,
+    /** Experiments switched away from their default on portal://flags (id -> on). */
+    val experiments: Map<String, Boolean> = emptyMap(),
 )
 
 /** Favorites, history, extensions and settings, kept in SharedPreferences as JSON. */
@@ -101,6 +103,7 @@ class BrowserStore(context: Context, profile: BrowserProfile = BrowserProfile(Br
             desktopMode = o.optBoolean("desktop", false),
             searchSuggestions = o.optBoolean("suggest", true),
             memorySaverMinutes = o.optInt("ms", 10).coerceAtLeast(0),
+            experiments = o.optJSONObject("exp")?.let { e -> e.keys().asSequence().associateWith { e.optBoolean(it) } }.orEmpty(),
             enabledExtensions = if (ext == null) BrowserSettings().enabledExtensions else
                 (0 until ext.length()).mapNotNull { runCatching { BuiltInExtension.valueOf(ext.getString(it)) }.getOrNull() }.toSet(),
         )
@@ -113,6 +116,7 @@ class BrowserStore(context: Context, profile: BrowserProfile = BrowserProfile(Br
             .put("suggest", s.searchSuggestions)
             .put("ms", s.memorySaverMinutes)
             .put("ext", JSONArray(s.enabledExtensions.map { it.name }))
+            .put("exp", JSONObject(s.experiments))
             .put("mt", now())
         prefs.edit().putString(KEY_SETTINGS, o.toString()).apply()
     }

@@ -31,6 +31,7 @@ import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
@@ -78,9 +79,13 @@ class BrowserTab(val id: Long, initialUrl: String) {
     /** Bumped when the page's renderer died, so the window builds a fresh WebView for it. */
     var renderer by mutableIntStateOf(0)
     internal var webView: WebView? = null
+    /** The last page load failed; an offline / unreachable page is shown over it. */
+    var loadError by mutableStateOf<LoadError?>(null)
 
     /** The new-tab page is drawn natively, not as a web page. */
     val isNewTab: Boolean get() = url.isEmpty()
+    /** A built-in portal:// page (experiments, the game), also drawn natively. */
+    val isInternal: Boolean get() = url.startsWith(PortalPage.SCHEME)
     val isLoading: Boolean get() = progress < 100
 }
 
@@ -626,6 +631,7 @@ class BrowserSession(context: Context, val profile: BrowserProfile = BrowserProf
     fun resume() = activeTab?.webView?.onResume()
 
     fun closeAll() {
+        connectivity.close()
         main.removeCallbacks(memoryCheck)
         runCatching { app.unregisterComponentCallbacks(trimCallback) }
         // Send what changed before the window goes away
@@ -649,6 +655,15 @@ class BrowserSession(context: Context, val profile: BrowserProfile = BrowserProf
     fun navigate(tab: BrowserTab, input: String) {
         val url = addressToUrl(input, settings.searchEngine)
         if (url.isEmpty()) return
+        tab.loadError = null
+        if (url.startsWith(PortalPage.SCHEME)) {
+            tab.webView?.stopLoading()
+            tab.url = url
+            tab.title = PortalPage.title(url, strings)
+            tab.favicon = null
+            tab.progress = 100
+            return
+        }
         tab.url = url
         tab.title = ""
         tab.webView?.loadUrl(url)
@@ -664,12 +679,19 @@ class BrowserSession(context: Context, val profile: BrowserProfile = BrowserProf
 
     fun back(tab: BrowserTab) {
         val wv = tab.webView
+        // Leaving a portal:// page shows the web page that was open under it again
+        if (tab.isInternal) {
+            val under = wv?.url?.takeIf { it.isNotBlank() && it != "about:blank" }
+            if (under == null) goHome(tab) else { tab.url = under; tab.title = wv.title.orEmpty() }
+            return
+        }
         if (wv != null && wv.canGoBack()) wv.goBack() else if (!tab.isNewTab) goHome(tab)
     }
 
     fun forward(tab: BrowserTab) = tab.webView?.goForward()
 
     fun reloadOrStop(tab: BrowserTab) {
+        if (tab.isInternal) return
         val wv = tab.webView ?: return
         if (tab.isLoading) wv.stopLoading() else wv.reload()
     }
@@ -684,6 +706,43 @@ class BrowserSession(context: Context, val profile: BrowserProfile = BrowserProf
         if (BuiltInExtension.DARK_MODE in old.enabledExtensions != BuiltInExtension.DARK_MODE in settings.enabledExtensions) {
             val js = if (BuiltInExtension.DARK_MODE in settings.enabledExtensions) BrowserScripts.DARK_MODE else BrowserScripts.DARK_MODE_OFF
             tabs.forEach { it.webView?.evaluateJavascript(js, null) }
+        }
+    }
+
+    fun experiment(e: Experiment): Boolean = settings.experiments[e.id] ?: e.default
+
+    /** null puts the experiment back to its default. Open pages pick the change up when they reload. */
+    fun setExperiment(e: Experiment, on: Boolean?) {
+        updateSettings { s -> s.copy(experiments = if (on == null) s.experiments - e.id else s.experiments + (e.id to on)) }
+        tabs.forEach { t -> t.webView?.let(::applyExperiments) }
+    }
+
+    fun resetExperiments() {
+        updateSettings { it.copy(experiments = emptyMap()) }
+        tabs.forEach { t -> t.webView?.let(::applyExperiments) }
+    }
+
+    /** Reloads every open web page, so experiment changes apply. */
+    fun reloadPages() = tabs.forEach { t -> if (!t.isNewTab && !t.isInternal) t.webView?.reload() }
+
+    private fun applyExperiments(wv: WebView) {
+        wv.settings.apply {
+            layoutAlgorithm = if (experiment(Experiment.TEXT_AUTOSIZING)) WebSettings.LayoutAlgorithm.TEXT_AUTOSIZING else WebSettings.LayoutAlgorithm.NORMAL
+            blockNetworkImage = experiment(Experiment.BLOCK_IMAGES)
+            mediaPlaybackRequiresUserGesture = experiment(Experiment.AUTOPLAY_NEEDS_GESTURE)
+            val fit = experiment(Experiment.FIT_WIDE_PAGES)
+            useWideViewPort = fit
+            loadWithOverviewMode = fit
+        }
+        CookieManager.getInstance().setAcceptThirdPartyCookies(wv, !experiment(Experiment.BLOCK_THIRD_PARTY_COOKIES))
+    }
+
+    // Offline auto-reload: pages that failed for lack of internet load again once it is back
+    private val connectivity = Connectivity.watch(app) {
+        main.post {
+            if (experiment(Experiment.OFFLINE_AUTO_RELOAD)) tabs.forEach { t ->
+                if (t.loadError == LoadError.NO_INTERNET) t.webView?.reload()
+            }
         }
     }
 
@@ -846,7 +905,6 @@ class BrowserSession(context: Context, val profile: BrowserProfile = BrowserProf
         wv.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
-            mediaPlaybackRequiresUserGesture = false
             setSupportZoom(true)
             builtInZoomControls = true
             displayZoomControls = false
@@ -857,7 +915,6 @@ class BrowserSession(context: Context, val profile: BrowserProfile = BrowserProf
         // Don't announce the app's package to every site (X-Requested-With): another "embedded" mark
         // (throws when this WebView can't do it; nothing to do then)
         runCatching { WebSettingsCompat.setRequestedWithHeaderOriginAllowList(wv.settings, emptySet()) }
-        CookieManager.getInstance().setAcceptThirdPartyCookies(wv, true)
         WebView.setWebContentsDebuggingEnabled(true)
         wv.setBackgroundColor(android.graphics.Color.WHITE)
         wv.setOnKeyListener { _, _, event -> event.action == KeyEvent.ACTION_DOWN && onShortcut(event) }
@@ -901,7 +958,8 @@ class BrowserSession(context: Context, val profile: BrowserProfile = BrowserProf
         tab.lastActive = System.currentTimeMillis()
         // A tab woken from Memory Saver keeps its back/forward history
         val restored = saved != null && wv.restoreState(saved) != null
-        if (!restored && !tab.isNewTab) wv.loadUrl(tab.url)
+        applyExperiments(wv)
+        if (!restored && !tab.isNewTab && !tab.isInternal) wv.loadUrl(tab.url)
         return wv
     }
 
@@ -1004,8 +1062,15 @@ class BrowserSession(context: Context, val profile: BrowserProfile = BrowserProf
             return null
         }
 
+        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
+            if (!request.isForMainFrame || tab.webView !== view) return
+            tab.loadError = LoadError.from(error.errorCode, error.description?.toString().orEmpty(), Connectivity.isOnline(app))
+        }
+
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
             if (url == "about:blank" && tab.isNewTab) return
+            if (tab.isInternal) return
+            tab.loadError = null
             tab.url = url
             tab.favicon = favicon
             tab.inspecting = false
@@ -1016,6 +1081,7 @@ class BrowserSession(context: Context, val profile: BrowserProfile = BrowserProf
 
         override fun onPageFinished(view: WebView, url: String) {
             if (url == "about:blank" && tab.isNewTab) return
+            if (tab.isInternal) return
             tab.url = url
             view.title?.takeIf { it.isNotBlank() && it != url }?.let { tab.title = it }
             updateNav(tab, view)
@@ -1026,6 +1092,7 @@ class BrowserSession(context: Context, val profile: BrowserProfile = BrowserProf
         }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+            if (tab.isInternal) return
             if (url != "about:blank") tab.url = url
             updateNav(tab, view)
         }

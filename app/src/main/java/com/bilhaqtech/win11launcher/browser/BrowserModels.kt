@@ -154,6 +154,7 @@ fun addressToUrl(input: String, engine: SearchEngine): String {
         lower.startsWith("about:") || lower.startsWith("data:") || lower.startsWith("javascript:") ||
         lower.startsWith("content://")
     ) return text
+    if (lower.startsWith(PortalPage.SCHEME)) return lower
     val looksLikeHost = !text.contains(' ') && (
         Regex("""^[\w-]+(\.[\w-]+)+(:\d+)?(/.*)?$""").matches(text) ||
             Regex("""^localhost(:\d+)?(/.*)?$""").matches(lower) ||

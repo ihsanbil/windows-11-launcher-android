@@ -151,6 +151,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
@@ -341,6 +342,7 @@ private fun BrowserTabItem(
                     tab.isLoading && !tab.isNewTab ->
                         CircularProgressIndicator(color = Accent, strokeWidth = 1.6.dp, modifier = Modifier.size(13.dp))
                     tab.isNewTab -> Icon(Icons.Outlined.Public, null, tint = if (active) TextPrimary else Muted, modifier = Modifier.size(15.dp))
+                    tab.isInternal -> Icon(PortalPage.icon(tab.url), null, tint = Accent, modifier = Modifier.size(15.dp))
                     else -> SiteIcon(session, tab.url, 16.dp, tab.favicon)
                 }
             }
@@ -585,6 +587,8 @@ fun BrowserContent(session: BrowserSession, strings: BrowserStrings) {
             Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
                 if (tab.isNewTab) {
                     NewTabPage(session, strings) { input -> session.navigate(tab, input) }
+                } else if (tab.isInternal) {
+                    PortalInternalPage(session, tab, strings)
                 } else {
                     key(tab.id, tab.renderer) {
                         AndroidView(
@@ -594,6 +598,7 @@ fun BrowserContent(session: BrowserSession, strings: BrowserStrings) {
                             modifier = Modifier.fillMaxSize().testTag("browser_page")
                         )
                     }
+                    tab.loadError?.let { LoadErrorPage(session, tab, it, strings) }
                 }
                 if (findOpen) FindBar(session, tab, strings, Modifier.align(Alignment.TopEnd)) {
                     findOpen = false
@@ -1086,6 +1091,9 @@ private fun NewTabPage(session: BrowserSession, strings: BrowserStrings, onGo: (
     }
     BoxWithConstraints(Modifier.fillMaxSize().background(PageBg)) {
         val top = (maxHeight * 0.22f).coerceIn(24.dp, 160.dp)
+        if (!session.profile.ephemeral) Box(Modifier.align(Alignment.TopEnd).padding(12.dp).zIndex(1f)) {
+            GoogleAppsButton(strings, onGo)
+        }
         Column(
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
