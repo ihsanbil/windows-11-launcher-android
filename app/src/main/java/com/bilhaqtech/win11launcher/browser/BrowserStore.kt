@@ -67,14 +67,14 @@ class BrowserStore(context: Context, profile: BrowserProfile = BrowserProfile(Br
     fun loadAccount(): GoogleAccount? {
         val o = prefs.getString(KEY_ACCOUNT, null)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return null
         val email = o.optString("email").ifBlank { return null }
-        return GoogleAccount(email, o.optString("name"), o.optString("photo"), o.optLong("synced"))
+        return GoogleAccount(email, o.optString("name"), o.optString("photo"), o.optLong("synced"), o.optBoolean("web"))
     }
 
     fun saveAccount(a: GoogleAccount?) {
         if (a == null) prefs.edit().remove(KEY_ACCOUNT).apply()
         else prefs.edit().putString(
             KEY_ACCOUNT,
-            JSONObject().put("email", a.email).put("name", a.name).put("photo", a.photoUrl).put("synced", a.lastSync).toString()
+            JSONObject().put("email", a.email).put("name", a.name).put("photo", a.photoUrl).put("synced", a.lastSync).put("web", a.web).toString()
         ).apply()
     }
 

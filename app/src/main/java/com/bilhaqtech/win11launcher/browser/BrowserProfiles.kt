@@ -128,6 +128,33 @@ class BrowserProfiles(context: Context) {
             }
         }
 
+        /** [profile]'s own cookie jar (the shared one when profiles can't be kept apart). */
+        fun cookieManager(profile: BrowserProfile): android.webkit.CookieManager {
+            if (!separateSiteData || profile.id == BrowserProfile.DEFAULT_ID) return android.webkit.CookieManager.getInstance()
+            return runCatching { ProfileStore.getInstance().getOrCreateProfile(profile.webProfileName).cookieManager }
+                .getOrElse { android.webkit.CookieManager.getInstance() }
+        }
+
+        /** Signs the profile out of Google sites (what signing out of the browser does), best effort. */
+        fun clearGoogleCookies(profile: BrowserProfile) {
+            val cm = cookieManager(profile)
+            val sites = listOf(
+                "https://accounts.google.com" to ".google.com",
+                "https://www.google.com" to ".google.com",
+                "https://myaccount.google.com" to ".google.com",
+                "https://mail.google.com" to ".google.com",
+                "https://www.youtube.com" to ".youtube.com",
+            )
+            sites.forEach { (url, domain) ->
+                val names = cm.getCookie(url).orEmpty().split(';').map { it.substringBefore('=').trim() }.filter { it.isNotEmpty() }
+                names.forEach { name ->
+                    cm.setCookie(url, "$name=; Max-Age=0; Path=/; Secure; Domain=$domain")
+                    cm.setCookie(url, "$name=; Max-Age=0; Path=/; Secure")
+                }
+            }
+            cm.flush()
+        }
+
         /** Throws away a profile's cookies and site data (after its WebViews are destroyed). */
         fun deleteWebProfile(profile: BrowserProfile) {
             if (!separateSiteData || profile.id == BrowserProfile.DEFAULT_ID) return

@@ -352,6 +352,57 @@ class BrowserTest {
   }
 
   @Test
+  fun browser_does_not_announce_itself_as_an_embedded_webview() {
+    val webView = "Mozilla/5.0 (Linux; Android 13; TECNO T1101 Build/TP1A.220624.014; wv) AppleWebKit/537.36 " +
+      "(KHTML, like Gecko) Version/4.0 Chrome/131.0.6778.135 Safari/537.36"
+    assertEquals(
+      "Mozilla/5.0 (Linux; Android 13; TECNO T1101 Build/TP1A.220624.014) AppleWebKit/537.36 " +
+        "(KHTML, like Gecko) Chrome/131.0.6778.135 Safari/537.36",
+      BrowserScripts.browserUserAgent(webView)
+    )
+  }
+
+  @Test
+  fun google_account_list_is_read_like_chromium() {
+    val body = ")]}'\n[\"gaia.l.a.r\",[" +
+      "[\"gaia.l.a\",1,\"Ihsan B\",\"ihsan@example.com\",\"https://lh3.googleusercontent.com/a/photo\",1,1,0,null,0,\"111\",null,null,1]," +
+      "[\"gaia.l.a\",1,\"Old\",\"old@example.com\",null,1,1,0,null,1,\"222\",null,null,1]" +
+      "]]"
+    val accounts = GoogleWebAccounts.parse(body)
+    // The signed-out second account is not offered
+    assertEquals(1, accounts.size)
+    val a = accounts.single()
+    assertEquals("ihsan@example.com", a.email)
+    assertEquals("Ihsan B", a.name)
+    assertEquals("https://lh3.googleusercontent.com/a/photo", a.photoUrl)
+    assertTrue(a.web)
+    assertTrue(GoogleWebAccounts.parse("<html>sign in</html>").isEmpty())
+    assertTrue(GoogleWebAccounts.isGoogle("https://myaccount.google.com/?pli=1"))
+    assertFalse(GoogleWebAccounts.isGoogle("https://google.com.evil.example/"))
+  }
+
+  @Test
+  fun signing_in_on_googles_page_sets_the_profile_account() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val session = BrowserSession(context)
+    session.startWebSignIn()
+    assertTrue(session.webSignInPending)
+    assertEquals(GoogleWebAccounts.SIGN_IN_URL, session.activeTab?.url)
+
+    session.onWebSignedIn(GoogleAccount("ihsan@example.com", "Ihsan B", "", web = true))
+    assertFalse(session.webSignInPending)
+    assertEquals("ihsan@example.com", session.account?.email)
+    assertTrue(session.showProfilePanel)
+    // Kept across restarts, and still known as a web sign-in
+    val stored = BrowserStore(context).loadAccount()!!
+    assertTrue(stored.web)
+
+    session.signOut()
+    assertEquals(null, session.account)
+    session.closeAll()
+  }
+
+  @Test
   fun sync_merge_keeps_both_sides_and_respects_deletions() {
     val ctx = ApplicationProvider.getApplicationContext<Context>()
     val store = BrowserStore(ctx)

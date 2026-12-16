@@ -18,7 +18,14 @@ import java.net.URL
 import java.net.URLEncoder
 
 /** The Google account the browser syncs with. */
-data class GoogleAccount(val email: String, val name: String, val photoUrl: String, val lastSync: Long = 0L) {
+/** [web]: signed in on Google's own sign-in page in the browser, not through Google Play services. */
+data class GoogleAccount(
+    val email: String,
+    val name: String,
+    val photoUrl: String,
+    val lastSync: Long = 0L,
+    val web: Boolean = false,
+) {
     val initial: String get() = (name.ifBlank { email }).trim().firstOrNull()?.uppercase() ?: ""
 }
 
@@ -119,6 +126,52 @@ object DriveAppData {
             "--$boundary\r\nContent-Type: application/json\r\n\r\n$json\r\n--$boundary--"
         Http.request("POST", "$UPLOAD?uploadType=multipart", token, body, "multipart/related; boundary=$boundary")
     }
+}
+
+/**
+ * Who is signed in to Google in a profile, from the cookies of Google's own sign-in page: the same
+ * account list Chromium reads to show the signed-in person. Needs no app registration with Google.
+ */
+object GoogleWebAccounts {
+    const val SIGN_IN_URL = "https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fmyaccount.google.com%2F"
+    private const val LIST_URL = "https://accounts.google.com/ListAccounts?gpsia=1&source=ChromiumBrowser&json=standard"
+
+    fun isGoogle(url: String): Boolean {
+        val host = runCatching { java.net.URI(url).host }.getOrNull()?.lowercase() ?: return false
+        return host == "google.com" || host.endsWith(".google.com")
+    }
+
+    /** Signed-in accounts, first is the default one. Network: call off the main thread. */
+    fun fetch(cookie: String, userAgent: String): List<GoogleAccount> {
+        val conn = URL(LIST_URL).openConnection() as HttpURLConnection
+        try {
+            conn.connectTimeout = 15_000
+            conn.readTimeout = 15_000
+            conn.instanceFollowRedirects = false
+            conn.setRequestProperty("Cookie", cookie)
+            conn.setRequestProperty("User-Agent", userAgent)
+            if (conn.responseCode !in 200..299) return emptyList()
+            return parse(conn.inputStream.use { it.readBytes().decodeToString() })
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    /**
+     * `["gaia.l.a.r",[["gaia.l.a",1,"Name","email",photo,...,signedOut(9),...],...]]`, sometimes
+     * behind an anti-JSON prefix. Signed-out entries (still listed for the account chooser) are skipped.
+     */
+    fun parse(body: String): List<GoogleAccount> = runCatching {
+        val root = JSONArray(body.substring(body.indexOf('[').coerceAtLeast(0)))
+        val list = root.optJSONArray(1) ?: return emptyList()
+        (0 until list.length()).mapNotNull { i ->
+            val a = list.optJSONArray(i) ?: return@mapNotNull null
+            fun str(index: Int) = if (a.isNull(index)) "" else a.optString(index)
+            val email = str(3)
+            if (!email.contains('@') || a.optInt(9, 0) == 1) null
+            else GoogleAccount(email, str(2), str(4), web = true)
+        }
+    }.getOrDefault(emptyList())
 }
 
 internal object Http {

@@ -1,5 +1,8 @@
 package com.bilhaqtech.win11launcher.browser
 
+import androidx.webkit.UserAgentMetadata
+import androidx.webkit.WebSettingsCompat
+import androidx.webkit.WebViewFeature
 import android.annotation.SuppressLint
 import android.app.DownloadManager
 import android.content.ComponentCallbacks2
@@ -124,7 +127,8 @@ class BrowserSession(context: Context, val profile: BrowserProfile = BrowserProf
         private set
     // ---- Google account and sync ----
 
-    enum class SyncState { IDLE, SYNCING, ERROR, NEEDS_SIGN_IN }
+    /** LOCAL_ONLY: signed in, but this build can't sync through Google Drive (no OAuth client). */
+    enum class SyncState { IDLE, SYNCING, ERROR, NEEDS_SIGN_IN, LOCAL_ONLY }
 
     var account by mutableStateOf(store.loadAccount())
         private set
@@ -153,6 +157,38 @@ class BrowserSession(context: Context, val profile: BrowserProfile = BrowserProf
     var accountPhoto by mutableStateOf<Bitmap?>(null)
         private set
 
+    /** Waiting for the user to finish on Google's sign-in page. */
+    var webSignInPending by mutableStateOf(false)
+        private set
+
+    /** Signs in the way Chrome does without its own Google registration: on Google's sign-in page. */
+    fun startWebSignIn() {
+        webSignInPending = true
+        showProfilePanel = false
+        newTab(GoogleWebAccounts.SIGN_IN_URL)
+    }
+
+    /** After a Google page loads during sign-in: the account now signed in becomes the profile's. */
+    private fun checkWebSignIn(url: String) {
+        if (!webSignInPending || !GoogleWebAccounts.isGoogle(url)) return
+        val cookie = runCatching { BrowserProfiles.cookieManager(profile).getCookie("https://accounts.google.com") }.getOrNull()
+        if (cookie.isNullOrBlank()) return
+        val ua = BrowserScripts.browserUserAgent(android.webkit.WebSettings.getDefaultUserAgent(app))
+        thread(isDaemon = true) {
+            val found = runCatching { GoogleWebAccounts.fetch(cookie, ua) }.getOrDefault(emptyList()).firstOrNull()
+            main.post { if (found != null && webSignInPending) onWebSignedIn(found) }
+        }
+    }
+
+    internal fun onWebSignedIn(a: GoogleAccount) {
+        webSignInPending = false
+        account = a
+        store.saveAccount(a)
+        loadPhoto(a.photoUrl)
+        showProfilePanel = true
+        syncNow()
+    }
+
     private fun loadPhoto(url: String) {
         profiles.photo(profile)?.let { accountPhoto = it }
         if (url.isBlank() || android.os.Build.FINGERPRINT == "robolectric") return
@@ -172,7 +208,7 @@ class BrowserSession(context: Context, val profile: BrowserProfile = BrowserProf
 
     fun signOut() {
         val a = account ?: return
-        GoogleAuth.revoke(app, a.email)
+        if (a.web) runCatching { BrowserProfiles.clearGoogleCookies(profile) } else GoogleAuth.revoke(app, a.email)
         account = null
         accountPhoto = null
         profiles.photoFile(profile).delete()
@@ -189,14 +225,15 @@ class BrowserSession(context: Context, val profile: BrowserProfile = BrowserProf
             when (outcome) {
                 is GoogleAuth.Outcome.Token -> runSync(outcome.accessToken)
                 is GoogleAuth.Outcome.NeedsUser -> syncState = SyncState.NEEDS_SIGN_IN
-                is GoogleAuth.Outcome.Failed -> failSync(IOException(outcome.message))
+                is GoogleAuth.Outcome.Failed ->
+                    if (outcome.notConfigured || a.web) syncState = SyncState.LOCAL_ONLY else failSync(IOException(outcome.message))
             }
         }
     }
 
     /** Syncs a little after a change, so a burst of edits becomes one upload. */
     private fun requestSync() {
-        if (account == null) return
+        if (account == null || syncState == SyncState.LOCAL_ONLY) return
         main.removeCallbacks(syncLater)
         main.postDelayed(syncLater, 8_000)
     }
@@ -783,9 +820,21 @@ class BrowserSession(context: Context, val profile: BrowserProfile = BrowserProf
 
     private fun applyUserAgent(wv: WebView, desktop: Boolean) {
         val base = android.webkit.WebSettings.getDefaultUserAgent(app)
-        wv.settings.userAgentString = if (desktop) BrowserScripts.desktopUserAgent(base) else base
+        wv.settings.userAgentString = if (desktop) BrowserScripts.desktopUserAgent(base) else BrowserScripts.browserUserAgent(base)
         wv.settings.useWideViewPort = true
         wv.settings.loadWithOverviewMode = desktop
+        // Client hints say "Android WebView" too: present the Chromium engine it is, like other browsers
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) runCatching {
+            val current = WebSettingsCompat.getUserAgentMetadata(wv.settings)
+            val brands = current.brandVersionList.filterNot { it.brand.contains("WebView", ignoreCase = true) }.toMutableList()
+            val full = Regex("Chrome/([\\d.]+)").find(base)?.groupValues?.get(1) ?: current.fullVersion ?: "124.0.0.0"
+            val major = full.substringBefore('.')
+            if (brands.none { it.brand == "Chromium" }) brands += UserAgentMetadata.BrandVersion.Builder()
+                .setBrand("Chromium").setMajorVersion(major).setFullVersion(full).build()
+            val meta = UserAgentMetadata.Builder(current).setBrandVersionList(brands)
+            if (desktop) meta.setPlatform("Windows").setPlatformVersion("15.0.0").setMobile(false).setModel("")
+            WebSettingsCompat.setUserAgentMetadata(wv.settings, meta.build())
+        }
     }
 
     /** Returns the tab's WebView, creating it (and loading its URL) the first time. */
@@ -805,6 +854,9 @@ class BrowserSession(context: Context, val profile: BrowserProfile = BrowserProf
             javaScriptCanOpenWindowsAutomatically = false
         }
         applyUserAgent(wv, tab.desktopMode)
+        // Don't announce the app's package to every site (X-Requested-With): another "embedded" mark
+        // (throws when this WebView can't do it; nothing to do then)
+        runCatching { WebSettingsCompat.setRequestedWithHeaderOriginAllowList(wv.settings, emptySet()) }
         CookieManager.getInstance().setAcceptThirdPartyCookies(wv, true)
         WebView.setWebContentsDebuggingEnabled(true)
         wv.setBackgroundColor(android.graphics.Color.WHITE)
@@ -970,6 +1022,7 @@ class BrowserSession(context: Context, val profile: BrowserProfile = BrowserProf
             injectExtensions(view, url, documentStart = false)
             recordHistory(tab)
             detectLanguage(tab, view, url)
+            checkWebSignIn(url)
         }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {

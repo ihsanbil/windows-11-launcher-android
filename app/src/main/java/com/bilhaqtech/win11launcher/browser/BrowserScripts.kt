@@ -130,6 +130,13 @@ var GM = {info: GM_info, getValue: function(k,d){ return Promise.resolve(GM_getV
             "\ntry {\n" + script.code + "\n} catch (e) { console.error('[userscript] ' + GM_info.script.name, e) }\n})();"
     }
 
+    /**
+     * The phone/tablet user agent of a regular browser: WebView's own marks ("; wv" and
+     * "Version/4.0") removed. Google refuses to sign in "embedded" browsers it recognises by them.
+     */
+    fun browserUserAgent(webViewUa: String): String =
+        webViewUa.replace("; wv)", ")").replace(Regex(" Version/[\\d.]+"), "")
+
     /** Desktop user agent: Android tags removed so sites serve their full desktop layout. */
     fun desktopUserAgent(mobileUa: String): String {
         val chrome = Regex("Chrome/[\\d.]+").find(mobileUa)?.value ?: "Chrome/124.0.0.0"

@@ -95,6 +95,7 @@ import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.automirrored.outlined.Logout
@@ -1547,10 +1548,8 @@ private fun ProfilePanel(session: BrowserSession, strings: BrowserStrings) {
     val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
         when (val outcome = GoogleAuth.resultFromIntent(context, result.data)) {
             is GoogleAuth.Outcome.Token -> session.onSignedIn(outcome.accessToken)
-            is GoogleAuth.Outcome.Failed -> when {
-                outcome.notConfigured -> Toast.makeText(context, strings.signInNotConfigured, Toast.LENGTH_LONG).show()
-                result.resultCode != android.app.Activity.RESULT_CANCELED -> Toast.makeText(context, strings.signInFailed, Toast.LENGTH_SHORT).show()
-            }
+            is GoogleAuth.Outcome.Failed ->
+                if (outcome.notConfigured || result.resultCode != android.app.Activity.RESULT_CANCELED) session.startWebSignIn()
             else -> Unit
         }
     }
@@ -1561,11 +1560,9 @@ private fun ProfilePanel(session: BrowserSession, strings: BrowserStrings) {
                 is GoogleAuth.Outcome.NeedsUser -> runCatching {
                     consent.launch(IntentSenderRequest.Builder(outcome.intent.intentSender).build())
                 }
-                is GoogleAuth.Outcome.Failed -> Toast.makeText(
-                    context,
-                    if (outcome.notConfigured) strings.signInNotConfigured else strings.signInFailed + ": " + outcome.message,
-                    Toast.LENGTH_LONG
-                ).show()
+                // Play services can't sign this build in (no OAuth client, or no Play services):
+                // sign in on Google's own page instead, like Chrome
+                is GoogleAuth.Outcome.Failed -> session.startWebSignIn()
             }
         }
     }
@@ -1608,6 +1605,9 @@ private fun ProfilePanel(session: BrowserSession, strings: BrowserStrings) {
             Text(strings.signInPitch, color = TextSecondary, fontSize = 12.sp, lineHeight = 17.sp)
             Spacer(Modifier.height(14.dp))
             AccentButton(strings.signInWithGoogle, Modifier.fillMaxWidth().testTag("google_sign_in")) { signIn() }
+            if (session.webSignInPending) {
+                Text(strings.webSignInWaiting, color = Accent, fontSize = 11.sp, lineHeight = 15.sp, modifier = Modifier.padding(top = 10.dp))
+            }
             Text(strings.syncScope, color = Muted, fontSize = 11.sp, lineHeight = 15.sp, modifier = Modifier.padding(top = 10.dp))
         } else {
             SyncStatusCard(session, strings, onSignInAgain = { signIn() })
@@ -1638,6 +1638,7 @@ private fun SyncStatusCard(session: BrowserSession, strings: BrowserStrings, onS
         val (icon, tint) = when (state) {
             BrowserSession.SyncState.SYNCING -> Icons.Outlined.Sync to Accent
             BrowserSession.SyncState.IDLE -> (if (last > 0) Icons.Outlined.CloudDone else Icons.Outlined.Cloud) to (if (last > 0) Color(0xFF6CCB5F) else Muted)
+            BrowserSession.SyncState.LOCAL_ONLY -> Icons.Outlined.CheckCircle to Color(0xFF6CCB5F)
             else -> Icons.Outlined.CloudOff to Color(0xFFFFB454)
         }
         Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
@@ -1647,10 +1648,14 @@ private fun SyncStatusCard(session: BrowserSession, strings: BrowserStrings, onS
                     BrowserSession.SyncState.SYNCING -> strings.syncing
                     BrowserSession.SyncState.NEEDS_SIGN_IN -> strings.signInAgain
                     BrowserSession.SyncState.ERROR -> strings.syncFailed
+                    BrowserSession.SyncState.LOCAL_ONLY -> strings.signedInLocal
                     BrowserSession.SyncState.IDLE -> if (last > 0) strings.syncedAt(timeFormat.format(Date(last))) else strings.notSyncedYet
                 },
                 color = TextPrimary, fontSize = 13.sp
             )
+            if (state == BrowserSession.SyncState.LOCAL_ONLY) {
+                Text(strings.signedInLocalHint, color = Muted, fontSize = 11.sp, maxLines = 3, modifier = Modifier.testTag("sync_local_only"))
+            }
             if (state == BrowserSession.SyncState.ERROR && session.syncError.isNotBlank()) {
                 Text(session.syncError, color = Muted, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
