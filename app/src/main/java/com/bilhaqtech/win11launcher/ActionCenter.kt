@@ -25,6 +25,7 @@ import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.AirplanemodeActive
 import androidx.compose.material.icons.outlined.Bluetooth
 import androidx.compose.material.icons.outlined.BrightnessMedium
+import androidx.compose.material.icons.outlined.ContentPaste
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.FlashlightOn
@@ -99,6 +100,7 @@ fun ActionCenter(
     batteryPercent: Int,
     isCharging: Boolean,
     maxHeight: Dp,
+    onClipboard: () -> Unit = {},
 ) {
     val strings = LocalStrings.current
     val context = LocalContext.current
@@ -188,6 +190,7 @@ fun ActionCenter(
                 add(QuickTile(strings.doNotDisturb, Icons.Outlined.DarkMode, state.doNotDisturb) { controls.toggleDoNotDisturb(activity) })
                 add(QuickTile(strings.rotationLock, Icons.Outlined.ScreenLockRotation, state.rotationLocked) { controls.toggleRotationLock(activity) })
                 add(QuickTile(strings.nightLight, Icons.Outlined.LightMode, nightLightEnabled) { onNightLightToggle(!nightLightEnabled) })
+                add(QuickTile(strings.clipboard, Icons.Outlined.ContentPaste, false) { onClipboard() })
             }
             tiles.chunked(3).forEach { row ->
                 Row(

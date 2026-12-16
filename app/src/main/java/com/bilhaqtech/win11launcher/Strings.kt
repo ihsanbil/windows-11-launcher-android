@@ -176,6 +176,12 @@ data class Strings(
     val widgetsEmpty: String,
     val noWidgetsInstalled: String,
     val moreOptions: String,
+    val clipboard: String,
+    val clipboardEmpty: String,
+    val clipboardOff: String,
+    val clipCopied: String,
+    val pin: String,
+    val unpin: String,
     val appInfo: String,
     val uninstall: String,
     val lock: String,
@@ -277,7 +283,7 @@ val EnglishStrings = Strings(
 
         KEYBOARD SHORTCUTS
         - Win: Start. Win+S: search. Win+D: show desktop. Win+E: File Explorer.
-        - Win+Tab or Alt+Tab: Task View. Win+A: quick settings. Win+N: notifications and calendar. Win+W: widgets.
+        - Win+Tab or Alt+Tab: Task View. Win+A: quick settings. Win+N: notifications and calendar. Win+W: widgets. Win+V: clipboard history.
         - Win+Left/Right/Up/Down: snap the window. Hold or hover the maximize button for Snap layouts, or drag a window to a screen edge.
         - Win+I: Settings. Win+R: Terminal. Win+L: lock. Alt+F4: close the window.
         - In other apps too once the title bar service (accessibility) is on.
@@ -434,6 +440,12 @@ val EnglishStrings = Strings(
     widgetsEmpty = "Add widgets from the apps on this tablet: clock, calendar, weather, notes and more.",
     noWidgetsInstalled = "None of the installed apps offers a widget.",
     moreOptions = "More options",
+    clipboard = "Clipboard",
+    clipboardEmpty = "Nothing here yet. Text you copy on the desktop, or in an app before you come back here, shows up in this list.",
+    clipboardOff = "Clipboard history is off. Turn it on to keep the text you copy.",
+    clipCopied = "Copied, ready to paste",
+    pin = "Pin",
+    unpin = "Unpin",
     appInfo = "App info",
     uninstall = "Uninstall",
     lock = "Lock",
@@ -533,7 +545,7 @@ val IndonesianStrings = Strings(
 
         SHORTCUT KEYBOARD
         - Win: Start. Win+S: cari. Win+D: tampilkan desktop. Win+E: File Explorer.
-        - Win+Tab atau Alt+Tab: Tampilan Tugas. Win+A: pengaturan cepat. Win+N: notifikasi dan kalender. Win+W: widget.
+        - Win+Tab atau Alt+Tab: Tampilan Tugas. Win+A: pengaturan cepat. Win+N: notifikasi dan kalender. Win+W: widget. Win+V: riwayat papan klip.
         - Win+Kiri/Kanan/Atas/Bawah: atur posisi jendela. Tahan atau arahkan kursor ke tombol maximize untuk Tata Letak Snap, atau seret jendela ke tepi layar.
         - Win+I: Pengaturan. Win+R: Terminal. Win+L: kunci. Alt+F4: tutup jendela.
         - Juga di aplikasi lain setelah layanan title bar (aksesibilitas) aktif.
@@ -690,6 +702,12 @@ val IndonesianStrings = Strings(
     widgetsEmpty = "Tambahkan widget dari aplikasi di tablet ini: jam, kalender, cuaca, catatan, dan lainnya.",
     noWidgetsInstalled = "Tidak ada aplikasi terpasang yang menyediakan widget.",
     moreOptions = "Opsi lainnya",
+    clipboard = "Papan klip",
+    clipboardEmpty = "Belum ada isi. Teks yang Anda salin di desktop, atau di aplikasi sebelum kembali ke sini, akan muncul di daftar ini.",
+    clipboardOff = "Riwayat papan klip mati. Nyalakan untuk menyimpan teks yang Anda salin.",
+    clipCopied = "Disalin, siap ditempel",
+    pin = "Sematkan",
+    unpin = "Lepas sematan",
     appInfo = "Info aplikasi",
     uninstall = "Copot pemasangan",
     lock = "Kunci",

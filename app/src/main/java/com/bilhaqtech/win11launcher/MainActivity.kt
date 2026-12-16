@@ -176,11 +176,17 @@ class MainActivity : ComponentActivity() {
         ShadeGuard.desktopVisible = true
         // App widgets on the Widgets board update while the desktop is showing
         runCatching { WidgetBoard.host(this).startListening() }
+        ClipboardHistory.load(this)
+        getSystemService(android.content.ClipboardManager::class.java)?.addPrimaryClipChangedListener(clipListener)
     }
+
+    // Text copied on the desktop (Notepad, the browser, the terminal) joins the clipboard history
+    private val clipListener = android.content.ClipboardManager.OnPrimaryClipChangedListener { ClipboardHistory.capture(this) }
 
     override fun onStop() {
         ShadeGuard.desktopVisible = false
         runCatching { WidgetBoard.host(this).stopListening() }
+        getSystemService(android.content.ClipboardManager::class.java)?.removePrimaryClipChangedListener(clipListener)
         super.onStop()
     }
 
@@ -208,6 +214,8 @@ class MainActivity : ComponentActivity() {
         super.onWindowFocusChanged(hasFocus)
         // Some OEM skins (e.g. HiOS on Tecno tablets) bring the bars back after dialogs/toasts.
         if (hasFocus) {
+            // Back on the desktop: what was copied in the app just left goes into the history
+            ClipboardHistory.capture(this)
             hideSystemBars()
             keyboardGuard.refresh()
         }
@@ -355,6 +363,7 @@ fun Windows11SimulatorApp() {
     var trayPanel by remember { mutableStateOf(TrayPanel.BOTH) }
     var isActionCenterOpen by remember { mutableStateOf(false) }
     var isWidgetsOpen by remember { mutableStateOf(false) }
+    var isClipboardOpen by remember { mutableStateOf(false) }
     var isTaskViewOpen by remember { mutableStateOf(false) }
     var isHiddenIconsOpen by remember { mutableStateOf(false) }
     var chevronCenterPx by remember { mutableStateOf(Float.NaN) }
@@ -636,6 +645,7 @@ fun Windows11SimulatorApp() {
         when {
             isTaskViewOpen -> isTaskViewOpen = false
             isWidgetsOpen -> isWidgetsOpen = false
+            isClipboardOpen -> isClipboardOpen = false
             isStartMenuOpen -> isStartMenuOpen = false
             isActionCenterOpen -> isActionCenterOpen = false
             isHiddenIconsOpen -> isHiddenIconsOpen = false
@@ -672,6 +682,7 @@ fun Windows11SimulatorApp() {
                 isTaskViewOpen = false
                 showContextMenu = false
                 isWidgetsOpen = false
+                isClipboardOpen = false
             }
             when (shortcut) {
                 DesktopShortcut.START -> {
@@ -710,6 +721,7 @@ fun Windows11SimulatorApp() {
                 }
                 DesktopShortcut.SETTINGS -> { closeMenus(); openWindow(WindowType.SETTINGS, null, strings.settings) }
                 DesktopShortcut.WIDGETS -> { val open = !isWidgetsOpen; closeMenus(); isWidgetsOpen = open }
+                DesktopShortcut.CLIPBOARD -> { val open = !isClipboardOpen; closeMenus(); isClipboardOpen = open }
                 DesktopShortcut.TERMINAL -> { closeMenus(); openWindow(WindowType.TERMINAL, null, strings.terminal) }
                 DesktopShortcut.CLOSE_WINDOW -> {
                     if (isStartMenuOpen || isActionCenterOpen || isTaskViewOpen) closeMenus()
@@ -738,6 +750,7 @@ fun Windows11SimulatorApp() {
         HomeEvents.homePressed.collect {
             isTaskViewOpen = false
             isWidgetsOpen = false
+            isClipboardOpen = false
             isStartMenuOpen = false
             isActionCenterOpen = false
             isHiddenIconsOpen = false
@@ -1382,8 +1395,32 @@ fun Windows11SimulatorApp() {
                 onNightLightToggle = { nightLightEnabled = it },
                 batteryPercent = batteryLevel,
                 isCharging = isCharging,
-                maxHeight = screenHeight - TaskbarHeight - 24.dp
+                maxHeight = screenHeight - TaskbarHeight - 24.dp,
+                onClipboard = {
+                    isActionCenterOpen = false
+                    isClipboardOpen = true
+                }
             )
+        }
+
+        // 6b. Clipboard history (Win+V), above the taskbar; tapping outside closes it
+        if (isClipboardOpen) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .padding(bottom = TaskbarHeight)
+                    .clickable(interactionSource = null, indication = null) { isClipboardOpen = false }
+            )
+        }
+        AnimatedVisibility(
+            visible = isClipboardOpen,
+            enter = slideInVertically { it / 4 } + fadeIn(),
+            exit = slideOutVertically { it / 4 } + fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = TaskbarHeight + 12.dp)
+        ) {
+            ClipboardPanel(maxHeight = screenHeight - TaskbarHeight - 24.dp, onClose = { isClipboardOpen = false })
         }
 
         // 6a. "Show hidden icons" flyout above the taskbar chevron
