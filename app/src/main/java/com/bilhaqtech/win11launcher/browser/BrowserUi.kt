@@ -1,11 +1,16 @@
 package com.bilhaqtech.win11launcher.browser
 
+import android.app.DownloadManager
+import android.content.Intent
+import android.graphics.Bitmap
 import android.view.KeyEvent
 import android.view.ViewGroup
 import android.webkit.WebChromeClient
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Canvas
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,6 +30,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -41,27 +48,47 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.BugReport
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.CollectionsBookmark
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Star
+import androidx.compose.material.icons.outlined.DesktopWindows
+import androidx.compose.material.icons.outlined.Extension
+import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.FileUpload
+import androidx.compose.material.icons.outlined.FindInPage
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Print
+import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Remove
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.ProvideTextStyle
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -69,28 +96,33 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -110,48 +142,68 @@ import java.text.DateFormat
 import java.util.Calendar
 import java.util.Date
 
-private val StripBg = Color(0xFF0F1524)
-private val ToolbarBg = Color(0xFF1F2433)
-private val PageBg = Color(0xFF181D2A)
-private val FieldBg = Color(0xFF2B3144)
-private val Muted = Color(0xFF9AA4B8)
+// Windows 11 dark (Mica) neutrals: no tinted navy, so pages and favicons carry the colour.
+/** Title bar behind the tabs; the window frame uses it for the browser. */
+val BrowserTitleBarColor = Color(0xFF1C1C1C)
+private val ToolbarBg = Color(0xFF2B2B2B)
+private val PageBg = Color(0xFF202020)
+private val FieldBg = Color(0xFF1D1D1D)
+private val FieldBorder = Color(0xFF3B3B3B)
+private val Surface = Color(0xFF2C2C2C)
+private val SurfaceBorder = Color(0xFF3F3F3F)
+private val Hover = Color(0x0FFFFFFF)
+private val TextPrimary = Color(0xFFFFFFFF)
+private val TextSecondary = Color(0xFFCFCFCF)
+private val Muted = Color(0xFF9D9D9D)
 private val Accent = Color(0xFF4CC2FF)
-private val Divider = Color(0x1FFFFFFF)
+private val Line = Color(0x14FFFFFF)
 
-private enum class SidePanel { FAVORITES, HISTORY, EXTENSIONS, SOURCE }
+/** Avatar colours for the local profile. */
+val ProfileColors = listOf(
+    Color(0xFF4CC2FF), Color(0xFF6CCB5F), Color(0xFFFFB900), Color(0xFFFF8C64),
+    Color(0xFFE3008C), Color(0xFFB4A0FF), Color(0xFF00B7C3), Color(0xFF9D9D9D),
+)
 
-/** Tabs drawn in the window's title bar, like the Windows 11 browser. */
+private enum class SidePanel { FAVORITES, HISTORY, EXTENSIONS, SOURCE, PROFILE }
+
+// ---------------------------------------------------------------------------------------------
+// Tabs (in the window title bar)
+// ---------------------------------------------------------------------------------------------
+
 @Composable
 fun BrowserTabStrip(session: BrowserSession, strings: BrowserStrings, modifier: Modifier = Modifier) {
     BoxWithConstraints(modifier.fillMaxHeight()) {
         val count = session.tabs.size.coerceAtLeast(1)
-        val tabWidth = ((maxWidth - 40.dp) / count).coerceIn(56.dp, 220.dp)
+        val tabWidth = ((maxWidth - 44.dp) / count).coerceIn(64.dp, 240.dp)
         Row(
             modifier = Modifier.fillMaxHeight().horizontalScroll(rememberScrollState()),
             verticalAlignment = Alignment.Bottom
         ) {
             session.tabs.forEachIndexed { index, tab ->
                 key(tab.id) {
+                    val active = index == session.activeIndex
+                    val nextActive = index + 1 == session.activeIndex
                     BrowserTabItem(
                         tab = tab,
+                        session = session,
                         strings = strings,
-                        active = index == session.activeIndex,
+                        active = active,
+                        // Windows draws a hairline between inactive neighbours only
+                        separator = !active && !nextActive && index != session.tabs.lastIndex,
                         width = tabWidth,
                         onSelect = { session.select(index) },
                         onClose = { session.closeTab(tab) }
                     )
                 }
             }
-            Box(
-                modifier = Modifier
-                    .padding(start = 4.dp, bottom = 4.dp)
-                    .size(28.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .clickable { session.newTab() }
-                    .semantics { contentDescription = strings.newTab }
-                    .testTag("browser_new_tab"),
-                contentAlignment = Alignment.Center
-            ) { PlusGlyph() }
+            IconButtonSmall(
+                icon = Icons.Outlined.Add,
+                description = strings.newTab,
+                size = 30.dp,
+                iconSize = 16.dp,
+                tag = "browser_new_tab",
+                modifier = Modifier.padding(start = 4.dp, bottom = 3.dp)
+            ) { session.newTab() }
         }
     }
 }
@@ -159,64 +211,73 @@ fun BrowserTabStrip(session: BrowserSession, strings: BrowserStrings, modifier: 
 @Composable
 private fun BrowserTabItem(
     tab: BrowserTab,
+    session: BrowserSession,
     strings: BrowserStrings,
     active: Boolean,
+    separator: Boolean,
     width: Dp,
     onSelect: () -> Unit,
     onClose: () -> Unit,
 ) {
     val hover = remember { MutableInteractionSource() }
     val hovered by hover.collectIsHoveredAsState()
-    Row(
-        modifier = Modifier
-            .width(width)
-            .height(32.dp)
-            .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
-            .background(if (active) ToolbarBg else if (hovered) Color(0x14FFFFFF) else Color.Transparent)
-            .clickable(interactionSource = hover, indication = null, onClick = onSelect)
-            .testTag("browser_tab")
-            .padding(start = 10.dp, end = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
-            val icon = tab.favicon
-            when {
-                tab.isLoading && !tab.isNewTab -> CircularProgressIndicator(color = Accent, strokeWidth = 1.5.dp, modifier = Modifier.size(12.dp))
-                icon != null -> Image(icon.asImageBitmap(), null, Modifier.size(16.dp))
-                else -> GlobeGlyph(14.dp, if (active) Color.White else Muted)
+    val bg by animateColorAsState(
+        when {
+            active -> ToolbarBg
+            hovered -> Color(0xFF262626)
+            else -> Color.Transparent
+        }, label = "tabBg"
+    )
+    Box(Modifier.width(width).height(34.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
+                .background(bg)
+                .clickable(interactionSource = hover, indication = null, onClick = onSelect)
+                .testTag("browser_tab")
+                .padding(start = 12.dp, end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+                when {
+                    tab.isLoading && !tab.isNewTab ->
+                        CircularProgressIndicator(color = Accent, strokeWidth = 1.6.dp, modifier = Modifier.size(13.dp))
+                    tab.isNewTab -> Icon(Icons.Outlined.Public, null, tint = if (active) TextPrimary else Muted, modifier = Modifier.size(15.dp))
+                    else -> SiteIcon(session, tab.url, 16.dp, tab.favicon)
+                }
+            }
+            Text(
+                text = when {
+                    tab.isNewTab -> strings.newTab
+                    tab.title.isNotBlank() -> tab.title
+                    else -> displayHost(tab.url)
+                },
+                color = if (active) TextPrimary else TextSecondary,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
+            )
+            if (active || hovered || width >= 120.dp) {
+                IconButtonSmall(Icons.Outlined.Close, strings.close, size = 22.dp, iconSize = 13.dp, tag = "browser_tab_close", onClick = onClose)
             }
         }
-        Text(
-            text = when {
-                tab.isNewTab -> strings.newTab
-                tab.title.isNotBlank() -> tab.title
-                else -> displayHost(tab.url)
-            },
-            color = if (active) Color.White else Color(0xFFC9D1E0),
-            fontSize = 12.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
-        )
-        if (active || hovered || width >= 120.dp) {
-            Box(
-                modifier = Modifier
-                    .size(22.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .clickable(onClick = onClose)
-                    .semantics { contentDescription = strings.close }
-                    .testTag("browser_tab_close"),
-                contentAlignment = Alignment.Center
-            ) { Icon(Icons.Default.Close, null, tint = Color(0xFFC9D1E0), modifier = Modifier.size(14.dp)) }
+        if (separator) {
+            Box(Modifier.align(Alignment.CenterEnd).width(1.dp).height(16.dp).background(Color(0x22FFFFFF)))
         }
     }
 }
 
-/** Everything below the title bar: toolbar, favorites bar, page, panels. */
+// ---------------------------------------------------------------------------------------------
+// Window content
+// ---------------------------------------------------------------------------------------------
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BrowserContent(session: BrowserSession, strings: BrowserStrings) {
     val focusManager = LocalFocusManager.current
+    val context = LocalContext.current
     val tab = session.activeTab ?: return
     var panel by remember { mutableStateOf<SidePanel?>(null) }
     var findOpen by remember { mutableStateOf(false) }
@@ -233,8 +294,12 @@ fun BrowserContent(session: BrowserSession, strings: BrowserStrings) {
     val openSource = {
         session.viewSource(tab) { html -> source = html.take(300_000); panel = SidePanel.SOURCE }
     }
+    val openDownloads = {
+        runCatching { context.startActivity(Intent(DownloadManager.ACTION_VIEW_DOWNLOADS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        Unit
+    }
 
-    // Windows browser keyboard shortcuts (physical keyboard)
+    // Desktop browser keyboard shortcuts (physical keyboard)
     val shortcuts: (KeyEvent) -> Boolean = { e ->
         val ctrl = e.isCtrlPressed
         val shift = e.isShiftPressed
@@ -248,11 +313,17 @@ fun BrowserContent(session: BrowserSession, strings: BrowserStrings) {
             (ctrl && e.keyCode == KeyEvent.KEYCODE_R) || e.keyCode == KeyEvent.KEYCODE_F5 -> { session.reloadOrStop(active); true }
             e.isAltPressed && e.keyCode == KeyEvent.KEYCODE_DPAD_LEFT -> { session.back(active); true }
             e.isAltPressed && e.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT -> { session.forward(active); true }
+            e.isAltPressed && e.keyCode == KeyEvent.KEYCODE_HOME -> { session.navigate(active, ""); true }
             ctrl && e.keyCode == KeyEvent.KEYCODE_F -> { findOpen = true; true }
             ctrl && e.keyCode == KeyEvent.KEYCODE_D -> { session.toggleBookmark(active); true }
             ctrl && e.keyCode == KeyEvent.KEYCODE_H -> { panel = SidePanel.HISTORY; true }
+            ctrl && e.keyCode == KeyEvent.KEYCODE_J -> { openDownloads(); true }
+            ctrl && e.keyCode == KeyEvent.KEYCODE_P -> { session.print(active, context); true }
             ctrl && shift && e.keyCode == KeyEvent.KEYCODE_O -> { panel = SidePanel.FAVORITES; true }
             ctrl && e.keyCode == KeyEvent.KEYCODE_U -> { openSource(); true }
+            ctrl && (e.keyCode == KeyEvent.KEYCODE_EQUALS || e.keyCode == KeyEvent.KEYCODE_PLUS) -> { session.setZoom(active, active.zoom + 10); true }
+            ctrl && e.keyCode == KeyEvent.KEYCODE_MINUS -> { session.setZoom(active, active.zoom - 10); true }
+            ctrl && e.keyCode == KeyEvent.KEYCODE_0 -> { session.setZoom(active, 100); true }
             e.keyCode == KeyEvent.KEYCODE_F12 || (ctrl && shift && e.keyCode == KeyEvent.KEYCODE_I) -> { session.toggleInspect(active); true }
             e.keyCode == KeyEvent.KEYCODE_ESCAPE && (findOpen || panel != null) -> {
                 if (findOpen) { findOpen = false; session.clearFind(active) } else panel = null
@@ -264,66 +335,76 @@ fun BrowserContent(session: BrowserSession, strings: BrowserStrings) {
     session.onShortcut = shortcuts
 
     ProvideTextStyle(LocalTextStyle.current.copy(lineHeight = TextUnit.Unspecified)) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(PageBg)
-            .onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown) shortcuts(it.nativeKeyEvent) else false }
-    ) {
-        Toolbar(
-            session = session,
-            tab = tab,
-            strings = strings,
-            addressFocus = addressFocus,
-            onPanel = { panel = if (panel == it) null else it },
-            onFind = { findOpen = true },
-            onViewSource = { openSource() },
-        )
-        if (session.bookmarks.isNotEmpty()) FavoritesBar(session) { url ->
-            focusManager.clearFocus()
-            session.navigate(tab, url)
-        }
-        Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
-            if (tab.isNewTab) {
-                NewTabPage(session, strings) { input -> session.navigate(tab, input) }
-            } else {
-                key(tab.id) {
-                    AndroidView(
-                        factory = { ctx ->
-                            session.webViewFor(tab, ctx).also { (it.parent as? ViewGroup)?.removeView(it) }
-                        },
-                        modifier = Modifier.fillMaxSize().testTag("browser_page")
-                    )
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(PageBg)
+                .onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown) shortcuts(it.nativeKeyEvent) else false }
+        ) {
+            Toolbar(
+                session = session,
+                tab = tab,
+                strings = strings,
+                addressFocus = addressFocus,
+                openPanel = panel,
+                onPanel = { panel = if (panel == it) null else it },
+                onFind = { findOpen = true },
+                onViewSource = { openSource() },
+                onDownloads = openDownloads,
+            )
+            if (session.bookmarks.isNotEmpty()) FavoritesBar(session) { url ->
+                focusManager.clearFocus()
+                session.navigate(tab, url)
+            }
+            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                if (tab.isNewTab) {
+                    NewTabPage(session, strings) { input -> session.navigate(tab, input) }
+                } else {
+                    key(tab.id) {
+                        AndroidView(
+                            factory = { ctx ->
+                                session.webViewFor(tab, ctx).also { (it.parent as? ViewGroup)?.removeView(it) }
+                            },
+                            modifier = Modifier.fillMaxSize().testTag("browser_page")
+                        )
+                    }
                 }
-            }
-            if (findOpen) FindBar(session, tab, strings, Modifier.align(Alignment.TopEnd)) {
-                findOpen = false
-                session.clearFind(tab)
-            }
-            panel?.let { p ->
-                SidePanelFrame(
-                    title = when (p) {
-                        SidePanel.FAVORITES -> strings.favorites
-                        SidePanel.HISTORY -> strings.history
-                        SidePanel.EXTENSIONS -> strings.extensions
-                        SidePanel.SOURCE -> strings.viewSource
-                    },
-                    wide = p == SidePanel.SOURCE,
-                    strings = strings,
-                    onClose = { panel = null },
-                    modifier = Modifier.align(Alignment.TopEnd)
-                ) {
-                    when (p) {
-                        SidePanel.FAVORITES -> FavoritesPanel(session, strings) { session.navigate(tab, it); panel = null }
-                        SidePanel.HISTORY -> HistoryPanel(session, strings) { session.navigate(tab, it); panel = null }
-                        SidePanel.EXTENSIONS -> ExtensionsPanel(session, strings) { url -> session.newTab(url); panel = null }
-                        SidePanel.SOURCE -> SourcePanel(source)
+                if (findOpen) FindBar(session, tab, strings, Modifier.align(Alignment.TopEnd)) {
+                    findOpen = false
+                    session.clearFind(tab)
+                }
+                panel?.let { p ->
+                    SidePanelFrame(
+                        title = when (p) {
+                            SidePanel.FAVORITES -> strings.favorites
+                            SidePanel.HISTORY -> strings.history
+                            SidePanel.EXTENSIONS -> strings.extensions
+                            SidePanel.SOURCE -> strings.viewSource
+                            SidePanel.PROFILE -> strings.profile
+                        },
+                        icon = when (p) {
+                            SidePanel.FAVORITES -> Icons.Outlined.CollectionsBookmark
+                            SidePanel.HISTORY -> Icons.Outlined.History
+                            SidePanel.EXTENSIONS -> Icons.Outlined.Extension
+                            SidePanel.SOURCE -> Icons.Outlined.Code
+                            SidePanel.PROFILE -> Icons.Outlined.Person
+                        },
+                        wide = p == SidePanel.SOURCE,
+                        strings = strings,
+                        onClose = { panel = null },
+                        modifier = Modifier.align(Alignment.TopEnd)
+                    ) {
+                        when (p) {
+                            SidePanel.FAVORITES -> FavoritesPanel(session, strings) { session.navigate(tab, it); panel = null }
+                            SidePanel.HISTORY -> HistoryPanel(session, strings) { session.navigate(tab, it); panel = null }
+                            SidePanel.EXTENSIONS -> ExtensionsPanel(session, strings) { url -> session.newTab(url); panel = null }
+                            SidePanel.SOURCE -> SourcePanel(source)
+                            SidePanel.PROFILE -> ProfilePanel(session, strings)
+                        }
                     }
                 }
             }
         }
-    }
-
     }
 
     BrowserPrompts(session, strings)
@@ -341,60 +422,81 @@ fun BrowserContent(session: BrowserSession, strings: BrowserStrings) {
     }
 }
 
+// ---------------------------------------------------------------------------------------------
+// Toolbar
+// ---------------------------------------------------------------------------------------------
+
 @Composable
 private fun Toolbar(
     session: BrowserSession,
     tab: BrowserTab,
     strings: BrowserStrings,
     addressFocus: FocusRequester,
+    openPanel: SidePanel?,
     onPanel: (SidePanel) -> Unit,
     onFind: () -> Unit,
     onViewSource: () -> Unit,
+    onDownloads: () -> Unit,
 ) {
+    val context = LocalContext.current
     Box {
         Row(
-            modifier = Modifier.fillMaxWidth().height(42.dp).background(ToolbarBg).padding(horizontal = 6.dp),
+            modifier = Modifier.fillMaxWidth().height(44.dp).background(ToolbarBg).padding(horizontal = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            ToolbarButton(strings.back, enabled = tab.canGoBack || !tab.isNewTab, tag = "browser_back", onClick = { session.back(tab) }) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, null, Modifier.size(18.dp), tint = it)
-            }
-            ToolbarButton(strings.forward, enabled = tab.canGoForward, tag = "browser_forward", onClick = { session.forward(tab) }) {
-                Icon(Icons.AutoMirrored.Filled.ArrowForward, null, Modifier.size(18.dp), tint = it)
-            }
-            ToolbarButton(
+            ToolButton(Icons.AutoMirrored.Outlined.ArrowBack, strings.back, enabled = tab.canGoBack || !tab.isNewTab, tag = "browser_back") { session.back(tab) }
+            ToolButton(Icons.AutoMirrored.Outlined.ArrowForward, strings.forward, enabled = tab.canGoForward, tag = "browser_forward") { session.forward(tab) }
+            ToolButton(
+                if (tab.isLoading && !tab.isNewTab) Icons.Outlined.Close else Icons.Outlined.Refresh,
                 if (tab.isLoading) strings.stop else strings.reload,
                 enabled = !tab.isNewTab,
-                tag = "browser_reload",
-                onClick = { session.reloadOrStop(tab) }
-            ) { Icon(if (tab.isLoading) Icons.Default.Close else Icons.Default.Refresh, null, Modifier.size(18.dp), tint = it) }
+                tag = "browser_reload"
+            ) { session.reloadOrStop(tab) }
+            ToolButton(Icons.Outlined.Home, strings.home, tag = "browser_home") { session.navigate(tab, "") }
+
             AddressBar(session, tab, strings, addressFocus, Modifier.weight(1f).padding(horizontal = 6.dp))
-            ToolbarButton(strings.extensions, tag = "browser_extensions", onClick = { onPanel(SidePanel.EXTENSIONS) }) { PuzzleGlyph(it) }
-            ToolbarButton(strings.favorites, tag = "browser_favorites", onClick = { onPanel(SidePanel.FAVORITES) }) {
-                Icon(Icons.Default.Star, null, Modifier.size(18.dp), tint = it)
-            }
+
+            ToolButton(Icons.Outlined.Extension, strings.extensions, selected = openPanel == SidePanel.EXTENSIONS, tag = "browser_extensions") { onPanel(SidePanel.EXTENSIONS) }
+            ToolButton(Icons.Outlined.CollectionsBookmark, strings.favorites, selected = openPanel == SidePanel.FAVORITES, tag = "browser_favorites") { onPanel(SidePanel.FAVORITES) }
+            ToolButton(Icons.Outlined.FileDownload, strings.downloads, tag = "browser_downloads", onClick = onDownloads)
+            Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(20.dp).background(Line))
+            ProfileButton(session, strings, selected = openPanel == SidePanel.PROFILE) { onPanel(SidePanel.PROFILE) }
+
             var menu by remember { mutableStateOf(false) }
             Box {
-                ToolbarButton(strings.settingsAndMore, tag = "browser_menu", onClick = { menu = true }) { DotsGlyph(it) }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, modifier = Modifier.background(Color(0xFF263048)).widthIn(min = 240.dp)) {
-                    MenuRow(strings.newTabShortcut, "Ctrl+T") { menu = false; session.newTab(); addressFocus.requestFocus() }
-                    MenuRow(strings.favorites, "Ctrl+Shift+O") { menu = false; onPanel(SidePanel.FAVORITES) }
-                    MenuRow(strings.history, "Ctrl+H") { menu = false; onPanel(SidePanel.HISTORY) }
-                    MenuRow(strings.extensions, "") { menu = false; onPanel(SidePanel.EXTENSIONS) }
-                    HorizontalDivider(color = Divider)
-                    MenuRow(strings.findOnPage, "Ctrl+F", enabled = !tab.isNewTab) { menu = false; onFind() }
-                    MenuRow((if (tab.desktopMode) "✓  " else "") + strings.desktopSite, "") {
+                ToolButton(Icons.Outlined.MoreHoriz, strings.settingsAndMore, selected = menu, tag = "browser_menu") { menu = true }
+                DropdownMenu(
+                    expanded = menu,
+                    onDismissRequest = { menu = false },
+                    shape = RoundedCornerShape(8.dp),
+                    containerColor = Surface,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, SurfaceBorder),
+                    modifier = Modifier.widthIn(min = 280.dp)
+                ) {
+                    MenuRow(Icons.Outlined.Add, strings.newTabShortcut, "Ctrl+T") { menu = false; session.newTab(); addressFocus.requestFocus() }
+                    MenuDivider()
+                    ZoomRow(strings, tab.zoom, enabled = !tab.isNewTab) { session.setZoom(tab, it) }
+                    MenuDivider()
+                    MenuRow(Icons.Outlined.CollectionsBookmark, strings.favorites, "Ctrl+Shift+O") { menu = false; onPanel(SidePanel.FAVORITES) }
+                    MenuRow(Icons.Outlined.History, strings.history, "Ctrl+H") { menu = false; onPanel(SidePanel.HISTORY) }
+                    MenuRow(Icons.Outlined.FileDownload, strings.downloads, "Ctrl+J") { menu = false; onDownloads() }
+                    MenuRow(Icons.Outlined.Extension, strings.extensions, "") { menu = false; onPanel(SidePanel.EXTENSIONS) }
+                    MenuDivider()
+                    MenuRow(Icons.Outlined.Print, strings.print, "Ctrl+P", enabled = !tab.isNewTab) { menu = false; session.print(tab, context) }
+                    MenuRow(Icons.Outlined.FindInPage, strings.findOnPage, "Ctrl+F", enabled = !tab.isNewTab) { menu = false; onFind() }
+                    MenuRow(Icons.Outlined.DesktopWindows, strings.desktopSite, "", checked = tab.desktopMode) {
                         menu = false
                         session.setDesktopMode(tab, !tab.desktopMode)
                     }
-                    HorizontalDivider(color = Divider)
-                    MenuRow(strings.inspect, "F12", enabled = !tab.isNewTab) { menu = false; session.toggleInspect(tab) }
-                    MenuRow(strings.viewSource, "Ctrl+U", enabled = !tab.isNewTab) { menu = false; onViewSource() }
-                    HorizontalDivider(color = Divider)
-                    Text(strings.searchEngine, color = Muted, fontSize = 11.sp, modifier = Modifier.padding(start = 16.dp, top = 6.dp, bottom = 2.dp))
+                    MenuDivider()
+                    MenuLabel(strings.developerTools)
+                    MenuRow(Icons.Outlined.BugReport, strings.inspect, "F12", enabled = !tab.isNewTab) { menu = false; session.toggleInspect(tab) }
+                    MenuRow(Icons.Outlined.Code, strings.viewSource, "Ctrl+U", enabled = !tab.isNewTab) { menu = false; onViewSource() }
+                    MenuDivider()
+                    MenuLabel(strings.searchEngine)
                     SearchEngine.entries.forEach { engine ->
-                        MenuRow((if (session.settings.searchEngine == engine) "✓  " else "     ") + engine.label, "") {
+                        MenuRow(Icons.Outlined.Search, engine.label, "", checked = session.settings.searchEngine == engine) {
                             menu = false
                             session.updateSettings { it.copy(searchEngine = engine) }
                         }
@@ -411,6 +513,7 @@ private fun Toolbar(
                     .background(Accent)
             )
         }
+        Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(1.dp).background(Color(0x0DFFFFFF)))
     }
 }
 
@@ -423,57 +526,74 @@ private fun AddressBar(session: BrowserSession, tab: BrowserTab, strings: Browse
         if (!focused) value = TextFieldValue(if (tab.isNewTab) "" else prettyUrl(tab.url))
     }
     val secure = tab.url.startsWith("https://")
-    Row(
+    val hover = remember { MutableInteractionSource() }
+    val hovered by hover.collectIsHoveredAsState()
+    Box(
         modifier = modifier
             .height(32.dp)
             .clip(RoundedCornerShape(16.dp))
-            .background(FieldBg)
-            .border(1.dp, if (focused) Accent else Color.Transparent, RoundedCornerShape(16.dp))
-            .padding(start = 12.dp, end = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .background(if (focused) Color(0xFF1A1A1A) else if (hovered) Color(0xFF232323) else FieldBg)
+            .border(1.dp, if (focused) Accent else FieldBorder, RoundedCornerShape(16.dp))
+            .clickable(interactionSource = hover, indication = null) { focus.requestFocus() }
     ) {
-        when {
-            tab.isNewTab || focused -> Icon(Icons.Default.Search, null, tint = Muted, modifier = Modifier.size(15.dp))
-            secure -> Icon(Icons.Default.Lock, null, tint = Muted, modifier = Modifier.size(14.dp))
-            else -> Text(strings.notSecure, color = Color(0xFFFFB454), fontSize = 11.sp)
-        }
-        Box(Modifier.weight(1f).padding(horizontal = 8.dp), contentAlignment = Alignment.CenterStart) {
-            if (value.text.isEmpty()) Text(strings.addressHint, color = Muted, fontSize = 13.sp, maxLines = 1)
-            BasicTextField(
-                value = value,
-                onValueChange = { value = it },
-                singleLine = true,
-                textStyle = TextStyle(color = Color.White, fontSize = 13.sp),
-                cursorBrush = SolidColor(Accent),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-                keyboardActions = KeyboardActions(onGo = {
-                    session.navigate(tab, value.text)
-                    focusManager.clearFocus()
-                }),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .focusRequester(focus)
-                    .onFocusChanged { state ->
-                        if (state.isFocused && !focused) {
-                            val full = if (tab.isNewTab) "" else tab.url
-                            value = TextFieldValue(full, TextRange(0, full.length))
+        Row(Modifier.fillMaxSize().padding(start = 4.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            // Site information chip, like the desktop browsers
+            Box(
+                Modifier.size(28.dp).clip(CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                when {
+                    tab.isNewTab || focused -> Icon(Icons.Outlined.Search, null, tint = Muted, modifier = Modifier.size(16.dp))
+                    secure -> Icon(Icons.Outlined.Lock, null, tint = TextSecondary, modifier = Modifier.size(14.dp))
+                    else -> Icon(Icons.Outlined.Info, strings.notSecure, tint = Color(0xFFFFB454), modifier = Modifier.size(15.dp))
+                }
+            }
+            Box(Modifier.weight(1f).padding(horizontal = 4.dp), contentAlignment = Alignment.CenterStart) {
+                if (value.text.isEmpty()) Text(strings.addressHint, color = Muted, fontSize = 13.sp, maxLines = 1)
+                BasicTextField(
+                    value = value,
+                    onValueChange = { value = it },
+                    singleLine = true,
+                    textStyle = TextStyle(color = if (focused) TextPrimary else TextSecondary, fontSize = 13.sp),
+                    cursorBrush = SolidColor(Accent),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+                    keyboardActions = KeyboardActions(onGo = {
+                        session.navigate(tab, value.text)
+                        focusManager.clearFocus()
+                    }),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focus)
+                        .onFocusChanged { state ->
+                            if (state.isFocused && !focused) {
+                                val full = if (tab.isNewTab) "" else tab.url
+                                value = TextFieldValue(full, TextRange(0, full.length))
+                            }
+                            focused = state.isFocused
                         }
-                        focused = state.isFocused
-                    }
-                    .onPreviewKeyEvent { e ->
-                        if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER) {
-                            session.navigate(tab, value.text)
-                            focusManager.clearFocus()
-                            true
-                        } else false
-                    }
-                    .testTag("browser_address")
-            )
-        }
-        if (!tab.isNewTab) {
-            val saved = session.isBookmarked(tab.url)
-            ToolbarButton(if (saved) strings.removeFavorite else strings.addFavorite, size = 26.dp, tag = "browser_star", onClick = { session.toggleBookmark(tab) }) {
-                Icon(if (saved) Icons.Default.Star else Icons.Outlined.Star, null, Modifier.size(16.dp), tint = if (saved) Accent else it)
+                        .onPreviewKeyEvent { e ->
+                            if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER) {
+                                session.navigate(tab, value.text)
+                                focusManager.clearFocus()
+                                true
+                            } else false
+                        }
+                        .testTag("browser_address")
+                )
+            }
+            if (!tab.isNewTab && tab.zoom != 100) {
+                Text("${tab.zoom}%", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 4.dp))
+            }
+            if (!tab.isNewTab) {
+                val saved = session.isBookmarked(tab.url)
+                IconButtonSmall(
+                    icon = if (saved) Icons.Filled.Star else Icons.Outlined.StarOutline,
+                    description = if (saved) strings.removeFavorite else strings.addFavorite,
+                    tint = if (saved) Accent else TextSecondary,
+                    size = 28.dp,
+                    iconSize = 17.dp,
+                    tag = "browser_star"
+                ) { session.toggleBookmark(tab) }
             }
         }
     }
@@ -482,100 +602,44 @@ private fun AddressBar(session: BrowserSession, tab: BrowserTab, strings: Browse
 private fun prettyUrl(url: String) = url.removePrefix("https://").removeSuffix("/")
 
 @Composable
+private fun ProfileButton(session: BrowserSession, strings: BrowserStrings, selected: Boolean, onClick: () -> Unit) {
+    val p = session.profile
+    HoverBox(selected = selected, onClick = onClick, modifier = Modifier.size(34.dp).semantics { contentDescription = strings.profile }.testTag("browser_profile")) {
+        ProfileAvatar(p, 22.dp)
+    }
+}
+
+@Composable
+private fun ProfileAvatar(p: BrowserProfile, size: Dp) {
+    if (p.isSet) {
+        Box(
+            Modifier.size(size).clip(CircleShape).background(ProfileColors[p.color.coerceIn(0, ProfileColors.lastIndex)]),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(p.initial, color = Color(0xFF111111), fontSize = (size.value * 0.48f).sp, fontWeight = FontWeight.SemiBold)
+        }
+    } else {
+        Box(
+            Modifier.size(size).clip(CircleShape).border(1.dp, Muted, CircleShape),
+            contentAlignment = Alignment.Center
+        ) { Icon(Icons.Outlined.Person, null, tint = TextSecondary, modifier = Modifier.size(size * 0.7f)) }
+    }
+}
+
+@Composable
 private fun FavoritesBar(session: BrowserSession, onOpen: (String) -> Unit) {
     LazyRow(
-        modifier = Modifier.fillMaxWidth().height(30.dp).background(ToolbarBg).padding(horizontal = 8.dp),
+        modifier = Modifier.fillMaxWidth().height(32.dp).background(ToolbarBg).padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         items(session.bookmarks) { b ->
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(4.dp))
-                    .clickable { onOpen(b.url) }
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                SiteBadge(b.url, 14.dp)
-                Text(
-                    b.title, color = Color(0xFFDCE2EE), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 150.dp).padding(start = 6.dp)
-                )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun NewTabPage(session: BrowserSession, strings: BrowserStrings, onGo: (String) -> Unit) {
-    var query by remember { mutableStateOf("") }
-    val tiles = session.bookmarks.take(8).ifEmpty {
-        listOf(
-            Bookmark("Google", "https://www.google.com"),
-            Bookmark("YouTube", "https://www.youtube.com"),
-            Bookmark("Wikipedia", "https://www.wikipedia.org"),
-            Bookmark("GitHub", "https://github.com"),
-        )
-    }
-    Column(
-        modifier = Modifier.fillMaxSize().background(PageBg).verticalScroll(rememberScrollState()).padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Spacer(Modifier.height(64.dp))
-        Row(
-            modifier = Modifier
-                .widthIn(max = 600.dp)
-                .fillMaxWidth()
-                .height(46.dp)
-                .clip(RoundedCornerShape(23.dp))
-                .background(FieldBg)
-                .border(1.dp, Color(0x24FFFFFF), RoundedCornerShape(23.dp))
-                .padding(horizontal = 18.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(Icons.Default.Search, null, tint = Muted, modifier = Modifier.size(18.dp))
-            Box(Modifier.weight(1f).padding(start = 12.dp), contentAlignment = Alignment.CenterStart) {
-                if (query.isEmpty()) Text(strings.addressHint, color = Muted, fontSize = 14.sp)
-                BasicTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    singleLine = true,
-                    textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
-                    cursorBrush = SolidColor(Accent),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-                    keyboardActions = KeyboardActions(onGo = { onGo(query) }),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .onPreviewKeyEvent { e ->
-                            if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER) { onGo(query); true } else false
-                        }
-                        .testTag("ntp_search")
-                )
-            }
-        }
-        Spacer(Modifier.height(28.dp))
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.widthIn(max = 600.dp)
-        ) {
-            tiles.forEach { b ->
-                Column(
-                    modifier = Modifier
-                        .width(96.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { onGo(b.url) }
-                        .padding(vertical = 10.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Box(
-                        Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF262C3D)),
-                        contentAlignment = Alignment.Center
-                    ) { SiteBadge(b.url, 26.dp) }
+            HoverBox(onClick = { onOpen(b.url) }, modifier = Modifier.height(26.dp)) {
+                Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    SiteIcon(session, b.url, 14.dp)
                     Text(
-                        b.title, color = Color(0xFFDCE2EE), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 8.dp, start = 4.dp, end = 4.dp)
+                        b.title, color = TextSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.widthIn(max = 150.dp).padding(start = 7.dp)
                     )
                 }
             }
@@ -583,16 +647,129 @@ private fun NewTabPage(session: BrowserSession, strings: BrowserStrings, onGo: (
     }
 }
 
-/** Letter badge for a site, coloured from its host so each site keeps its colour. */
+// ---------------------------------------------------------------------------------------------
+// New tab page
+// ---------------------------------------------------------------------------------------------
+
+private val DefaultTiles = listOf(
+    Bookmark("Google", "https://www.google.com"),
+    Bookmark("YouTube", "https://www.youtube.com"),
+    Bookmark("Wikipedia", "https://www.wikipedia.org"),
+    Bookmark("GitHub", "https://github.com"),
+)
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SiteBadge(url: String, size: Dp) {
-    val host = displayHost(url)
-    val palette = listOf(0xFF3B82F6, 0xFFEF4444, 0xFF10B981, 0xFFF59E0B, 0xFF8B5CF6, 0xFFEC4899, 0xFF14B8A6, 0xFF6366F1)
-    val color = Color(palette[(host.hashCode() and 0x7fffffff) % palette.size])
-    Box(Modifier.size(size).clip(CircleShape).background(color), contentAlignment = Alignment.Center) {
-        Text(host.firstOrNull()?.uppercase() ?: "?", color = Color.White, fontSize = (size.value * 0.5f).sp, fontWeight = FontWeight.SemiBold)
+private fun NewTabPage(session: BrowserSession, strings: BrowserStrings, onGo: (String) -> Unit) {
+    var query by remember { mutableStateOf("") }
+    var focused by remember { mutableStateOf(false) }
+    val tiles = remember(session.bookmarks.size, session.history.size) {
+        (session.bookmarks + session.topSites() + DefaultTiles)
+            .distinctBy { displayHost(it.url) }
+            .take(8)
+    }
+    BoxWithConstraints(Modifier.fillMaxSize().background(PageBg)) {
+        val top = (maxHeight * 0.22f).coerceIn(24.dp, 160.dp)
+        Column(
+            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Spacer(Modifier.height(top))
+            Row(
+                modifier = Modifier
+                    .widthIn(max = 640.dp)
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .shadow(if (focused) 10.dp else 4.dp, RoundedCornerShape(24.dp))
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(Color(0xFF2D2D2D))
+                    .border(1.dp, if (focused) Accent else Color(0xFF3A3A3A), RoundedCornerShape(24.dp))
+                    .padding(start = 18.dp, end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Outlined.Search, null, tint = TextSecondary, modifier = Modifier.size(20.dp))
+                Box(Modifier.weight(1f).padding(start = 12.dp), contentAlignment = Alignment.CenterStart) {
+                    if (query.isEmpty()) Text(strings.addressHint, color = Muted, fontSize = 14.sp)
+                    BasicTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        singleLine = true,
+                        textStyle = TextStyle(color = TextPrimary, fontSize = 14.sp),
+                        cursorBrush = SolidColor(Accent),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+                        keyboardActions = KeyboardActions(onGo = { onGo(query) }),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .onFocusChanged { focused = it.isFocused }
+                            .onPreviewKeyEvent { e ->
+                                if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER) { onGo(query); true } else false
+                            }
+                            .testTag("ntp_search")
+                    )
+                }
+                // Which engine answers, so it's never a surprise
+                Text(
+                    session.settings.searchEngine.label,
+                    color = Muted,
+                    fontSize = 11.sp,
+                    modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(Color(0x14FFFFFF)).padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+            }
+            Spacer(Modifier.height(36.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.widthIn(max = 640.dp)
+            ) {
+                tiles.forEach { b -> ShortcutTile(session, b) { onGo(b.url) } }
+            }
+            Spacer(Modifier.height(24.dp))
+        }
     }
 }
+
+@Composable
+private fun ShortcutTile(session: BrowserSession, b: Bookmark, onClick: () -> Unit) {
+    LaunchedEffect(b.url) { session.prefetchIcon(b.url) }
+    HoverBox(onClick = onClick, modifier = Modifier.width(104.dp).height(100.dp).testTag("ntp_tile")) {
+        Column(Modifier.fillMaxSize().padding(top = 14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+                Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF2E2E2E)).border(1.dp, Color(0x10FFFFFF), RoundedCornerShape(12.dp)),
+                contentAlignment = Alignment.Center
+            ) { SiteIcon(session, b.url, 26.dp) }
+            Text(
+                b.title, color = TextSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 10.dp, start = 6.dp, end = 6.dp)
+            )
+        }
+    }
+}
+
+/**
+ * A site's real favicon when the browser has seen it; otherwise a quiet monogram,
+ * so lists don't turn into a wall of coloured circles.
+ */
+@Composable
+private fun SiteIcon(session: BrowserSession, url: String, size: Dp, live: Bitmap? = null) {
+    val bitmap = live ?: session.siteIcon(url)
+    if (bitmap != null) {
+        Image(bitmap.asImageBitmap(), null, Modifier.size(size).clip(RoundedCornerShape(size * 0.18f)))
+    } else {
+        val letter = displayHost(url).firstOrNull()?.uppercase() ?: ""
+        if (letter.isEmpty()) {
+            Icon(Icons.Outlined.Public, null, tint = Muted, modifier = Modifier.size(size))
+        } else Box(
+            Modifier.size(size).clip(RoundedCornerShape(size * 0.25f)).background(Color(0xFF3A3A3A)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(letter, color = TextPrimary, fontSize = (size.value * 0.55f).sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Find bar and side panels
+// ---------------------------------------------------------------------------------------------
 
 @Composable
 private fun FindBar(session: BrowserSession, tab: BrowserTab, strings: BrowserStrings, modifier: Modifier, onClose: () -> Unit) {
@@ -601,22 +778,24 @@ private fun FindBar(session: BrowserSession, tab: BrowserTab, strings: BrowserSt
     LaunchedEffect(Unit) { focus.requestFocus() }
     Row(
         modifier = modifier
-            .padding(8.dp)
-            .width(340.dp)
+            .padding(10.dp)
+            .width(360.dp)
+            .shadow(12.dp, RoundedCornerShape(8.dp))
             .clip(RoundedCornerShape(8.dp))
-            .background(Color(0xFF262C3D))
-            .border(1.dp, Divider, RoundedCornerShape(8.dp))
-            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .background(Surface)
+            .border(1.dp, SurfaceBorder, RoundedCornerShape(8.dp))
+            .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
             .testTag("browser_find"),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+        Icon(Icons.Outlined.FindInPage, null, tint = Muted, modifier = Modifier.size(16.dp))
+        Box(Modifier.weight(1f).padding(start = 8.dp), contentAlignment = Alignment.CenterStart) {
             if (query.isEmpty()) Text(strings.findOnPage, color = Muted, fontSize = 13.sp)
             BasicTextField(
                 value = query,
                 onValueChange = { query = it; session.find(tab, it) },
                 singleLine = true,
-                textStyle = TextStyle(color = Color.White, fontSize = 13.sp),
+                textStyle = TextStyle(color = TextPrimary, fontSize = 13.sp),
                 cursorBrush = SolidColor(Accent),
                 keyboardActions = KeyboardActions(onDone = { session.findNext(tab, true) }),
                 modifier = Modifier.fillMaxWidth().focusRequester(focus)
@@ -626,53 +805,65 @@ private fun FindBar(session: BrowserSession, tab: BrowserTab, strings: BrowserSt
             if (query.isEmpty()) "" else if (tab.findMatches == 0) strings.noMatches else "${tab.findActive}/${tab.findMatches}",
             color = Muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 8.dp)
         )
-        ToolbarButton("↑", size = 28.dp, onClick = { session.findNext(tab, false) }) { Icon(Icons.Default.KeyboardArrowUp, null, tint = it) }
-        ToolbarButton("↓", size = 28.dp, onClick = { session.findNext(tab, true) }) { Icon(Icons.Default.KeyboardArrowDown, null, tint = it) }
-        ToolbarButton(strings.close, size = 28.dp, onClick = onClose) { Icon(Icons.Default.Close, null, Modifier.size(16.dp), tint = it) }
+        IconButtonSmall(Icons.Outlined.KeyboardArrowUp, "Previous", size = 28.dp, iconSize = 18.dp) { session.findNext(tab, false) }
+        IconButtonSmall(Icons.Outlined.KeyboardArrowDown, "Next", size = 28.dp, iconSize = 18.dp) { session.findNext(tab, true) }
+        IconButtonSmall(Icons.Outlined.Close, strings.close, size = 28.dp, iconSize = 15.dp, onClick = onClose)
     }
 }
 
 @Composable
 private fun SidePanelFrame(
     title: String,
+    icon: ImageVector,
     wide: Boolean,
     strings: BrowserStrings,
     onClose: () -> Unit,
     modifier: Modifier,
     content: @Composable () -> Unit,
 ) {
-    BoxWithConstraints(modifier.fillMaxHeight()) {
-        val width = if (wide) (maxWidth * 0.7f).coerceAtLeast(360.dp) else 340.dp.coerceAtMost(maxWidth)
+    BoxWithConstraints(modifier.fillMaxHeight().padding(8.dp)) {
+        val width = if (wide) (maxWidth * 0.7f).coerceAtLeast(360.dp) else 360.dp.coerceAtMost(maxWidth)
         Column(
             modifier = Modifier
                 .width(width)
                 .fillMaxHeight()
-                .background(Color(0xFF1B2030))
-                .border(1.dp, Divider)
+                .shadow(16.dp, RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(8.dp))
+                .background(Surface)
+                .border(1.dp, SurfaceBorder, RoundedCornerShape(8.dp))
                 .testTag("browser_panel")
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                modifier = Modifier.fillMaxWidth().height(48.dp).padding(start = 16.dp, end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                ToolbarButton(strings.close, onClick = onClose) { Icon(Icons.Default.Close, null, Modifier.size(16.dp), tint = it) }
+                Icon(icon, null, tint = TextSecondary, modifier = Modifier.size(18.dp))
+                Text(title, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(start = 10.dp))
+                IconButtonSmall(Icons.Outlined.Close, strings.close, size = 30.dp, iconSize = 16.dp, onClick = onClose)
             }
-            HorizontalDivider(color = Divider)
+            HorizontalDivider(color = Line)
             Box(Modifier.weight(1f)) { content() }
         }
     }
 }
 
 @Composable
+private fun EmptyState(icon: ImageVector, text: String) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(icon, null, tint = Color(0xFF5A5A5A), modifier = Modifier.size(36.dp))
+        Text(text, color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp))
+    }
+}
+
+@Composable
 private fun FavoritesPanel(session: BrowserSession, strings: BrowserStrings, onOpen: (String) -> Unit) {
     if (session.bookmarks.isEmpty()) {
-        Text(strings.noFavorites, color = Muted, fontSize = 12.sp, modifier = Modifier.padding(16.dp))
+        EmptyState(Icons.Outlined.StarOutline, strings.noFavorites)
         return
     }
-    LazyColumn(Modifier.fillMaxSize().padding(vertical = 4.dp)) {
+    LazyColumn(Modifier.fillMaxSize().padding(4.dp)) {
         items(session.bookmarks) { b ->
-            PanelRow(b.title, displayHost(b.url), b.url, onOpen) { session.removeBookmark(b) }
+            PanelRow(session, b.title, displayHost(b.url), b.url, onOpen, onDelete = { session.removeBookmark(b) })
         }
     }
 }
@@ -687,39 +878,29 @@ private fun HistoryPanel(session: BrowserSession, strings: BrowserStrings, onOpe
     val timeFormat = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.weight(1f).height(30.dp).clip(RoundedCornerShape(15.dp)).background(FieldBg).padding(horizontal = 12.dp),
-                contentAlignment = Alignment.CenterStart
-            ) {
-                if (filter.isEmpty()) Text(strings.searchHistory, color = Muted, fontSize = 12.sp)
-                BasicTextField(
-                    value = filter, onValueChange = { filter = it }, singleLine = true,
-                    textStyle = TextStyle(color = Color.White, fontSize = 12.sp), cursorBrush = SolidColor(Accent),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
+            SearchField(filter, strings.searchHistory, Modifier.weight(1f)) { filter = it }
             if (session.history.isNotEmpty()) {
-                TextButton(onClick = { session.clearHistory() }) { Text(strings.clearHistory, color = Accent, fontSize = 12.sp) }
+                IconButtonSmall(Icons.Outlined.Delete, strings.clearHistory, size = 32.dp, iconSize = 17.dp, modifier = Modifier.padding(start = 6.dp)) {
+                    session.clearHistory()
+                }
             }
         }
         if (items.isEmpty()) {
-            Text(strings.noHistory, color = Muted, fontSize = 12.sp, modifier = Modifier.padding(16.dp))
+            EmptyState(Icons.Outlined.History, strings.noHistory)
             return
         }
         val today = Calendar.getInstance().get(Calendar.DAY_OF_YEAR) to Calendar.getInstance().get(Calendar.YEAR)
-        LazyColumn(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize().padding(horizontal = 4.dp)) {
             var lastHeader = ""
             items.forEach { entry ->
                 val cal = Calendar.getInstance().apply { timeInMillis = entry.time }
                 val header = if ((cal.get(Calendar.DAY_OF_YEAR) to cal.get(Calendar.YEAR)) == today) strings.today else dateFormat.format(Date(entry.time))
                 if (header != lastHeader) {
                     lastHeader = header
-                    item(key = "h_${header}_${entry.time}") {
-                        Text(header, color = Muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 16.dp, top = 10.dp, bottom = 4.dp))
-                    }
+                    item(key = "h_${header}_${entry.time}") { SectionLabel(header) }
                 }
                 item(key = "e_${entry.time}_${entry.url.hashCode()}") {
-                    PanelRow(entry.title, timeFormat.format(Date(entry.time)) + "  ·  " + displayHost(entry.url), entry.url, onOpen, null)
+                    PanelRow(session, entry.title, displayHost(entry.url), entry.url, onOpen, null, trailing = timeFormat.format(Date(entry.time)))
                 }
             }
         }
@@ -727,30 +908,62 @@ private fun HistoryPanel(session: BrowserSession, strings: BrowserStrings, onOpe
 }
 
 @Composable
-private fun PanelRow(title: String, subtitle: String, url: String, onOpen: (String) -> Unit, onDelete: (() -> Unit)?) {
+private fun SearchField(value: String, hint: String, modifier: Modifier, onChange: (String) -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().clickable { onOpen(url) }.padding(horizontal = 12.dp, vertical = 6.dp),
+        modifier.height(32.dp).clip(RoundedCornerShape(6.dp)).background(FieldBg).border(1.dp, FieldBorder, RoundedCornerShape(6.dp)).padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        SiteBadge(url, 20.dp)
-        Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-            Text(title, color = Color.White, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(subtitle, color = Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        if (onDelete != null) {
-            ToolbarButton("", size = 28.dp, onClick = onDelete) { Icon(Icons.Outlined.Delete, null, Modifier.size(16.dp), tint = it) }
+        Icon(Icons.Outlined.Search, null, tint = Muted, modifier = Modifier.size(15.dp))
+        Box(Modifier.weight(1f).padding(start = 8.dp), contentAlignment = Alignment.CenterStart) {
+            if (value.isEmpty()) Text(hint, color = Muted, fontSize = 12.sp)
+            BasicTextField(
+                value = value, onValueChange = onChange, singleLine = true,
+                textStyle = TextStyle(color = TextPrimary, fontSize = 12.sp), cursorBrush = SolidColor(Accent),
+                modifier = Modifier.fillMaxWidth()
+            )
         }
     }
+}
+
+@Composable
+private fun PanelRow(
+    session: BrowserSession,
+    title: String,
+    subtitle: String,
+    url: String,
+    onOpen: (String) -> Unit,
+    onDelete: (() -> Unit)?,
+    trailing: String = "",
+) {
+    HoverBox(onClick = { onOpen(url) }, modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            SiteIcon(session, url, 18.dp)
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                Text(title, color = TextPrimary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, color = Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            if (trailing.isNotEmpty()) Text(trailing, color = Muted, fontSize = 11.sp)
+            if (onDelete != null) IconButtonSmall(Icons.Outlined.Delete, "", size = 28.dp, iconSize = 16.dp, onClick = onDelete)
+        }
+    }
+}
+
+private fun BuiltInExtension.icon(): ImageVector = when (this) {
+    BuiltInExtension.AD_BLOCKER -> Icons.Outlined.Block
+    BuiltInExtension.DARK_MODE -> Icons.Outlined.DarkMode
+    BuiltInExtension.VIDEO_SPEED -> Icons.Outlined.Speed
+    BuiltInExtension.ALLOW_COPY -> Icons.Outlined.ContentCopy
 }
 
 @Composable
 private fun ExtensionsPanel(session: BrowserSession, strings: BrowserStrings, onOpenUrl: (String) -> Unit) {
     var url by remember { mutableStateOf("") }
     var error by remember { mutableStateOf(false) }
-    LazyColumn(Modifier.fillMaxSize().padding(vertical = 6.dp)) {
+    LazyColumn(Modifier.fillMaxSize().padding(vertical = 4.dp)) {
         item { SectionLabel(strings.builtInExtensions) }
         items(BuiltInExtension.entries) { ext ->
-            ToggleRow(
+            ExtensionRow(
+                icon = ext.icon(),
                 title = strings.extensionName(ext),
                 subtitle = strings.extensionHint(ext),
                 checked = ext in session.settings.enabledExtensions,
@@ -760,35 +973,37 @@ private fun ExtensionsPanel(session: BrowserSession, strings: BrowserStrings, on
         }
         item {
             SectionLabel(strings.userscripts)
-            Text(strings.userscriptsHint, color = Muted, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 16.dp))
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(strings.userscriptsHint, color = Muted, fontSize = 11.sp, lineHeight = 15.sp, modifier = Modifier.padding(horizontal = 16.dp))
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    Modifier.weight(1f).height(30.dp).clip(RoundedCornerShape(6.dp)).background(FieldBg).padding(horizontal = 10.dp),
+                    Modifier.weight(1f).height(32.dp).clip(RoundedCornerShape(6.dp)).background(FieldBg)
+                        .border(1.dp, FieldBorder, RoundedCornerShape(6.dp)).padding(horizontal = 10.dp),
                     contentAlignment = Alignment.CenterStart
                 ) {
                     if (url.isEmpty()) Text(strings.installFromUrl, color = Muted, fontSize = 12.sp)
                     BasicTextField(
                         value = url, onValueChange = { url = it; error = false }, singleLine = true,
-                        textStyle = TextStyle(color = Color.White, fontSize = 12.sp), cursorBrush = SolidColor(Accent),
+                        textStyle = TextStyle(color = TextPrimary, fontSize = 12.sp), cursorBrush = SolidColor(Accent),
                         modifier = Modifier.fillMaxWidth().testTag("userscript_url")
                     )
                 }
-                TextButton(onClick = { if (url.isNotBlank()) session.fetchScript(url.trim()) { error = true } }) {
-                    Text(strings.install, color = Accent, fontSize = 12.sp)
+                AccentButton(strings.install, Modifier.padding(start = 8.dp)) {
+                    if (url.isNotBlank()) session.fetchScript(url.trim()) { error = true }
                 }
             }
-            if (error) Text(strings.scriptDownloadFailed, color = Color(0xFFFF8A80), fontSize = 11.sp, modifier = Modifier.padding(horizontal = 16.dp))
-            Text(
-                strings.getUserscripts,
-                color = Accent,
-                fontSize = 12.sp,
-                modifier = Modifier.clickable { onOpenUrl("https://greasyfork.org") }.padding(horizontal = 16.dp, vertical = 6.dp)
-            )
+            if (error) Text(strings.scriptDownloadFailed, color = Color(0xFFFF99A4), fontSize = 11.sp, modifier = Modifier.padding(horizontal = 16.dp))
+            HoverBox(onClick = { onOpenUrl("https://greasyfork.org") }, modifier = Modifier.padding(horizontal = 6.dp)) {
+                Row(Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(strings.getUserscripts, color = Accent, fontSize = 12.sp)
+                    Icon(Icons.Outlined.OpenInNew, null, tint = Accent, modifier = Modifier.padding(start = 6.dp).size(13.dp))
+                }
+            }
         }
         items(session.scripts, key = { it.id }) { script ->
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) {
-                    ToggleRow(
+                    ExtensionRow(
+                        icon = Icons.Outlined.Code,
                         title = script.name + if (script.version.isNotBlank()) "  ${script.version}" else "",
                         subtitle = script.description.ifBlank { (script.matches + script.includes).take(2).joinToString() },
                         checked = script.enabled,
@@ -796,37 +1011,63 @@ private fun ExtensionsPanel(session: BrowserSession, strings: BrowserStrings, on
                         onToggle = { session.setScriptEnabled(script, !script.enabled) }
                     )
                 }
-                ToolbarButton(strings.remove, size = 28.dp, onClick = { session.removeScript(script) }) {
-                    Icon(Icons.Outlined.Delete, null, Modifier.size(16.dp), tint = it)
+                IconButtonSmall(Icons.Outlined.Delete, strings.remove, size = 28.dp, iconSize = 16.dp, modifier = Modifier.padding(end = 6.dp)) {
+                    session.removeScript(script)
                 }
-                Spacer(Modifier.width(6.dp))
             }
         }
     }
 }
 
 @Composable
-private fun SectionLabel(text: String) {
-    Text(text, color = Muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 4.dp))
+private fun ExtensionRow(icon: ImageVector, title: String, subtitle: String, checked: Boolean, tag: String, onToggle: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier.size(32.dp).clip(RoundedCornerShape(6.dp)).background(if (checked) Accent.copy(alpha = 0.14f) else Color(0x0FFFFFFF)),
+            contentAlignment = Alignment.Center
+        ) { Icon(icon, null, tint = if (checked) Accent else TextSecondary, modifier = Modifier.size(17.dp)) }
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(title, color = TextPrimary, fontSize = 13.sp)
+            if (subtitle.isNotBlank()) Text(subtitle, color = Muted, fontSize = 11.sp, lineHeight = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        FluentToggle(checked, tag, onToggle)
+    }
+}
+
+/** Windows 11 toggle switch: outlined when off, accent-filled with a dark knob when on. */
+@Composable
+private fun FluentToggle(checked: Boolean, tag: String, onToggle: () -> Unit) {
+    val knob by animateDpAsState(if (checked) 22.dp else 4.dp, label = "knob")
+    Box(
+        Modifier
+            .size(40.dp, 20.dp)
+            .clip(CircleShape)
+            .background(if (checked) Accent else Color.Transparent)
+            .border(1.dp, if (checked) Accent else Color(0xFFA0A0A0), CircleShape)
+            .clickable(onClick = onToggle)
+            .semantics {
+                role = Role.Switch
+                toggleableState = ToggleableState(checked)
+            }
+            .testTag(tag)
+    ) {
+        Box(
+            Modifier
+                .offset(x = knob)
+                .align(Alignment.CenterStart)
+                .size(if (checked) 14.dp else 12.dp)
+                .clip(CircleShape)
+                .background(if (checked) Color(0xFF101010) else Color(0xFFCFCFCF))
+        )
+    }
 }
 
 @Composable
-private fun ToggleRow(title: String, subtitle: String, checked: Boolean, tag: String, onToggle: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(horizontal = 16.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(title, color = Color.White, fontSize = 13.sp)
-            if (subtitle.isNotBlank()) Text(subtitle, color = Muted, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-        Switch(
-            checked = checked,
-            onCheckedChange = { onToggle() },
-            colors = SwitchDefaults.colors(checkedTrackColor = Accent),
-            modifier = Modifier.padding(start = 8.dp).testTag(tag)
-        )
-    }
+private fun SectionLabel(text: String) {
+    Text(text, color = Muted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 16.dp, top = 14.dp, bottom = 6.dp))
 }
 
 @Composable
@@ -834,7 +1075,7 @@ private fun SourcePanel(source: String) {
     SelectionContainer {
         Text(
             source,
-            color = Color(0xFFD6DCE8),
+            color = Color(0xFFD6D6D6),
             fontSize = 11.sp,
             fontFamily = FontFamily.Monospace,
             lineHeight = 15.sp,
@@ -842,6 +1083,86 @@ private fun SourcePanel(source: String) {
         )
     }
 }
+
+// ---------------------------------------------------------------------------------------------
+// Profile (local) with backup / restore
+// ---------------------------------------------------------------------------------------------
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ProfilePanel(session: BrowserSession, strings: BrowserStrings) {
+    val context = LocalContext.current
+    var name by remember { mutableStateOf(session.profile.name) }
+    var color by remember { mutableIntStateOf(session.profile.color) }
+    val backup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val ok = runCatching {
+            context.contentResolver.openOutputStream(uri)?.use { it.write(session.exportData().toByteArray()) } != null
+        }.getOrDefault(false)
+        if (ok) Toast.makeText(context, strings.backupDone, Toast.LENGTH_SHORT).show()
+    }
+    val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val text = runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() } }.getOrNull()
+        val ok = text != null && session.importData(text)
+        if (ok) { name = session.profile.name; color = session.profile.color }
+        Toast.makeText(context, if (ok) strings.restoreDone else strings.restoreFailed, Toast.LENGTH_SHORT).show()
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            ProfileAvatar(BrowserProfile(name.ifBlank { session.profile.name }, color), 52.dp)
+            Column(Modifier.padding(start = 14.dp)) {
+                Text(session.profile.name.ifBlank { strings.profileGuest }, color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text(strings.profile, color = Muted, fontSize = 11.sp)
+            }
+        }
+        Spacer(Modifier.height(18.dp))
+        Box(
+            Modifier.fillMaxWidth().height(34.dp).clip(RoundedCornerShape(6.dp)).background(FieldBg)
+                .border(1.dp, FieldBorder, RoundedCornerShape(6.dp)).padding(horizontal = 10.dp),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            if (name.isEmpty()) Text(strings.profileNameHint, color = Muted, fontSize = 13.sp)
+            BasicTextField(
+                value = name, onValueChange = { name = it.take(40) }, singleLine = true,
+                textStyle = TextStyle(color = TextPrimary, fontSize = 13.sp), cursorBrush = SolidColor(Accent),
+                modifier = Modifier.fillMaxWidth().testTag("profile_name")
+            )
+        }
+        FlowRow(Modifier.padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ProfileColors.forEachIndexed { i, c ->
+                Box(
+                    Modifier.size(26.dp).clip(CircleShape).background(c)
+                        .border(2.dp, if (i == color) TextPrimary else Color.Transparent, CircleShape)
+                        .clickable { color = i },
+                    contentAlignment = Alignment.Center
+                ) { if (i == color) Icon(Icons.Outlined.Check, null, tint = Color(0xFF111111), modifier = Modifier.size(14.dp)) }
+            }
+        }
+        AccentButton(strings.profileSave, Modifier.testTag("profile_save")) {
+            session.updateProfile(BrowserProfile(name.trim(), color))
+        }
+        Spacer(Modifier.height(20.dp))
+        HorizontalDivider(color = Line)
+        Text(strings.profileLocalNote, color = Muted, fontSize = 11.sp, lineHeight = 15.sp, modifier = Modifier.padding(vertical = 12.dp))
+        ActionRow(Icons.Outlined.FileUpload, strings.backupData, "profile_backup") { backup.launch("browser-backup.json") }
+        ActionRow(Icons.Outlined.FileDownload, strings.restoreData, "profile_restore") { restore.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }
+    }
+}
+
+@Composable
+private fun ActionRow(icon: ImageVector, label: String, tag: String, onClick: () -> Unit) {
+    HoverBox(onClick = onClick, modifier = Modifier.fillMaxWidth().height(40.dp).testTag(tag)) {
+        Row(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, tint = TextSecondary, modifier = Modifier.size(18.dp))
+            Text(label, color = TextPrimary, fontSize = 13.sp, modifier = Modifier.padding(start = 12.dp))
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Dialogs
+// ---------------------------------------------------------------------------------------------
 
 @Composable
 private fun BrowserPrompts(session: BrowserSession, strings: BrowserStrings) {
@@ -859,114 +1180,172 @@ private fun BrowserPrompts(session: BrowserSession, strings: BrowserStrings) {
         }
         is BrowserPrompt.InstallScript -> AlertDialog(
             onDismissRequest = { session.prompt = null },
-            containerColor = Color(0xFF232A3B),
-            title = { Text(strings.installScriptTitle, color = Color.White, fontSize = 16.sp) },
+            containerColor = Surface,
+            shape = RoundedCornerShape(8.dp),
+            icon = { Icon(Icons.Outlined.Extension, null, tint = Accent) },
+            title = { Text(strings.installScriptTitle, color = TextPrimary, fontSize = 16.sp) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(p.script.name, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text(p.script.name, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     if (p.script.description.isNotBlank()) Text(p.script.description, color = Muted, fontSize = 12.sp)
-                    Text(strings.installScriptBody(p.script.name), color = Color(0xFFDCE2EE), fontSize = 12.sp)
+                    Text(strings.installScriptBody(p.script.name), color = TextSecondary, fontSize = 12.sp)
                     val sites = (p.script.matches + p.script.includes).take(4)
                     if (sites.isNotEmpty()) Text(sites.joinToString("\n"), color = Muted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
                 }
             },
             confirmButton = {
-                TextButton(onClick = { session.installScript(p.script); session.prompt = null }, modifier = Modifier.testTag("install_script")) {
-                    Text(strings.install, color = Accent)
-                }
+                AccentButton(strings.install, Modifier.testTag("install_script")) { session.installScript(p.script); session.prompt = null }
             },
-            dismissButton = { TextButton(onClick = { session.prompt = null }) { Text(strings.cancel, color = Muted) } }
+            dismissButton = { TextButton(onClick = { session.prompt = null }) { Text(strings.cancel, color = TextSecondary) } }
         )
         null -> Unit
     }
 }
 
+// ---------------------------------------------------------------------------------------------
+// Building blocks
+// ---------------------------------------------------------------------------------------------
+
 @Composable
-private fun MenuRow(label: String, shortcut: String, enabled: Boolean = true, onClick: () -> Unit) {
-    DropdownMenuItem(
-        enabled = enabled,
-        text = {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(label, color = if (enabled) Color.White else Color(0x66FFFFFF), fontSize = 13.sp, modifier = Modifier.weight(1f))
-                if (shortcut.isNotEmpty()) Text(shortcut, color = Muted, fontSize = 11.sp)
-            }
-        },
-        onClick = onClick
-    )
+private fun MenuRow(
+    icon: ImageVector,
+    label: String,
+    shortcut: String,
+    enabled: Boolean = true,
+    checked: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val hover = remember { MutableInteractionSource() }
+    val hovered by hover.collectIsHoveredAsState()
+    Row(
+        Modifier
+            .padding(horizontal = 4.dp)
+            .fillMaxWidth()
+            .height(34.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .background(if (hovered && enabled) Hover else Color.Transparent)
+            .clickable(enabled = enabled, interactionSource = hover, indication = null, onClick = onClick)
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        val tint = if (enabled) TextSecondary else Color(0x55FFFFFF)
+        Icon(icon, null, tint = tint, modifier = Modifier.size(16.dp))
+        Text(
+            label,
+            color = if (enabled) TextPrimary else Color(0x66FFFFFF),
+            fontSize = 13.sp,
+            modifier = Modifier.weight(1f).padding(start = 12.dp)
+        )
+        if (checked) Icon(Icons.Outlined.Check, null, tint = Accent, modifier = Modifier.size(16.dp))
+        if (shortcut.isNotEmpty()) Text(shortcut, color = Muted, fontSize = 11.sp, modifier = Modifier.padding(start = 12.dp))
+    }
 }
 
 @Composable
-private fun ToolbarButton(
-    description: String,
-    enabled: Boolean = true,
-    size: Dp = 32.dp,
-    tag: String? = null,
+private fun MenuDivider() = HorizontalDivider(color = Line, modifier = Modifier.padding(vertical = 4.dp))
+
+@Composable
+private fun MenuLabel(text: String) {
+    Text(text, color = Muted, fontSize = 11.sp, modifier = Modifier.padding(start = 14.dp, top = 2.dp, bottom = 4.dp))
+}
+
+@Composable
+private fun ZoomRow(strings: BrowserStrings, zoom: Int, enabled: Boolean, onZoom: (Int) -> Unit) {
+    Row(
+        Modifier.padding(horizontal = 4.dp).fillMaxWidth().height(36.dp).padding(start = 10.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Spacer(Modifier.width(16.dp))
+        Text(strings.zoom, color = if (enabled) TextPrimary else Color(0x66FFFFFF), fontSize = 13.sp, modifier = Modifier.weight(1f).padding(start = 12.dp))
+        IconButtonSmall(Icons.Outlined.Remove, strings.zoomOut, enabled = enabled, size = 28.dp, iconSize = 16.dp) { onZoom(zoom - 10) }
+        Text("$zoom%", color = TextPrimary, fontSize = 12.sp, modifier = Modifier.width(44.dp).padding(horizontal = 4.dp), maxLines = 1)
+        IconButtonSmall(Icons.Outlined.Add, strings.zoomIn, enabled = enabled, size = 28.dp, iconSize = 16.dp) { onZoom(zoom + 10) }
+    }
+}
+
+@Composable
+private fun AccentButton(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val hover = remember { MutableInteractionSource() }
+    val hovered by hover.collectIsHoveredAsState()
+    Box(
+        modifier
+            .height(32.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .background(if (hovered) Color(0xFF47B1E8) else Accent)
+            .clickable(interactionSource = hover, indication = null, onClick = onClick)
+            .padding(horizontal = 16.dp),
+        contentAlignment = Alignment.Center
+    ) { Text(label, color = Color(0xFF0A0A0A), fontSize = 13.sp, fontWeight = FontWeight.Medium) }
+}
+
+/** Subtle Windows-style hover / pressed background for any clickable area. */
+@Composable
+private fun HoverBox(
     onClick: () -> Unit,
-    content: @Composable (tint: Color) -> Unit,
+    modifier: Modifier = Modifier,
+    selected: Boolean = false,
+    enabled: Boolean = true,
+    content: @Composable () -> Unit,
 ) {
     val hover = remember { MutableInteractionSource() }
     val hovered by hover.collectIsHoveredAsState()
     Box(
-        modifier = Modifier
-            .size(size)
+        modifier
             .clip(RoundedCornerShape(6.dp))
-            .background(if (hovered && enabled) Color(0x1AFFFFFF) else Color.Transparent)
-            .clickable(enabled = enabled, interactionSource = hover, indication = null, onClick = onClick)
-            .semantics { contentDescription = description }
-            .then(if (tag != null) Modifier.testTag(tag) else Modifier),
+            .background(
+                when {
+                    selected -> Color(0x14FFFFFF)
+                    hovered && enabled -> Hover
+                    else -> Color.Transparent
+                }
+            )
+            .clickable(enabled = enabled, interactionSource = hover, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center
-    ) { content(if (enabled) Color(0xFFE6EAF2) else Color(0x55FFFFFF)) }
+    ) { content() }
 }
 
-// ---- Small drawn glyphs (icons not in the core icon set) ----
-
 @Composable
-private fun PlusGlyph() {
-    Canvas(Modifier.size(14.dp)) {
-        val s = 1.4.dp.toPx()
-        drawLine(Color(0xFFE6EAF2), Offset(size.width / 2, 1f), Offset(size.width / 2, size.height - 1f), s)
-        drawLine(Color(0xFFE6EAF2), Offset(1f, size.height / 2), Offset(size.width - 1f, size.height / 2), s)
+private fun ToolButton(
+    icon: ImageVector,
+    description: String,
+    enabled: Boolean = true,
+    selected: Boolean = false,
+    tag: String? = null,
+    onClick: () -> Unit,
+) {
+    HoverBox(
+        onClick = onClick,
+        selected = selected,
+        enabled = enabled,
+        modifier = Modifier
+            .size(34.dp)
+            .semantics { contentDescription = description }
+            .then(if (tag != null) Modifier.testTag(tag) else Modifier)
+    ) {
+        Icon(icon, null, tint = if (enabled) TextSecondary else Color(0x4DFFFFFF), modifier = Modifier.size(18.dp))
     }
 }
 
 @Composable
-private fun DotsGlyph(tint: Color) {
-    Canvas(Modifier.size(18.dp)) {
-        val r = 1.3.dp.toPx()
-        for (i in -1..1) drawCircle(tint, r, Offset(size.width / 2 + i * 5.dp.toPx(), size.height / 2))
-    }
-}
-
-/** Extensions button: a puzzle piece outline. */
-@Composable
-private fun PuzzleGlyph(tint: Color) {
-    Canvas(Modifier.size(18.dp)) {
-        val w = size.width
-        val h = size.height
-        val path = Path().apply {
-            moveTo(w * 0.15f, h * 0.3f)
-            lineTo(w * 0.38f, h * 0.3f)
-            cubicTo(w * 0.3f, h * 0.05f, w * 0.62f, h * 0.05f, w * 0.54f, h * 0.3f)
-            lineTo(w * 0.76f, h * 0.3f)
-            lineTo(w * 0.76f, h * 0.5f)
-            cubicTo(w * 1.0f, h * 0.42f, w * 1.0f, h * 0.74f, w * 0.76f, h * 0.66f)
-            lineTo(w * 0.76f, h * 0.88f)
-            lineTo(w * 0.15f, h * 0.88f)
-            close()
-        }
-        drawPath(path, tint, style = Stroke(width = 1.4.dp.toPx()))
-    }
-}
-
-/** Default site icon: a globe. */
-@Composable
-fun GlobeGlyph(size: Dp, tint: Color) {
-    Canvas(Modifier.size(size)) {
-        val s = 1.1.dp.toPx()
-        val r = this.size.minDimension / 2 - s
-        val c = center
-        drawCircle(tint, r, c, style = Stroke(s))
-        drawLine(tint, Offset(c.x - r, c.y), Offset(c.x + r, c.y), s)
-        drawOval(tint, Offset(c.x - r * 0.45f, c.y - r), androidx.compose.ui.geometry.Size(r * 0.9f, r * 2), style = Stroke(s))
+private fun IconButtonSmall(
+    icon: ImageVector,
+    description: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    tint: Color = TextSecondary,
+    size: Dp = 28.dp,
+    iconSize: Dp = 16.dp,
+    tag: String? = null,
+    onClick: () -> Unit,
+) {
+    HoverBox(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier
+            .size(size)
+            .semantics { contentDescription = description }
+            .then(if (tag != null) Modifier.testTag(tag) else Modifier)
+    ) {
+        Icon(icon, null, tint = if (enabled) tint else Color(0x4DFFFFFF), modifier = Modifier.size(iconSize))
     }
 }

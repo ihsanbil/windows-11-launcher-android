@@ -13,6 +13,12 @@ data class BrowserSettings(
     val enabledExtensions: Set<BuiltInExtension> = setOf(BuiltInExtension.AD_BLOCKER),
 )
 
+/** The local browser profile: a name and an avatar colour, like a browser profile on a PC. */
+data class BrowserProfile(val name: String = "", val color: Int = 0) {
+    val isSet: Boolean get() = name.isNotBlank()
+    val initial: String get() = name.trim().firstOrNull()?.uppercase() ?: ""
+}
+
 /** Favorites, history, extensions and settings, kept in SharedPreferences as JSON. */
 class BrowserStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("win11_browser", Context.MODE_PRIVATE)
@@ -55,6 +61,34 @@ class BrowserStore(context: Context) {
         prefs.edit().putString(KEY_SETTINGS, o.toString()).apply()
     }
 
+    fun loadProfile(): BrowserProfile {
+        val o = prefs.getString(KEY_PROFILE, null)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return BrowserProfile()
+        return BrowserProfile(o.optString("name"), o.optInt("color"))
+    }
+
+    fun saveProfile(p: BrowserProfile) {
+        prefs.edit().putString(KEY_PROFILE, JSONObject().put("name", p.name).put("color", p.color).toString()).apply()
+    }
+
+    /** Everything the profile holds, as one JSON document (backup / move to another device). */
+    fun exportAll(): String {
+        val o = JSONObject().put("format", EXPORT_FORMAT).put("version", 1).put("exported", System.currentTimeMillis())
+        for (key in EXPORT_KEYS) prefs.getString(key, null)?.let { raw ->
+            o.put(key, if (raw.trimStart().startsWith("[")) JSONArray(raw) else JSONObject(raw))
+        }
+        return o.toString(2)
+    }
+
+    /** Restores a backup made by [exportAll]. Returns false (and changes nothing) if it isn't one. */
+    fun importAll(json: String): Boolean {
+        val o = runCatching { JSONObject(json) }.getOrNull() ?: return false
+        if (o.optString("format") != EXPORT_FORMAT) return false
+        val edit = prefs.edit()
+        for (key in EXPORT_KEYS) o.opt(key)?.let { edit.putString(key, it.toString()) }
+        edit.apply()
+        return true
+    }
+
     private fun <T> readArray(key: String, map: (JSONObject) -> T?): List<T> {
         val raw = prefs.getString(key, null) ?: return emptyList()
         val array = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
@@ -72,6 +106,9 @@ class BrowserStore(context: Context) {
         private const val KEY_HISTORY = "history"
         private const val KEY_SCRIPTS = "scripts"
         private const val KEY_SETTINGS = "settings"
+        private const val KEY_PROFILE = "profile"
+        private const val EXPORT_FORMAT = "bilhaqtech-browser-backup"
+        private val EXPORT_KEYS = listOf(KEY_PROFILE, KEY_SETTINGS, KEY_BOOKMARKS, KEY_HISTORY, KEY_SCRIPTS)
         const val MAX_HISTORY = 500
     }
 }

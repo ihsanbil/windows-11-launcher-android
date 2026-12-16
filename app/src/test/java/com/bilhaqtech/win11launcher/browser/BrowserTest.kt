@@ -84,6 +84,28 @@ class BrowserTest {
   }
 
   @Test
+  fun profile_panel_and_backup() {
+    openBrowser()
+    compose.onNodeWithTag("browser_profile").performClick()
+    compose.onNodeWithTag("profile_name").performTextInput("Ihsan")
+    compose.onNodeWithTag("profile_save").performClick()
+    compose.waitForIdle()
+    compose.onRoot().captureRoboImage(filePath = "build/screenshots/browser_profile.png")
+    val store = BrowserStore(ApplicationProvider.getApplicationContext())
+    assertEquals("Ihsan", store.loadProfile().name)
+
+    // A backup restores into a fresh profile; foreign JSON is refused
+    store.saveBookmarks(listOf(Bookmark("Wiki", "https://www.wikipedia.org")))
+    val backup = store.exportAll()
+    store.saveBookmarks(emptyList())
+    store.saveProfile(BrowserProfile())
+    assertFalse(store.importAll("{\"hello\": 1}"))
+    assertTrue(store.importAll(backup))
+    assertEquals("Ihsan", store.loadProfile().name)
+    assertEquals("Wiki", store.loadBookmarks().single().title)
+  }
+
+  @Test
   fun store_round_trip() {
     val store = BrowserStore(ApplicationProvider.getApplicationContext<Context>())
     store.saveBookmarks(listOf(Bookmark("Wiki", "https://www.wikipedia.org")))

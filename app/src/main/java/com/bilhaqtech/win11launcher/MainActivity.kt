@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.sp
 import com.bilhaqtech.win11launcher.browser.BrowserContent
 import com.bilhaqtech.win11launcher.browser.BrowserSession
 import com.bilhaqtech.win11launcher.browser.BrowserTabStrip
+import com.bilhaqtech.win11launcher.browser.BrowserTitleBarColor
 import com.bilhaqtech.win11launcher.browser.browserStringsFor
 import com.bilhaqtech.win11launcher.terminal.TerminalContent
 import com.bilhaqtech.win11launcher.terminal.TerminalSession
@@ -1138,7 +1139,7 @@ fun DesktopWindowLayer(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(38.dp)
-                    .background(Color(0xFF0F1524))
+                    .background(if (window.type == WindowType.BROWSER) BrowserTitleBarColor else Color(0xFF0F1524))
                     .pointerInput(Unit) {
                         detectDragGestures(
                             onDragStart = { onFocus() },

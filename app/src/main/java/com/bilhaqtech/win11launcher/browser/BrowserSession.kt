@@ -24,9 +24,11 @@ import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.io.ByteArrayInputStream
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.concurrent.thread
@@ -43,6 +45,7 @@ class BrowserTab(val id: Long, initialUrl: String) {
     var inspecting by mutableStateOf(false)
     var findMatches by mutableIntStateOf(0)
     var findActive by mutableIntStateOf(0)
+    var zoom by mutableIntStateOf(100)
     internal var webView: WebView? = null
 
     /** The new-tab page is drawn natively, not as a web page. */
@@ -72,6 +75,41 @@ class BrowserSession(context: Context) {
     val scripts = mutableStateListOf<UserScript>().apply { addAll(store.loadScripts()) }
     var settings by mutableStateOf(store.loadSettings())
         private set
+    var profile by mutableStateOf(store.loadProfile())
+        private set
+
+    fun updateProfile(p: BrowserProfile) {
+        profile = p
+        store.saveProfile(p)
+    }
+
+    fun exportData(): String = store.exportAll()
+
+    /** Replaces favorites, history, extensions, settings and profile with a backup. */
+    fun importData(json: String): Boolean {
+        if (!store.importAll(json)) return false
+        bookmarks.clear(); bookmarks.addAll(store.loadBookmarks())
+        history.clear(); history.addAll(store.loadHistory())
+        scripts.clear(); scripts.addAll(store.loadScripts())
+        settings = store.loadSettings()
+        profile = store.loadProfile()
+        return true
+    }
+
+    // ---- Zoom ----
+
+    fun setZoom(tab: BrowserTab, percent: Int) {
+        tab.zoom = percent.coerceIn(30, 300)
+        tab.webView?.settings?.textZoom = tab.zoom
+    }
+
+    /** Hands [view] to the system print dialog (print or save as PDF). */
+    fun print(tab: BrowserTab, activityContext: Context) {
+        val wv = tab.webView ?: return
+        val pm = activityContext.getSystemService(Context.PRINT_SERVICE) as? android.print.PrintManager ?: return
+        val name = tab.title.ifBlank { displayHost(tab.url) }
+        runCatching { pm.print(name, wv.createPrintDocumentAdapter(name), null) }
+    }
     var prompt by mutableStateOf<BrowserPrompt?>(null)
     /** Full-screen video view from the page (onShowCustomView). */
     var fullscreenView by mutableStateOf<View?>(null)
@@ -84,6 +122,69 @@ class BrowserSession(context: Context) {
     private var erudaSource: String? = null
 
     val activeTab: BrowserTab? get() = tabs.getOrNull(activeIndex)
+
+    // ---- Site icons (favicons remembered per host, shown on the new tab page and in lists) ----
+
+    private val iconDir = File(app.filesDir, "favicons")
+    private val siteIcons = mutableStateMapOf<String, Bitmap?>()
+
+    /** Last favicon seen for the site of [url], or null. */
+    fun siteIcon(url: String): Bitmap? {
+        val host = displayHost(url)
+        if (host.isEmpty()) return null
+        if (host !in siteIcons) {
+            siteIcons[host] = runCatching {
+                File(iconDir, "$host.png").takeIf { it.isFile }?.let { android.graphics.BitmapFactory.decodeFile(it.path) }
+            }.getOrNull()
+        }
+        return siteIcons[host]
+    }
+
+    private val iconFetches = HashSet<String>()
+
+    /** Downloads a site's /favicon.ico once, for shortcut tiles of sites not visited yet. */
+    fun prefetchIcon(url: String) {
+        val host = displayHost(url)
+        if (host.isEmpty() || siteIcon(url) != null || !iconFetches.add(host)) return
+        val origin = url.substringBefore("://", "https") + "://" + url.substringAfter("://").substringBefore('/')
+        thread(isDaemon = true) {
+            val bitmap = runCatching {
+                val conn = URL("$origin/favicon.ico").openConnection() as HttpURLConnection
+                conn.connectTimeout = 5000
+                conn.readTimeout = 5000
+                conn.instanceFollowRedirects = true
+                try {
+                    if (conn.responseCode == 200) conn.inputStream.use { android.graphics.BitmapFactory.decodeStream(it) } else null
+                } finally { conn.disconnect() }
+            }.getOrNull()
+            if (bitmap != null && bitmap.width >= 8) main.post { rememberIcon(url, bitmap) }
+        }
+    }
+
+    private fun rememberIcon(url: String, icon: Bitmap) {
+        val host = displayHost(url)
+        if (host.isEmpty() || siteIcons[host] === icon) return
+        siteIcons[host] = icon
+        Thread {
+            runCatching {
+                iconDir.mkdirs()
+                val scaled = if (icon.width > 64) Bitmap.createScaledBitmap(icon, 64, 64 * icon.height / icon.width, true) else icon
+                File(iconDir, "$host.png").outputStream().use { scaled.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            }
+        }.start()
+    }
+
+    /** Most visited sites (by host), newest visit's URL and title; for the new tab page. */
+    fun topSites(limit: Int = 8): List<Bookmark> =
+        history.groupBy { displayHost(it.url) }
+            .filterKeys { it.isNotEmpty() }
+            .entries
+            .sortedByDescending { it.value.size }
+            .take(limit)
+            .map { (host, visits) ->
+                val latest = visits.first()
+                Bookmark(latest.title.takeIf { it.isNotBlank() && it.length <= 24 } ?: host.substringBefore('.').replaceFirstChar { it.uppercase() }, "https://$host")
+            }
 
     init { newTab() }
 
@@ -438,7 +539,10 @@ class BrowserSession(context: Context) {
         override fun onReceivedTitle(view: WebView, title: String?) {
             if (!title.isNullOrBlank() && !tab.isNewTab) tab.title = title
         }
-        override fun onReceivedIcon(view: WebView, icon: Bitmap?) { tab.favicon = icon }
+        override fun onReceivedIcon(view: WebView, icon: Bitmap?) {
+            tab.favicon = icon
+            if (icon != null) rememberIcon(tab.url, icon)
+        }
 
         override fun onShowCustomView(view: View, callback: CustomViewCallback) {
             fullscreenCallback?.onCustomViewHidden()
