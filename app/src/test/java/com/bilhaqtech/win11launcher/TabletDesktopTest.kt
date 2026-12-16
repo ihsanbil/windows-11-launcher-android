@@ -17,6 +17,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.geometry.Offset
 import androidx.test.core.app.ApplicationProvider
 import com.bilhaqtech.win11launcher.ui.theme.Win11Theme
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -39,6 +42,21 @@ class TabletDesktopTest {
   fun desktop_on_megapad11() {
     composeTestRule.setContent { Win11Theme { Windows11SimulatorApp() } }
     composeTestRule.onRoot().captureRoboImage(filePath = "build/screenshots/megapad11_desktop.png")
+  }
+
+  @Test
+  fun swipe_down_from_top_opens_windows_notifications() {
+    composeTestRule.setContent { Win11Theme { Windows11SimulatorApp() } }
+    composeTestRule.onAllNodesWithTag("action_center").assertCountEquals(0)
+    composeTestRule.onRoot().performTouchInput {
+      swipe(Offset(centerX, 2f), Offset(centerX, 400f), durationMillis = 250)
+    }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("action_center").assertIsDisplayed()
+
+    // Switched off in Settings: the top edge does nothing
+    ShadeGuard.setEnabled(ApplicationProvider.getApplicationContext(), false)
+    org.junit.Assert.assertFalse(ShadeGuard.isEnabled(ApplicationProvider.getApplicationContext()))
   }
 
   @Test

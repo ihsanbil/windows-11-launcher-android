@@ -91,6 +91,30 @@ fun SystemIntegrationSettings() {
         PermissionRow(strings.previewLockScreen, strings.open) { LockScreenActivity.show(context) }
     }
 
+    var replaceShade by remember { mutableStateOf(ShadeGuard.isEnabled(context)) }
+    Text(strings.shadeTitle, color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+    SettingsCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(strings.shadeEnable, color = Color.White, fontSize = 12.sp)
+                Text(strings.shadeHint, color = Muted, fontSize = 10.sp)
+            }
+            Switch(
+                checked = replaceShade,
+                onCheckedChange = { on -> replaceShade = on; ShadeGuard.setEnabled(context, on) },
+                colors = SwitchDefaults.colors(checkedTrackColor = Accent),
+                modifier = Modifier.testTag("shade_switch")
+            )
+        }
+        if (replaceShade && !powerEnabled) {
+            PermissionRow(strings.powerButtonEnable, strings.allow) { PowerActions.openAccessibilitySettings(context) }
+        }
+    }
+
     Text(strings.powerButtonTitle, color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
     SettingsCard {
         Text(strings.powerButtonHint, color = Muted, fontSize = 10.sp)

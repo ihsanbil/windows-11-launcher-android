@@ -452,7 +452,10 @@ class WinPowerService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         when (event?.eventType) {
             AccessibilityEvent.TYPE_WINDOWS_CHANGED,
-            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> if (::captions.isInitialized) captions.onWindowsChanged()
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
+                if (::captions.isInitialized) captions.onWindowsChanged()
+                ShadeGuard.onEvent(this, event)
+            }
         }
     }
 
@@ -484,6 +487,8 @@ object PowerActions {
             WinPowerService.instance?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN) == true
 
     /** Opens Android's power menu (Power off / Restart). Returns false if the service is off. */
-    fun openPowerMenu(): Boolean =
-        WinPowerService.instance?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_POWER_DIALOG) == true
+    fun openPowerMenu(): Boolean {
+        ShadeGuard.onPowerMenuOpened()
+        return WinPowerService.instance?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_POWER_DIALOG) == true
+    }
 }

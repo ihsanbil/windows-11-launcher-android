@@ -117,6 +117,16 @@ class MainActivity : ComponentActivity() {
         hideSystemBars()
     }
 
+    override fun onStart() {
+        super.onStart()
+        ShadeGuard.desktopVisible = true
+    }
+
+    override fun onStop() {
+        ShadeGuard.desktopVisible = false
+        super.onStop()
+    }
+
     override fun onDestroy() {
         keyboardGuard.detach()
         super.onDestroy()
@@ -152,6 +162,8 @@ object HomeEvents {
     val homePressed = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     /** Replays the last link so one opened before the desktop is ready isn't lost. */
     val openUrl = kotlinx.coroutines.flow.MutableSharedFlow<String>(replay = 1, extraBufferCapacity = 1)
+    /** Android's shade was pulled down on the desktop (or the top edge swiped): show ours instead. */
+    val openNotifications = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 }
 
 // Height of the simulated Windows taskbar.
@@ -470,6 +482,13 @@ fun Windows11SimulatorApp() {
         }
     }
     LaunchedEffect(Unit) {
+        HomeEvents.openNotifications.collect {
+            isActionCenterOpen = true
+            isStartMenuOpen = false
+            isHiddenIconsOpen = false
+        }
+    }
+    LaunchedEffect(Unit) {
         HomeEvents.homePressed.collect {
             isStartMenuOpen = false
             isActionCenterOpen = false
@@ -557,6 +576,12 @@ fun Windows11SimulatorApp() {
     Box(
         modifier = Modifier
             .fillMaxSize()
+            // Swipe down from the top edge opens the Windows notification center (Android's shade is replaced)
+            .topEdgeSwipe(enabled = remember { ShadeGuard.isEnabled(context) }) {
+                isActionCenterOpen = true
+                isStartMenuOpen = false
+                isHiddenIconsOpen = false
+            }
             .pointerInput(Unit) {
                 detectTapGestures(
                     onTap = {
