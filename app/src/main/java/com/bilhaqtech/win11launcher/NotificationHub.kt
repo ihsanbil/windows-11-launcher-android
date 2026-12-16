@@ -87,8 +87,12 @@ object NotificationHub {
     fun open(context: Context, n: WinNotification) {
         val sent = runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                val options = android.app.ActivityOptions.makeBasic()
-                    .setPendingIntentBackgroundActivityStartMode(android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+                val mode = if (Build.VERSION.SDK_INT >= 36) {
+                    android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOW_ALWAYS
+                } else {
+                    @Suppress("DEPRECATION") android.app.ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                }
+                val options = android.app.ActivityOptions.makeBasic().setPendingIntentBackgroundActivityStartMode(mode)
                 n.contentIntent?.send(context, 0, null, null, null, null, options.toBundle())
             } else {
                 n.contentIntent?.send()

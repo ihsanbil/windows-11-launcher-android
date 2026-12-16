@@ -212,7 +212,7 @@ private fun LockClock(now: Date, onDismiss: () -> Unit) {
     val strings = LocalStrings.current
     val scope = rememberCoroutineScope()
     val offsetY = remember { Animatable(0f) }
-    val locale = if (LocalStrings.current === IndonesianStrings) Locale("in", "ID") else Locale.getDefault()
+    val locale = if (LocalStrings.current === IndonesianStrings) Locale.Builder().setLanguage("in").setRegion("ID").build() else Locale.getDefault()
 
     Box(
         modifier = Modifier

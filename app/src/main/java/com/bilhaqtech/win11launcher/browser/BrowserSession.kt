@@ -1,0 +1,474 @@
+package com.bilhaqtech.win11launcher.browser
+
+import android.annotation.SuppressLint
+import android.app.DownloadManager
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.os.Message
+import android.view.KeyEvent
+import android.view.View
+import android.webkit.CookieManager
+import android.webkit.URLUtil
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Toast
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import java.io.ByteArrayInputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlin.concurrent.thread
+
+/** One browser tab. Its WebView is created when the tab is first shown. */
+class BrowserTab(val id: Long, initialUrl: String) {
+    var url by mutableStateOf(initialUrl)
+    var title by mutableStateOf("")
+    var favicon by mutableStateOf<Bitmap?>(null)
+    var progress by mutableIntStateOf(100)
+    var canGoBack by mutableStateOf(false)
+    var canGoForward by mutableStateOf(false)
+    var desktopMode by mutableStateOf(false)
+    var inspecting by mutableStateOf(false)
+    var findMatches by mutableIntStateOf(0)
+    var findActive by mutableIntStateOf(0)
+    internal var webView: WebView? = null
+
+    /** The new-tab page is drawn natively, not as a web page. */
+    val isNewTab: Boolean get() = url.isEmpty()
+    val isLoading: Boolean get() = progress < 100
+}
+
+/** What the user is asked about by a page (file upload, userscript install). */
+sealed interface BrowserPrompt {
+    class FileChooser(val intent: Intent, val callback: ValueCallback<Array<Uri>>) : BrowserPrompt
+    class InstallScript(val script: UserScript) : BrowserPrompt
+}
+
+/**
+ * All tabs of the built-in browser. Lives outside the window's composition so pages keep running
+ * while the window is minimized; [closeAll] frees everything when the window is closed.
+ */
+class BrowserSession(context: Context) {
+    private val app = context.applicationContext
+    private val main = Handler(Looper.getMainLooper())
+    val store = BrowserStore(app)
+
+    val tabs = mutableStateListOf<BrowserTab>()
+    var activeIndex by mutableIntStateOf(0)
+    val bookmarks = mutableStateListOf<Bookmark>().apply { addAll(store.loadBookmarks()) }
+    val history = mutableStateListOf<HistoryEntry>().apply { addAll(store.loadHistory()) }
+    val scripts = mutableStateListOf<UserScript>().apply { addAll(store.loadScripts()) }
+    var settings by mutableStateOf(store.loadSettings())
+        private set
+    var prompt by mutableStateOf<BrowserPrompt?>(null)
+    /** Full-screen video view from the page (onShowCustomView). */
+    var fullscreenView by mutableStateOf<View?>(null)
+        private set
+    private var fullscreenCallback: WebChromeClient.CustomViewCallback? = null
+    private var nextId = 1L
+    /** Set by the window: texts in the current language and the keyboard shortcut handler. */
+    var strings: BrowserStrings = EnglishBrowserStrings
+    var onShortcut: (KeyEvent) -> Boolean = { false }
+    private var erudaSource: String? = null
+
+    val activeTab: BrowserTab? get() = tabs.getOrNull(activeIndex)
+
+    init { newTab() }
+
+    // ---- Tabs ----
+
+    fun newTab(url: String = "", select: Boolean = true): BrowserTab {
+        val tab = BrowserTab(nextId++, url).also { it.desktopMode = settings.desktopMode }
+        tabs.add(if (select) tabs.size else (activeIndex + 1).coerceAtMost(tabs.size), tab)
+        if (select) select(tabs.indexOf(tab))
+        return tab
+    }
+
+    fun select(index: Int) {
+        if (index !in tabs.indices) return
+        tabs.getOrNull(activeIndex)?.webView?.onPause()
+        activeIndex = index
+        tabs[index].webView?.onResume()
+    }
+
+    fun closeTab(tab: BrowserTab) {
+        val index = tabs.indexOf(tab)
+        if (index == -1) return
+        val wasActive = index == activeIndex
+        tab.webView?.destroy()
+        tabs.removeAt(index)
+        if (tabs.isEmpty()) {
+            activeIndex = 0
+            newTab()
+            return
+        }
+        activeIndex = when {
+            index < activeIndex -> activeIndex - 1
+            wasActive -> index.coerceAtMost(tabs.lastIndex)
+            else -> activeIndex
+        }
+        tabs[activeIndex].webView?.onResume()
+    }
+
+    fun nextTab(step: Int = 1) {
+        if (tabs.isNotEmpty()) select(((activeIndex + step) % tabs.size + tabs.size) % tabs.size)
+    }
+
+    /** Window minimized / restored. */
+    fun pause() = activeTab?.webView?.onPause()
+    fun resume() = activeTab?.webView?.onResume()
+
+    fun closeAll() {
+        exitFullscreen()
+        tabs.forEach { it.webView?.destroy() }
+        tabs.clear()
+        activeIndex = 0
+        newTab()
+    }
+
+    // ---- Navigation ----
+
+    fun navigate(tab: BrowserTab, input: String) {
+        val url = addressToUrl(input, settings.searchEngine)
+        if (url.isEmpty()) return
+        tab.url = url
+        tab.title = ""
+        tab.webView?.loadUrl(url)
+    }
+
+    fun goHome(tab: BrowserTab) {
+        tab.webView?.let { it.stopLoading(); it.loadUrl("about:blank") }
+        tab.url = ""
+        tab.title = ""
+        tab.favicon = null
+        tab.progress = 100
+    }
+
+    fun back(tab: BrowserTab) {
+        val wv = tab.webView
+        if (wv != null && wv.canGoBack()) wv.goBack() else if (!tab.isNewTab) goHome(tab)
+    }
+
+    fun forward(tab: BrowserTab) = tab.webView?.goForward()
+
+    fun reloadOrStop(tab: BrowserTab) {
+        val wv = tab.webView ?: return
+        if (tab.isLoading) wv.stopLoading() else wv.reload()
+    }
+
+    // ---- Settings & extensions ----
+
+    fun updateSettings(transform: (BrowserSettings) -> BrowserSettings) {
+        val old = settings
+        settings = transform(old)
+        store.saveSettings(settings)
+        if (BuiltInExtension.DARK_MODE in old.enabledExtensions != BuiltInExtension.DARK_MODE in settings.enabledExtensions) {
+            val js = if (BuiltInExtension.DARK_MODE in settings.enabledExtensions) BrowserScripts.DARK_MODE else BrowserScripts.DARK_MODE_OFF
+            tabs.forEach { it.webView?.evaluateJavascript(js, null) }
+        }
+    }
+
+    fun toggleExtension(ext: BuiltInExtension) = updateSettings {
+        it.copy(enabledExtensions = if (ext in it.enabledExtensions) it.enabledExtensions - ext else it.enabledExtensions + ext)
+    }
+
+    fun setDesktopMode(tab: BrowserTab, on: Boolean) {
+        tab.desktopMode = on
+        tab.webView?.let { applyUserAgent(it, on); if (!tab.isNewTab) it.reload() }
+    }
+
+    fun installScript(script: UserScript) {
+        val existing = scripts.indexOfFirst { it.name == script.name && (it.sourceUrl == script.sourceUrl || script.sourceUrl == null) }
+        if (existing >= 0) scripts[existing] = script.copy(id = scripts[existing].id) else scripts.add(script)
+        store.saveScripts(scripts)
+        activeTab?.webView?.reload()
+    }
+
+    fun setScriptEnabled(script: UserScript, enabled: Boolean) {
+        val i = scripts.indexOfFirst { it.id == script.id }
+        if (i >= 0) { scripts[i] = scripts[i].copy(enabled = enabled); store.saveScripts(scripts) }
+    }
+
+    fun removeScript(script: UserScript) {
+        scripts.removeAll { it.id == script.id }
+        store.saveScripts(scripts)
+    }
+
+    /** Downloads a .user.js and asks to install it. [onError] runs on the main thread. */
+    fun fetchScript(url: String, onError: () -> Unit) {
+        thread(name = "userscript-fetch") {
+            val source = runCatching {
+                (URL(url).openConnection() as HttpURLConnection).run {
+                    connectTimeout = 10_000
+                    readTimeout = 15_000
+                    inputStream.bufferedReader().use { it.readText() }
+                }
+            }.getOrNull()
+            val script = source?.let { UserScript.parse(it, url) }
+            main.post { if (script != null) prompt = BrowserPrompt.InstallScript(script) else onError() }
+        }
+    }
+
+    // ---- Bookmarks & history ----
+
+    fun isBookmarked(url: String) = bookmarks.any { it.url == url }
+
+    fun toggleBookmark(tab: BrowserTab) {
+        if (tab.isNewTab) return
+        if (isBookmarked(tab.url)) bookmarks.removeAll { it.url == tab.url }
+        else bookmarks.add(Bookmark(tab.title.ifBlank { displayHost(tab.url) }, tab.url))
+        store.saveBookmarks(bookmarks)
+    }
+
+    fun removeBookmark(bookmark: Bookmark) {
+        bookmarks.remove(bookmark)
+        store.saveBookmarks(bookmarks)
+    }
+
+    fun clearHistory() {
+        history.clear()
+        store.saveHistory(history)
+    }
+
+    private fun recordHistory(tab: BrowserTab) {
+        val url = tab.url
+        if (url.isEmpty() || url.startsWith("about:") || url.startsWith("data:")) return
+        val title = tab.title.ifBlank { displayHost(url) }
+        if (history.firstOrNull()?.url == url) history[0] = HistoryEntry(title, url, System.currentTimeMillis())
+        else history.add(0, HistoryEntry(title, url, System.currentTimeMillis()))
+        while (history.size > BrowserStore.MAX_HISTORY) history.removeAt(history.lastIndex)
+        store.saveHistory(history)
+    }
+
+    // ---- Developer tools ----
+
+    /** Opens / closes the Eruda console, elements, network and sources panels in the page. */
+    fun toggleInspect(tab: BrowserTab) {
+        val wv = tab.webView ?: return
+        if (tab.inspecting) {
+            wv.evaluateJavascript("if(window.eruda){eruda.hide()}", null)
+            tab.inspecting = false
+            return
+        }
+        val source = erudaSource ?: runCatching {
+            app.assets.open("browser/eruda.js").bufferedReader().use { it.readText() }
+        }.getOrNull()?.also { erudaSource = it } ?: return
+        wv.evaluateJavascript("if(!window.eruda){$source\n;eruda.init({defaults:{theme:'Dark'}})}eruda.show()", null)
+        tab.inspecting = true
+    }
+
+    fun viewSource(tab: BrowserTab, onResult: (String) -> Unit) {
+        val wv = tab.webView ?: return
+        wv.evaluateJavascript("document.documentElement.outerHTML") { json ->
+            val html = runCatching { org.json.JSONArray("[$json]").getString(0) }.getOrDefault(json ?: "")
+            onResult(html)
+        }
+    }
+
+    fun find(tab: BrowserTab, query: String) {
+        val wv = tab.webView ?: return
+        if (query.isEmpty()) { wv.clearMatches(); tab.findMatches = 0; tab.findActive = 0 } else wv.findAllAsync(query)
+    }
+
+    fun findNext(tab: BrowserTab, forward: Boolean) = tab.webView?.findNext(forward)
+
+    fun clearFind(tab: BrowserTab) {
+        tab.webView?.clearMatches()
+        tab.findMatches = 0
+        tab.findActive = 0
+    }
+
+    // ---- Full-screen video ----
+
+    fun exitFullscreen() {
+        fullscreenCallback?.onCustomViewHidden()
+        fullscreenCallback = null
+        fullscreenView = null
+    }
+
+    // ---- WebView ----
+
+    private fun applyUserAgent(wv: WebView, desktop: Boolean) {
+        val base = android.webkit.WebSettings.getDefaultUserAgent(app)
+        wv.settings.userAgentString = if (desktop) BrowserScripts.desktopUserAgent(base) else base
+        wv.settings.useWideViewPort = true
+        wv.settings.loadWithOverviewMode = desktop
+    }
+
+    /** Returns the tab's WebView, creating it (and loading its URL) the first time. */
+    @SuppressLint("SetJavaScriptEnabled")
+    fun webViewFor(tab: BrowserTab, context: Context): WebView {
+        tab.webView?.let { return it }
+        val wv = WebView(context)
+        wv.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            mediaPlaybackRequiresUserGesture = false
+            setSupportZoom(true)
+            builtInZoomControls = true
+            displayZoomControls = false
+            setSupportMultipleWindows(true)
+            javaScriptCanOpenWindowsAutomatically = false
+        }
+        applyUserAgent(wv, tab.desktopMode)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(wv, true)
+        WebView.setWebContentsDebuggingEnabled(true)
+        wv.setBackgroundColor(android.graphics.Color.WHITE)
+        wv.setOnKeyListener { _, _, event -> event.action == KeyEvent.ACTION_DOWN && onShortcut(event) }
+        wv.setFindListener { active, count, _ ->
+            tab.findActive = if (count == 0) 0 else active + 1
+            tab.findMatches = count
+        }
+        wv.setDownloadListener { url, userAgent, disposition, mimeType, _ -> download(url, userAgent, disposition, mimeType) }
+        wv.webViewClient = Client(tab)
+        wv.webChromeClient = Chrome(tab)
+        tab.webView = wv
+        if (!tab.isNewTab) wv.loadUrl(tab.url)
+        return wv
+    }
+
+    private fun download(url: String, userAgent: String, disposition: String?, mimeType: String?) {
+        if (url.startsWith("blob:") || url.startsWith("data:")) {
+            Toast.makeText(app, strings.downloadUnsupported, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val name = URLUtil.guessFileName(url, disposition, mimeType)
+        runCatching {
+            val request = DownloadManager.Request(Uri.parse(url))
+                .setMimeType(mimeType)
+                .addRequestHeader("User-Agent", userAgent)
+                .apply { CookieManager.getInstance().getCookie(url)?.let { addRequestHeader("Cookie", it) } }
+                .setTitle(name)
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
+            app.getSystemService(DownloadManager::class.java).enqueue(request)
+            Toast.makeText(app, strings.downloading(name), Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun injectExtensions(wv: WebView, url: String, documentStart: Boolean) {
+        if (!url.startsWith("http")) return
+        val ext = settings.enabledExtensions
+        if (!documentStart) {
+            if (BuiltInExtension.DARK_MODE in ext) wv.evaluateJavascript(BrowserScripts.DARK_MODE, null)
+            if (BuiltInExtension.ALLOW_COPY in ext) wv.evaluateJavascript(BrowserScripts.ALLOW_COPY, null)
+            if (BuiltInExtension.VIDEO_SPEED in ext) wv.evaluateJavascript(BrowserScripts.VIDEO_SPEED, null)
+        }
+        scripts.filter { it.enabled && it.appliesTo(url) && (it.runAt == RunAt.DOCUMENT_START) == documentStart }
+            .forEach { wv.evaluateJavascript(BrowserScripts.wrapUserScript(it), null) }
+    }
+
+    private fun updateNav(tab: BrowserTab, wv: WebView) {
+        tab.canGoBack = wv.canGoBack()
+        tab.canGoForward = wv.canGoForward()
+    }
+
+    private inner class Client(private val tab: BrowserTab) : WebViewClient() {
+        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+            val uri = request.url
+            val scheme = uri.scheme?.lowercase()
+            if (scheme == "http" || scheme == "https") {
+                if (uri.path?.endsWith(".user.js") == true && request.isForMainFrame) {
+                    fetchScript(uri.toString()) {}
+                    return true
+                }
+                return false
+            }
+            if (scheme == "about" || scheme == "data" || scheme == "javascript" || scheme == "blob") return false
+            // intent:, mailto:, tel:, market: … hand over to the matching app
+            runCatching {
+                val intent = if (scheme == "intent") Intent.parseUri(uri.toString(), Intent.URI_INTENT_SCHEME) else Intent(Intent.ACTION_VIEW, uri)
+                intent.addCategory(Intent.CATEGORY_BROWSABLE).component = null
+                intent.selector = null
+                app.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }.onFailure {
+                // intent: links can name a web fallback
+                if (scheme == "intent") runCatching {
+                    Intent.parseUri(uri.toString(), Intent.URI_INTENT_SCHEME).getStringExtra("browser_fallback_url")
+                }.getOrNull()?.let { view.loadUrl(it) }
+            }
+            return true
+        }
+
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+            if (BuiltInExtension.AD_BLOCKER in settings.enabledExtensions && !request.isForMainFrame &&
+                BrowserScripts.isAdHost(request.url.host)
+            ) return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+            return null
+        }
+
+        override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+            if (url == "about:blank" && tab.isNewTab) return
+            tab.url = url
+            tab.favicon = favicon
+            tab.inspecting = false
+            updateNav(tab, view)
+            injectExtensions(view, url, documentStart = true)
+        }
+
+        override fun onPageFinished(view: WebView, url: String) {
+            if (url == "about:blank" && tab.isNewTab) return
+            tab.url = url
+            view.title?.takeIf { it.isNotBlank() && it != url }?.let { tab.title = it }
+            updateNav(tab, view)
+            injectExtensions(view, url, documentStart = false)
+            recordHistory(tab)
+        }
+
+        override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+            if (url != "about:blank") tab.url = url
+            updateNav(tab, view)
+        }
+    }
+
+    private inner class Chrome(private val tab: BrowserTab) : WebChromeClient() {
+        override fun onProgressChanged(view: WebView, newProgress: Int) { tab.progress = newProgress }
+        override fun onReceivedTitle(view: WebView, title: String?) {
+            if (!title.isNullOrBlank() && !tab.isNewTab) tab.title = title
+        }
+        override fun onReceivedIcon(view: WebView, icon: Bitmap?) { tab.favicon = icon }
+
+        override fun onShowCustomView(view: View, callback: CustomViewCallback) {
+            fullscreenCallback?.onCustomViewHidden()
+            fullscreenView = view
+            fullscreenCallback = callback
+        }
+
+        override fun onHideCustomView() {
+            fullscreenView = null
+            fullscreenCallback = null
+        }
+
+        override fun onShowFileChooser(
+            webView: WebView,
+            filePathCallback: ValueCallback<Array<Uri>>,
+            fileChooserParams: FileChooserParams
+        ): Boolean {
+            prompt = BrowserPrompt.FileChooser(fileChooserParams.createIntent(), filePathCallback)
+            return true
+        }
+
+        /** target=_blank / window.open: open as a new tab. */
+        override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
+            if (!isUserGesture) return false
+            val newTab = newTab(select = true)
+            val wv = webViewFor(newTab, view.context)
+            newTab.url = "about:blank#loading"
+            (resultMsg.obj as WebView.WebViewTransport).webView = wv
+            resultMsg.sendToTarget()
+            return true
+        }
+    }
+}

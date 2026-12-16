@@ -65,6 +65,10 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.ui.unit.sp
+import com.bilhaqtech.win11launcher.browser.BrowserContent
+import com.bilhaqtech.win11launcher.browser.BrowserSession
+import com.bilhaqtech.win11launcher.browser.BrowserTabStrip
+import com.bilhaqtech.win11launcher.browser.browserStringsFor
 import com.bilhaqtech.win11launcher.ui.theme.Win11Theme
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
@@ -87,6 +91,15 @@ class MainActivity : ComponentActivity() {
             }
         }
         keyboardGuard.attach()
+        handleViewIntent(intent)
+    }
+
+    /** Links opened from other apps (when this is the default browser) open in the built-in browser. */
+    private fun handleViewIntent(intent: Intent?) {
+        val data = intent?.data ?: return
+        if (intent.action == Intent.ACTION_VIEW && (data.scheme == "http" || data.scheme == "https")) {
+            HomeEvents.openUrl.tryEmit(data.toString())
+        }
     }
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
@@ -104,6 +117,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         // Home pressed while the desktop is already showing: close menus (like pressing Win+D)
         if (intent.hasCategory(Intent.CATEGORY_HOME)) HomeEvents.homePressed.tryEmit(Unit)
+        handleViewIntent(intent)
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -127,6 +141,8 @@ class MainActivity : ComponentActivity() {
 /** Events from the activity to the Compose desktop. */
 object HomeEvents {
     val homePressed = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    /** Replays the last link so one opened before the desktop is ready isn't lost. */
+    val openUrl = kotlinx.coroutines.flow.MutableSharedFlow<String>(replay = 1, extraBufferCapacity = 1)
 }
 
 // Height of the simulated Windows taskbar.
@@ -134,7 +150,13 @@ val TaskbarHeight = 48.dp
 
 // Default (non-maximized) window size, scaled to the screen: compact on phones,
 // roomy on tablets such as an 11" 2000x1200 panel (~1333x800 dp in landscape).
-fun defaultWindowSize(screenWidth: Dp, screenHeight: Dp): DpSize {
+fun defaultWindowSize(screenWidth: Dp, screenHeight: Dp, type: WindowType? = null): DpSize {
+    if (type == WindowType.BROWSER) {
+        return DpSize(
+            (screenWidth * 0.75f).coerceIn(360.dp, 1100.dp).coerceAtMost(screenWidth - 16.dp),
+            (screenHeight * 0.85f).coerceAtMost(screenHeight - TaskbarHeight - 16.dp)
+        )
+    }
     val width = (screenWidth * 0.45f).coerceIn(320.dp, 640.dp).coerceAtMost(screenWidth - 16.dp)
     val height = (screenHeight * 0.72f).coerceIn(400.dp, 620.dp).coerceAtMost(screenHeight - TaskbarHeight - 16.dp)
     return DpSize(width, height)
@@ -196,6 +218,8 @@ fun Windows11SimulatorApp() {
 
     // Active opened window state
     val openWindows = remember { mutableStateListOf<OpenWindow>() }
+    // Built-in browser: created when its window opens, freed when it closes
+    var browserSession by remember { mutableStateOf<BrowserSession?>(null) }
     var focusedWindowId by remember { mutableStateOf<String?>(null) }
 
     // Overlay indicators
@@ -322,6 +346,7 @@ fun Windows11SimulatorApp() {
 
     // Functions to interact with windows
     val openWindow: (WindowType, String?, String) -> Unit = { type, associatedId, defaultName ->
+        if (type == WindowType.BROWSER && browserSession == null) browserSession = BrowserSession(context)
         val windowId = associatedId ?: type.name
         val existingIndex = openWindows.indexOfFirst { win -> win.id == windowId }
         
@@ -345,6 +370,8 @@ fun Windows11SimulatorApp() {
                     type = type,
                     associatedFileId = associatedId,
                     draftContent = contentDraft,
+                    // The browser starts big, like on Windows
+                    isMaximized = type == WindowType.BROWSER,
                     // Start right of the desktop icon column so icons stay reachable; cascade new windows
                     xDp = iconSize.dp + 72.dp + (openWindows.size * 28).dp,
                     yDp = (48 + openWindows.size * 28).dp
@@ -356,6 +383,10 @@ fun Windows11SimulatorApp() {
     }
 
     val closeWindow: (String) -> Unit = { id ->
+        if (openWindows.any { it.id == id && it.type == WindowType.BROWSER }) {
+            browserSession?.closeAll()
+            browserSession = null
+        }
         openWindows.removeAll { it.id == id }
         if (focusedWindowId == id) {
             focusedWindowId = openWindows.lastOrNull()?.id
@@ -388,6 +419,17 @@ fun Windows11SimulatorApp() {
             isActionCenterOpen = false
             isHiddenIconsOpen = false
             showContextMenu = false
+        }
+    }
+    LaunchedEffect(Unit) {
+        HomeEvents.openUrl.collect { url ->
+            @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+            HomeEvents.openUrl.resetReplayCache()
+            isStartMenuOpen = false
+            openWindow(WindowType.BROWSER, null, strings.browser)
+            val session = browserSession ?: return@collect
+            val tab = session.activeTab
+            if (tab != null && tab.isNewTab) session.navigate(tab, url) else session.newTab(url)
         }
     }
 
@@ -585,6 +627,7 @@ fun Windows11SimulatorApp() {
             if (!window.isMinimized) {
                 DesktopWindowLayer(
                     window = window,
+                    browserSession = browserSession,
                     isFocused = focusedWindowId == window.id,
                     recycleBinSize = recycleBinFiles.size,
                     onFocus = { focusWindow(window.id) },
@@ -601,7 +644,7 @@ fun Windows11SimulatorApp() {
                             val win = openWindows[index]
                             val (nx, ny) = clampWindowPosition(
                                 win.xDp + dx, win.yDp + dy,
-                                defaultWindowSize(screenWidth, screenHeight), screenWidth, screenHeight
+                                defaultWindowSize(screenWidth, screenHeight, window.type), screenWidth, screenHeight
                             )
                             openWindows[index] = win.copy(xDp = nx, yDp = ny)
                         }
@@ -1002,6 +1045,7 @@ fun DesktopWallpaper(theme: WallpaperTheme) {
 @Composable
 fun DesktopWindowLayer(
     window: OpenWindow,
+    browserSession: BrowserSession?,
     isFocused: Boolean,
     recycleBinSize: Int,
     onFocus: () -> Unit,
@@ -1027,7 +1071,7 @@ fun DesktopWindowLayer(
     val configuration = LocalConfiguration.current
     val screenWidth = configuration.screenWidthDp.dp
     val screenHeight = configuration.screenHeightDp.dp
-    val windowSize = defaultWindowSize(screenWidth, screenHeight)
+    val windowSize = defaultWindowSize(screenWidth, screenHeight, window.type)
     // Re-clamp on every layout so windows stay reachable after rotation / split-screen resize.
     val (posX, posY) = clampWindowPosition(window.xDp, window.yDp, windowSize, screenWidth, screenHeight)
 
@@ -1079,6 +1123,10 @@ fun DesktopWindowLayer(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
+                if (window.type == WindowType.BROWSER && browserSession != null) {
+                    // Browser: tabs live in the title bar
+                    BrowserTabStrip(browserSession, browserStringsFor(language), Modifier.weight(1f))
+                } else {
                 // Left Icon + Text
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -1091,6 +1139,7 @@ fun DesktopWindowLayer(
                             WindowType.NOTEPAD -> WinIconNotepad(sizeDp = 16.dp)
                             WindowType.CALCULATOR -> WinIconCalculator(sizeDp = 16.dp)
                             WindowType.SETTINGS -> WinIconSettings(sizeDp = 16.dp)
+                            WindowType.BROWSER -> WinIconBrowser(sizeDp = 16.dp)
                         }
                     }
                     Text(
@@ -1101,6 +1150,7 @@ fun DesktopWindowLayer(
                             WindowType.CALCULATOR -> strings.calculator
                             WindowType.SETTINGS -> strings.settings
                             WindowType.NOTEPAD -> window.title
+                            WindowType.BROWSER -> strings.browser
                         },
                         color = Color.White,
                         fontSize = 12.sp,
@@ -1108,6 +1158,8 @@ fun DesktopWindowLayer(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                }
+
                 }
 
                 // Window caption buttons (Windows 11 style): minimize, maximize/restore, close
@@ -1158,6 +1210,7 @@ fun DesktopWindowLayer(
                     WindowType.SETTINGS -> SettingsWindowContent(
                         language, onLanguageChange, wallpaperTheme, onWallpaperChange, iconSize, onIconSizeChange
                     )
+                    WindowType.BROWSER -> browserSession?.let { BrowserContent(it, browserStringsFor(language)) }
                 }
             }
         }
@@ -1223,7 +1276,7 @@ fun RealHardwareSpecsWindow() {
                     val uptimeFormatted = strings.uptimeValue(rawUptimeMin / 60, rawUptimeMin % 60)
 
                     Text(strings.deviceSpecs, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    Divider(color = Color(0x228FA0B2))
+                    HorizontalDivider(color = Color(0x228FA0B2))
 
                     SpecItemRow(strings.deviceName, deviceDisplayName(context))
                     SpecItemRow(strings.model, "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}")
@@ -1238,7 +1291,7 @@ fun RealHardwareSpecsWindow() {
 
                 "Drives" -> {
                     Text(strings.devicesAndDrives, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    Divider(color = Color(0x228FA0B2))
+                    HorizontalDivider(color = Color(0x228FA0B2))
 
                     // Real internal storage usage of this device
                     val storage = remember { readInternalStorage() }
@@ -1259,7 +1312,7 @@ fun RealHardwareSpecsWindow() {
                                 Spacer(modifier = Modifier.height(6.dp))
                                 // Styled storage progress indicator
                                 LinearProgressIndicator(
-                                    progress = storage.usedFraction,
+                                    progress = { storage.usedFraction },
                                     color = Color(0xFF00ADEF),
                                     trackColor = Color(0xFF223650),
                                     modifier = Modifier
@@ -1280,7 +1333,7 @@ fun RealHardwareSpecsWindow() {
 
                 "Folders" -> {
                     Text(strings.systemFolders, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    Divider(color = Color(0x228FA0B2))
+                    HorizontalDivider(color = Color(0x228FA0B2))
 
                     val folders = listOf(strings.folderDocuments to "📁", strings.folderDownloads to "📥", strings.folderPictures to "🖼️", strings.folderSystem to "🗄️")
                     LazyVerticalGrid(
@@ -1709,7 +1762,7 @@ fun SettingsWindowContent(
             Text(strings.settings, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
         }
 
-        Divider(color = Color(0x1AFFFFFF))
+        HorizontalDivider(color = Color(0x1AFFFFFF))
 
         // Language selection
         Text(strings.language, color = Color(0xFF00ADEF), fontSize = 13.sp, fontWeight = FontWeight.Bold)
@@ -1865,12 +1918,12 @@ fun DesktopContextMenu(
                 // Item 1: Yenile (Refresh)
                 ContextMenuItem(strings.refresh, onClick = onRefreshDesktop)
 
-                Divider(color = Color(0x1AFFFFFF), modifier = Modifier.padding(vertical = 4.dp))
+                HorizontalDivider(color = Color(0x1AFFFFFF), modifier = Modifier.padding(vertical = 4.dp))
 
                 // Item 2: Yeni Not Defteri
                 ContextMenuItem(strings.newTextDocument, onClick = onNewNotepadFile)
 
-                Divider(color = Color(0x1AFFFFFF), modifier = Modifier.padding(vertical = 4.dp))
+                HorizontalDivider(color = Color(0x1AFFFFFF), modifier = Modifier.padding(vertical = 4.dp))
 
                 // Item 3: Duvar Kağıdı Değiştir
                 ContextMenuItem(strings.chooseWallpaper, onClick = { showWallpaperSubMenu = !showWallpaperSubMenu })

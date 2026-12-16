@@ -44,7 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /** Built-in windows that always have a taskbar button (like pinned File Explorer in Windows 11). */
-val TaskbarBuiltIns = listOf(WindowType.THIS_PC, WindowType.CALCULATOR)
+val TaskbarBuiltIns = listOf(WindowType.THIS_PC, WindowType.BROWSER, WindowType.CALCULATOR)
 
 @Composable
 fun Taskbar(

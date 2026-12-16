@@ -361,3 +361,31 @@ fun WinIconSettings(sizeDp: Dp = 24.dp) {
         )
     }
 }
+
+/** Built-in browser: a blue globe (own design, not any vendor's logo). */
+@Composable
+fun WinIconBrowser(sizeDp: Dp = 24.dp) {
+    Canvas(modifier = Modifier.size(sizeDp)) {
+        val w = size.width
+        val r = w * 0.46f
+        val c = center
+        drawCircle(
+            brush = Brush.linearGradient(
+                listOf(Color(0xFF4CC2FF), Color(0xFF1A6FE0)),
+                start = Offset(c.x - r, c.y - r),
+                end = Offset(c.x + r, c.y + r)
+            ),
+            radius = r,
+            center = c
+        )
+        val line = Color(0xD9FFFFFF)
+        val s = (w * 0.055f).coerceAtLeast(1f)
+        // Meridians
+        drawOval(line, Offset(c.x - r * 0.42f, c.y - r * 0.92f), Size(r * 0.84f, r * 1.84f), style = Stroke(s))
+        drawLine(line, Offset(c.x, c.y - r * 0.92f), Offset(c.x, c.y + r * 0.92f), s)
+        // Equator and two parallels
+        drawLine(line, Offset(c.x - r * 0.92f, c.y), Offset(c.x + r * 0.92f, c.y), s)
+        drawLine(line, Offset(c.x - r * 0.74f, c.y - r * 0.5f), Offset(c.x + r * 0.74f, c.y - r * 0.5f), s * 0.8f)
+        drawLine(line, Offset(c.x - r * 0.74f, c.y + r * 0.5f), Offset(c.x + r * 0.74f, c.y + r * 0.5f), s * 0.8f)
+    }
+}

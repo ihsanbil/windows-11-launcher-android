@@ -32,7 +32,7 @@ data class OpenWindow(
 )
 
 enum class WindowType {
-    THIS_PC, RECYCLE_BIN, NOTEPAD, CALCULATOR, SETTINGS
+    THIS_PC, RECYCLE_BIN, NOTEPAD, CALCULATOR, SETTINGS, BROWSER
 }
 
 enum class WallpaperTheme {
