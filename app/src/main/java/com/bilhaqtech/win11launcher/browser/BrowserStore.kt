@@ -17,6 +17,10 @@ data class BrowserSettings(
     val memorySaverMinutes: Int = 10,
     /** Experiments switched away from their default on portal://flags (id -> on). */
     val experiments: Map<String, Boolean> = emptyMap(),
+    /** Accessibility: zoom new tabs start at (%), smallest font pages may use (0 = the page decides), focus ring. */
+    val defaultZoom: Int = 100,
+    val minFontSize: Int = 0,
+    val focusHighlight: Boolean = false,
 )
 
 /** Favorites, history, extensions and settings, kept in SharedPreferences as JSON. */
@@ -103,6 +107,9 @@ class BrowserStore(context: Context, profile: BrowserProfile = BrowserProfile(Br
             desktopMode = o.optBoolean("desktop", false),
             searchSuggestions = o.optBoolean("suggest", true),
             memorySaverMinutes = o.optInt("ms", 10).coerceAtLeast(0),
+            defaultZoom = o.optInt("dz", 100).coerceIn(30, 300),
+            minFontSize = o.optInt("mf", 0).coerceIn(0, 72),
+            focusHighlight = o.optBoolean("fh", false),
             experiments = o.optJSONObject("exp")?.let { e -> e.keys().asSequence().associateWith { e.optBoolean(it) } }.orEmpty(),
             enabledExtensions = if (ext == null) BrowserSettings().enabledExtensions else
                 (0 until ext.length()).mapNotNull { runCatching { BuiltInExtension.valueOf(ext.getString(it)) }.getOrNull() }.toSet(),
@@ -117,6 +124,9 @@ class BrowserStore(context: Context, profile: BrowserProfile = BrowserProfile(Br
             .put("ms", s.memorySaverMinutes)
             .put("ext", JSONArray(s.enabledExtensions.map { it.name }))
             .put("exp", JSONObject(s.experiments))
+            .put("dz", s.defaultZoom)
+            .put("mf", s.minFontSize)
+            .put("fh", s.focusHighlight)
             .put("mt", now())
         prefs.edit().putString(KEY_SETTINGS, o.toString()).apply()
     }

@@ -391,7 +391,10 @@ class BrowserSession(context: Context, val profile: BrowserProfile = BrowserProf
     // ---- Tabs ----
 
     fun newTab(url: String = "", select: Boolean = true, after: BrowserTab? = null): BrowserTab {
-        val tab = BrowserTab(nextId++, url).also { it.desktopMode = settings.desktopMode }
+        val tab = BrowserTab(nextId++, url).also {
+            it.desktopMode = settings.desktopMode
+            it.zoom = settings.defaultZoom
+        }
         val at = when {
             after != null -> tabs.indexOf(after) + 1
             select -> tabs.size
@@ -714,19 +717,48 @@ class BrowserSession(context: Context, val profile: BrowserProfile = BrowserProf
     /** null puts the experiment back to its default. Open pages pick the change up when they reload. */
     fun setExperiment(e: Experiment, on: Boolean?) {
         updateSettings { s -> s.copy(experiments = if (on == null) s.experiments - e.id else s.experiments + (e.id to on)) }
-        tabs.forEach { t -> t.webView?.let(::applyExperiments) }
+        tabs.forEach { t -> t.webView?.let(::applyPageSettings) }
     }
 
     fun resetExperiments() {
         updateSettings { it.copy(experiments = emptyMap()) }
-        tabs.forEach { t -> t.webView?.let(::applyExperiments) }
+        tabs.forEach { t -> t.webView?.let(::applyPageSettings) }
+    }
+
+    // ---- Accessibility ----
+
+    /** New tabs open at this zoom; open tabs still at the old default follow along. */
+    fun setDefaultZoom(percent: Int) {
+        val old = settings.defaultZoom
+        updateSettings { it.copy(defaultZoom = percent.coerceIn(30, 300)) }
+        tabs.filter { it.zoom == old }.forEach { setZoom(it, settings.defaultZoom) }
+    }
+
+    fun setMinFontSize(size: Int) {
+        updateSettings { it.copy(minFontSize = size) }
+        tabs.forEach { t -> t.webView?.let(::applyPageSettings) }
+    }
+
+    fun setFocusHighlight(on: Boolean) {
+        updateSettings { it.copy(focusHighlight = on) }
+        val js = if (on) ReadingScripts.FOCUS_ON else ReadingScripts.FOCUS_OFF
+        tabs.forEach { t -> if (!t.isNewTab && !t.isInternal) t.webView?.evaluateJavascript(js, null) }
+    }
+
+    /** Pulls the readable text of the page (headings, paragraphs, lists) for reading mode. */
+    fun readPage(tab: BrowserTab, onResult: (ReadableArticle?) -> Unit) {
+        val wv = tab.webView
+        if (wv == null || tab.isNewTab || tab.isInternal) return onResult(null)
+        wv.evaluateJavascript(ReadingScripts.EXTRACT) { raw -> onResult(ReadableArticle.parse(raw)) }
     }
 
     /** Reloads every open web page, so experiment changes apply. */
     fun reloadPages() = tabs.forEach { t -> if (!t.isNewTab && !t.isInternal) t.webView?.reload() }
 
-    private fun applyExperiments(wv: WebView) {
+    private fun applyPageSettings(wv: WebView) {
         wv.settings.apply {
+            // 8 is the engine's own floor; 0 here means "let the page decide"
+            minimumFontSize = if (settings.minFontSize > 0) settings.minFontSize else 8
             layoutAlgorithm = if (experiment(Experiment.TEXT_AUTOSIZING)) WebSettings.LayoutAlgorithm.TEXT_AUTOSIZING else WebSettings.LayoutAlgorithm.NORMAL
             blockNetworkImage = experiment(Experiment.BLOCK_IMAGES)
             mediaPlaybackRequiresUserGesture = experiment(Experiment.AUTOPLAY_NEEDS_GESTURE)
@@ -958,7 +990,8 @@ class BrowserSession(context: Context, val profile: BrowserProfile = BrowserProf
         tab.lastActive = System.currentTimeMillis()
         // A tab woken from Memory Saver keeps its back/forward history
         val restored = saved != null && wv.restoreState(saved) != null
-        applyExperiments(wv)
+        wv.settings.textZoom = tab.zoom
+        applyPageSettings(wv)
         if (!restored && !tab.isNewTab && !tab.isInternal) wv.loadUrl(tab.url)
         return wv
     }
@@ -998,6 +1031,7 @@ class BrowserSession(context: Context, val profile: BrowserProfile = BrowserProf
             if (BuiltInExtension.DARK_MODE in ext) wv.evaluateJavascript(BrowserScripts.DARK_MODE, null)
             if (BuiltInExtension.ALLOW_COPY in ext) wv.evaluateJavascript(BrowserScripts.ALLOW_COPY, null)
             if (BuiltInExtension.VIDEO_SPEED in ext) wv.evaluateJavascript(BrowserScripts.VIDEO_SPEED, null)
+            if (settings.focusHighlight) wv.evaluateJavascript(ReadingScripts.FOCUS_ON, null)
         }
         scripts.filter { it.enabled && it.appliesTo(url) && (it.runAt == RunAt.DOCUMENT_START) == documentStart }
             .forEach { wv.evaluateJavascript(BrowserScripts.wrapUserScript(it), null) }

@@ -32,6 +32,8 @@ import androidx.compose.foundation.draganddrop.dragAndDropTarget
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.material.icons.automirrored.outlined.ChromeReaderMode
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.outlined.AccessibilityNew
 import androidx.compose.material.icons.automirrored.outlined.VolumeOff
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.Circle
@@ -214,7 +216,7 @@ private val Muted = Color(0xFF9D9D9D)
 private val Accent = Color(0xFF4CC2FF)
 private val Line = Color(0x14FFFFFF)
 
-private enum class SidePanel { FAVORITES, READING_LIST, HISTORY, EXTENSIONS, SOURCE, PROFILE }
+private enum class SidePanel { FAVORITES, READING_LIST, HISTORY, EXTENSIONS, SOURCE, PROFILE, READING_MODE, ACCESSIBILITY }
 
 // ---------------------------------------------------------------------------------------------
 // Tabs (in the window title bar)
@@ -613,6 +615,8 @@ fun BrowserContent(session: BrowserSession, strings: BrowserStrings) {
                             SidePanel.EXTENSIONS -> strings.extensions
                             SidePanel.SOURCE -> strings.viewSource
                             SidePanel.PROFILE -> strings.profile
+                            SidePanel.READING_MODE -> a11yStrings(strings).readingMode
+                            SidePanel.ACCESSIBILITY -> a11yStrings(strings).accessibility
                         },
                         icon = when (p) {
                             SidePanel.FAVORITES -> Icons.Outlined.CollectionsBookmark
@@ -621,6 +625,8 @@ fun BrowserContent(session: BrowserSession, strings: BrowserStrings) {
                             SidePanel.EXTENSIONS -> Icons.Outlined.Extension
                             SidePanel.SOURCE -> Icons.Outlined.Code
                             SidePanel.PROFILE -> Icons.Outlined.Person
+                            SidePanel.READING_MODE -> Icons.AutoMirrored.Outlined.MenuBook
+                            SidePanel.ACCESSIBILITY -> Icons.Outlined.AccessibilityNew
                         },
                         wide = p == SidePanel.SOURCE,
                         strings = strings,
@@ -634,6 +640,8 @@ fun BrowserContent(session: BrowserSession, strings: BrowserStrings) {
                             SidePanel.EXTENSIONS -> ExtensionsPanel(session, strings) { url -> session.newTab(url); panel = null }
                             SidePanel.SOURCE -> SourcePanel(source)
                             SidePanel.PROFILE -> ProfilePanel(session, strings)
+                            SidePanel.READING_MODE -> ReadingModePanel(session, tab, strings)
+                            SidePanel.ACCESSIBILITY -> AccessibilityPanel(session, strings) { panel = SidePanel.READING_MODE }
                         }
                     }
                 }
@@ -736,6 +744,11 @@ private fun Toolbar(
                         MenuRow(Icons.Outlined.Translate, strings.translate, "", enabled = PageTranslate.canTranslate(tab.url)) { menu = false; session.translate(tab) }
                     }
                     MenuRow(Icons.Outlined.Cast, strings.cast, "") { menu = false; session.showCast = true }
+                    MenuRow(Icons.AutoMirrored.Outlined.MenuBook, a11yStrings(strings).readingMode, "", enabled = !tab.isNewTab && !tab.isInternal) {
+                        menu = false
+                        onPanel(SidePanel.READING_MODE)
+                    }
+                    MenuRow(Icons.Outlined.AccessibilityNew, a11yStrings(strings).accessibility, "") { menu = false; onPanel(SidePanel.ACCESSIBILITY) }
                     MenuRow(Icons.Outlined.DesktopWindows, strings.desktopSite, "", checked = tab.desktopMode) {
                         menu = false
                         session.setDesktopMode(tab, !tab.desktopMode)
@@ -907,7 +920,7 @@ private fun AddressBar(session: BrowserSession, tab: BrowserTab, strings: Browse
                         .testTag("browser_address")
                 )
             }
-            if (!tab.isNewTab && tab.zoom != 100 && !focused) {
+            if (!tab.isNewTab && tab.zoom != session.settings.defaultZoom && !focused) {
                 Text("${tab.zoom}%", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 4.dp))
             }
             val translated = PageTranslate.isTranslated(tab.url)
