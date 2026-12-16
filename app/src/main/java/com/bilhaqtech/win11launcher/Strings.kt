@@ -79,6 +79,23 @@ data class Strings(
     val save: String,
     val deleteFromDesktop: String,
     val startTyping: String,
+    val undo: String,
+    val cut: String,
+    val copy: String,
+    val paste: String,
+    val selectAll: String,
+    val timeDate: String,
+    val zoomIn: String,
+    val zoomOut: String,
+    val restoreZoom: String,
+    val wordWrap: String,
+    val statusBar: String,
+    val lineColumn: (Int, Int) -> String,
+    val characters: (Int) -> String,
+    val saveChangesTo: (String) -> String,
+    val dontSave: String,
+    val cancel: String,
+    val folderOpenFailed: String,
     // Calculator
     val error: String,
     // Settings window
@@ -199,34 +216,34 @@ val EnglishStrings = Strings(
     readmeContent = """
         Welcome to Windows 11 Desktop by Bilhaqtech!
 
-        This launcher runs fully offline and is built with Jetpack Compose.
+        A Windows 11 style home screen for Android tablets.
 
-        FEATURES:
-        1. This PC
-           - Double-tap to open.
-           - Shows your device's real model, chipset, RAM, storage and Android version.
+        DESKTOP
+        - Long-press (or right-click) the desktop for a new text document, wallpaper and icon size.
+        - Double-tap an icon to open it.
+        - Back goes to the previous page in Portal and minimizes other windows. It never closes them.
 
-        2. Notepad
-           - Open and edit text files, then use "File > Save" to keep your changes.
-           - Long-press the desktop and choose "New text document" to create a file.
-           - Your files are kept even after closing the app.
+        START AND TASKBAR
+        - Start lists your Android apps; pin them to Start or the taskbar.
+        - Task View (next to Search) shows open windows and running apps.
+        - Swipe down from the top for notifications and Quick Settings.
 
-        3. Recycle Bin
-           - Deleting a file from Notepad's File menu moves it here.
-           - "Empty" deletes everything; "Restore all" puts the files back on the desktop.
+        NOTEPAD
+        - Edit, View and status bar work like on Windows. Ctrl+S saves, Ctrl+Z undoes.
+        - A dot before the file name means unsaved changes; closing asks before discarding them.
 
-        4. Calculator
-           - On the taskbar and in the Start menu. Follows normal math order (× and ÷ before + and −).
+        THIS PC
+        - Shows the tablet's model, chipset, RAM and storage.
+        - Documents, Downloads, Pictures and System open in the tablet's own apps.
 
-        5. Quick Settings
-           - Tap the clock and battery at the bottom right.
-           - Night Light, screen dimming, wallpaper and icon size.
+        PORTAL
+        - The built-in web browser: tabs, groups, profiles, Google sign-in and sync, translate, Task Manager.
 
-        6. Language
-           - Open Settings from the Start menu ("Personalize") to switch between English and Bahasa Indonesia.
+        TERMINAL
+        - Run Android shell commands, like PowerShell or CMD.
 
-        7. Shut down
-           - Open Start and tap the power button to close the app.
+        LANGUAGE
+        - Settings > Personalization switches between English and Bahasa Indonesia.
     """.trimIndent(),
     newTextFilePrefix = "New_Text",
     newTextFileContent = "Start typing...",
@@ -277,6 +294,23 @@ val EnglishStrings = Strings(
     save = "Save",
     deleteFromDesktop = "Delete from desktop",
     startTyping = "Start typing here...",
+    undo = "Undo",
+    cut = "Cut",
+    copy = "Copy",
+    paste = "Paste",
+    selectAll = "Select all",
+    timeDate = "Time/Date",
+    zoomIn = "Zoom in",
+    zoomOut = "Zoom out",
+    restoreZoom = "Restore default zoom",
+    wordWrap = "Word wrap",
+    statusBar = "Status bar",
+    lineColumn = { l, c -> "Ln $l, Col $c" },
+    characters = { "$it characters" },
+    saveChangesTo = { "Do you want to save changes to $it?" },
+    dontSave = "Don't save",
+    cancel = "Cancel",
+    folderOpenFailed = "No app on this device can open this folder",
     error = "Error",
     personalization = "Personalization",
     language = "Language",
@@ -388,34 +422,34 @@ val IndonesianStrings = Strings(
     readmeContent = """
         Selamat datang di Desktop Windows 11 buatan Bilhaqtech!
 
-        Launcher ini berjalan sepenuhnya offline dan dibuat dengan Jetpack Compose.
+        Layar utama bergaya Windows 11 untuk tablet Android.
 
-        FITUR:
-        1. PC Ini
-           - Ketuk dua kali untuk membuka.
-           - Menampilkan model, chipset, RAM, penyimpanan, dan versi Android asli perangkat Anda.
+        DESKTOP
+        - Tekan lama (atau klik kanan) desktop untuk dokumen teks baru, wallpaper, dan ukuran ikon.
+        - Ketuk dua kali ikon untuk membukanya.
+        - Tombol Kembali membuka halaman sebelumnya di Portal dan meminimalkan jendela lain. Jendela tidak pernah ditutup.
 
-        2. Notepad
-           - Buka dan edit file teks, lalu pilih "File > Simpan" untuk menyimpan perubahan.
-           - Tekan lama desktop dan pilih "Dokumen teks baru" untuk membuat file.
-           - File Anda tetap tersimpan walaupun aplikasi ditutup.
+        START DAN TASKBAR
+        - Start berisi aplikasi Android Anda; sematkan ke Start atau taskbar.
+        - Tampilan Tugas (di sebelah Cari) menampilkan jendela terbuka dan aplikasi yang berjalan.
+        - Usap ke bawah dari atas untuk notifikasi dan Pengaturan Cepat.
 
-        3. Tempat Sampah
-           - File yang dihapus lewat menu File di Notepad dipindahkan ke sini.
-           - "Kosongkan" menghapus semuanya; "Pulihkan semua" mengembalikan file ke desktop.
+        NOTEPAD
+        - Menu Edit, Tampilan, dan bilah status berfungsi seperti di Windows. Ctrl+S menyimpan, Ctrl+Z membatalkan.
+        - Titik sebelum nama file berarti ada perubahan yang belum disimpan; saat ditutup akan ditanya dulu.
 
-        4. Kalkulator
-           - Ada di taskbar dan menu Start. Mengikuti urutan hitung yang benar (× dan ÷ sebelum + dan −).
+        PC INI
+        - Menampilkan model, chipset, RAM, dan penyimpanan tablet.
+        - Dokumen, Unduhan, Gambar, dan Sistem dibuka di aplikasi bawaan tablet.
 
-        5. Pengaturan Cepat
-           - Ketuk jam dan baterai di kanan bawah.
-           - Lampu Malam, peredup layar, wallpaper, dan ukuran ikon.
+        PORTAL
+        - Browser bawaan: tab, grup, profil, masuk dan sinkron Google, terjemahan, Pengelola Tugas.
 
-        6. Bahasa
-           - Buka Pengaturan dari menu Start ("Personalisasi") untuk mengganti antara English dan Bahasa Indonesia.
+        TERMINAL
+        - Jalankan perintah shell Android, seperti PowerShell atau CMD.
 
-        7. Matikan
-           - Buka Start dan ketuk tombol daya untuk menutup aplikasi.
+        BAHASA
+        - Pengaturan > Personalisasi untuk mengganti antara English dan Bahasa Indonesia.
     """.trimIndent(),
     newTextFilePrefix = "Teks_Baru",
     newTextFileContent = "Mulai mengetik...",
@@ -466,6 +500,23 @@ val IndonesianStrings = Strings(
     save = "Simpan",
     deleteFromDesktop = "Hapus dari desktop",
     startTyping = "Mulai mengetik di sini...",
+    undo = "Batalkan",
+    cut = "Potong",
+    copy = "Salin",
+    paste = "Tempel",
+    selectAll = "Pilih semua",
+    timeDate = "Waktu/Tanggal",
+    zoomIn = "Perbesar",
+    zoomOut = "Perkecil",
+    restoreZoom = "Kembalikan zoom bawaan",
+    wordWrap = "Bungkus kata",
+    statusBar = "Bilah status",
+    lineColumn = { l, c -> "Brs $l, Kol $c" },
+    characters = { "$it karakter" },
+    saveChangesTo = { "Simpan perubahan pada $it?" },
+    dontSave = "Jangan simpan",
+    cancel = "Batal",
+    folderOpenFailed = "Tidak ada aplikasi di perangkat ini yang bisa membuka folder ini",
     error = "Galat",
     personalization = "Personalisasi",
     language = "Bahasa",

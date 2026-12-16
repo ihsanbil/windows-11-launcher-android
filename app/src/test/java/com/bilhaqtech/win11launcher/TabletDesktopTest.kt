@@ -9,6 +9,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -18,11 +19,14 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.geometry.Offset
 import androidx.test.core.app.ApplicationProvider
 import com.bilhaqtech.win11launcher.ui.theme.Win11Theme
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.github.takahirom.roborazzi.captureScreenRoboImage
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -94,6 +98,52 @@ class TabletDesktopTest {
     // Still running: the taskbar brings it back
     composeTestRule.onNodeWithTag("taskbar_terminal").performClick()
     composeTestRule.onNodeWithTag("terminal", useUnmergedTree = true).assertIsDisplayed()
+  }
+
+  @Test
+  fun notepad_edits_undoes_and_asks_before_closing_unsaved_text() {
+    composeTestRule.setContent { Win11Theme { Windows11SimulatorApp() } }
+    composeTestRule.onNodeWithTag("file_shortcut_readme_txt").performClick()
+    composeTestRule.onNodeWithTag("file_shortcut_readme_txt").performClick()
+    composeTestRule.waitForIdle()
+    val text = composeTestRule.onNodeWithTag("notepad_text", useUnmergedTree = true)
+    composeTestRule.onNodeWithTag("notepad_status", useUnmergedTree = true).assertIsDisplayed()
+
+    // Typing marks the window as unsaved; Edit > Undo takes the typing back
+    text.performTextInput("Hello ")
+    composeTestRule.onAllNodesWithText("\u2022 ReadMe.txt", useUnmergedTree = true).assertCountEquals(1)
+    composeTestRule.onNodeWithTag("notepad_menu_edit", useUnmergedTree = true).performClick()
+    captureScreenRoboImage(filePath = "build/screenshots/megapad11_notepad_edit_menu.png")
+    composeTestRule.onNodeWithTag("notepad_undo").performClick()
+    composeTestRule.onAllNodesWithText("\u2022 ReadMe.txt", useUnmergedTree = true).assertCountEquals(0)
+
+    // Closing with unsaved text asks first; Cancel keeps the window open
+    text.performTextInput("draft ")
+    composeTestRule.onNodeWithTag("caption_close", useUnmergedTree = true).performClick()
+    composeTestRule.onNodeWithTag("save_changes_dialog").assertExists()
+    composeTestRule.onNodeWithTag("save_changes_dialog").captureRoboImage(filePath = "build/screenshots/megapad11_notepad_save_prompt.png")
+    composeTestRule.onNodeWithTag("save_changes_cancel").performClick()
+    composeTestRule.onAllNodesWithTag("notepad_text", useUnmergedTree = true).assertCountEquals(1)
+
+    // Save keeps the text in the file and closes
+    composeTestRule.onNodeWithTag("caption_close", useUnmergedTree = true).performClick()
+    composeTestRule.onNodeWithTag("save_changes_save").performClick()
+    composeTestRule.onAllNodesWithTag("notepad_text", useUnmergedTree = true).assertCountEquals(0)
+    composeTestRule.onNodeWithTag("file_shortcut_readme_txt").performClick()
+    composeTestRule.onNodeWithTag("file_shortcut_readme_txt").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onAllNodesWithText("\u2022 ReadMe.txt", useUnmergedTree = true).assertCountEquals(0)
+    composeTestRule.onNodeWithTag("notepad_text", useUnmergedTree = true).assert(hasText("draft", substring = true))
+  }
+
+  @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
+  @Test
+  fun right_click_opens_desktop_menu() {
+    composeTestRule.setContent { Win11Theme { Windows11SimulatorApp() } }
+    composeTestRule.onAllNodesWithText("Refresh").assertCountEquals(0)
+    composeTestRule.onRoot().performMouseInput { rightClick(Offset(800f, 500f)) }
+    composeTestRule.waitForIdle()
+    composeTestRule.onAllNodesWithText("Refresh").assertCountEquals(1)
   }
 
   @Test

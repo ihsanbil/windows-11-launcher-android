@@ -1,5 +1,38 @@
 package com.bilhaqtech.win11launcher
 
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.material.icons.automirrored.outlined.Undo
+import androidx.compose.material.icons.automirrored.outlined.WrapText
+import androidx.compose.material.icons.outlined.ContentCut
+import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.material.icons.outlined.SelectAll
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.ZoomIn
+import androidx.compose.material.icons.outlined.ZoomOut
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.HorizontalRule
+import androidx.compose.material.icons.outlined.Check
 import android.app.Activity
 import android.app.ActivityManager
 import android.content.BroadcastReceiver
@@ -462,6 +495,18 @@ fun Windows11SimulatorApp() {
         }
     }
 
+    // Closing Notepad with unsaved text asks first, like Windows
+    var pendingClose by remember { mutableStateOf<String?>(null) }
+    val requestClose: (String) -> Unit = { id ->
+        val w = openWindows.firstOrNull { it.id == id }
+        if (w != null && w.isUnsaved(desktopFiles)) {
+            val i = openWindows.indexOf(w)
+            if (w.isMinimized) openWindows[i] = w.copy(isMinimized = false)
+            focusedWindowId = id
+            pendingClose = id
+        } else closeWindow(id)
+    }
+
     // Opens a profile's own browser window, or focuses it if it is already open
     openProfileHolder[0] = { profile, fresh ->
         val existing = browserSessions.entries.firstOrNull { it.value.profile.id == profile.id }?.key
@@ -648,10 +693,28 @@ fun Windows11SimulatorApp() {
         DesktopWallpaper(theme = wallpaperTheme)
 
         // 2. Desktop Files Grid (Column-based wrap)
+        val desktopTopPx = with(LocalDensity.current) { 40.dp.toPx() }
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(top = 40.dp, bottom = 80.dp)
+                // Right-click with a mouse or touchpad opens the desktop menu, like on Windows
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val e = awaitPointerEvent()
+                            if (e.type == PointerEventType.Press && e.buttons.isSecondaryPressed) {
+                                val p = e.changes.first().position
+                                contextMenuOffset = Offset(p.x, p.y + desktopTopPx)
+                                showContextMenu = true
+                                isStartMenuOpen = false
+                                isActionCenterOpen = false
+                                isHiddenIconsOpen = false
+                                e.changes.forEach { it.consume() }
+                            }
+                        }
+                    }
+                }
         ) {
             // Icons fill top-to-bottom, then wrap into the next column (like Windows),
             // so many files never run off the bottom of a landscape tablet screen.
@@ -775,7 +838,7 @@ fun Windows11SimulatorApp() {
                     isFocused = focusedWindowId == window.id,
                     recycleBinSize = recycleBinFiles.size,
                     onFocus = { focusWindow(window.id) },
-                    onClose = { closeWindow(window.id) },
+                    onClose = { requestClose(window.id) },
                     onMinimize = {
                         openWindows[openWindows.indexOfFirst { it.id == window.id }] = window.copy(isMinimized = true)
                     },
@@ -793,6 +856,7 @@ fun Windows11SimulatorApp() {
                             openWindows[index] = win.copy(xDp = nx, yDp = ny)
                         }
                     },
+                    unsaved = window.isUnsaved(desktopFiles),
                     onDraftChange = { newDraft ->
                         val index = openWindows.indexOfFirst { it.id == window.id }
                         if (index != -1) {
@@ -802,8 +866,8 @@ fun Windows11SimulatorApp() {
                     onSaveNotepad = { fileId, contentText ->
                         val index = desktopFiles.indexOfFirst { it.id == fileId }
                         if (index != -1) {
+                            // The "unsaved" mark going away is the feedback, as in Windows Notepad
                             desktopFiles[index] = desktopFiles[index].copy(content = contentText)
-                            Toast.makeText(context, strings.savedToast(desktopFiles[index].name), Toast.LENGTH_SHORT).show()
                         }
                     },
                     onDeleteNotepad = { fileId ->
@@ -858,7 +922,11 @@ fun Windows11SimulatorApp() {
                 },
                 onClose = { item ->
                     when (item) {
-                        is TaskViewItem.Desktop -> closeWindow(item.window.id)
+                        is TaskViewItem.Desktop -> {
+                            // Task View stays open, unless Notepad has to ask about unsaved text
+                            if (item.window.isUnsaved(desktopFiles)) isTaskViewOpen = false
+                            requestClose(item.window.id)
+                        }
                         is TaskViewItem.App -> AppWindows.close(item.app.packageName)
                     }
                 },
@@ -1073,6 +1141,24 @@ fun Windows11SimulatorApp() {
             )
         }
 
+        pendingClose?.let { id ->
+            val w = openWindows.firstOrNull { it.id == id }
+            if (w == null) pendingClose = null
+            else SaveChangesDialog(
+                fileName = w.title,
+                onSave = {
+                    w.associatedFileId?.let { fid ->
+                        val i = desktopFiles.indexOfFirst { it.id == fid }
+                        if (i != -1) desktopFiles[i] = desktopFiles[i].copy(content = w.draftContent)
+                    }
+                    pendingClose = null
+                    closeWindow(id)
+                },
+                onDontSave = { pendingClose = null; closeWindow(id) },
+                onCancel = { pendingClose = null }
+            )
+        }
+
         // 8. Night light: warm tint over the desktop
         if (nightLightEnabled) {
             Box(
@@ -1240,6 +1326,8 @@ fun DesktopWindowLayer(
     onMaximizeToggle: () -> Unit,
     onWindowDrag: (Dp, Dp) -> Unit,
     onDraftChange: (String) -> Unit,
+    /** Notepad: the text differs from what is saved in the file. */
+    unsaved: Boolean,
     onSaveNotepad: (String, String) -> Unit,
     onDeleteNotepad: (String) -> Unit,
     recycleBinFiles: List<DesktopFile>,
@@ -1342,7 +1430,8 @@ fun DesktopWindowLayer(
                             WindowType.RECYCLE_BIN -> strings.recycleBin
                             WindowType.CALCULATOR -> strings.calculator
                             WindowType.SETTINGS -> strings.settings
-                            WindowType.NOTEPAD -> window.title
+                            // Unsaved changes are marked like Notepad does: "• name"
+                            WindowType.NOTEPAD -> if (unsaved) "\u2022 ${window.title}" else window.title
                             WindowType.BROWSER -> strings.browser
                             WindowType.TERMINAL -> strings.terminal
                         },
@@ -1396,6 +1485,7 @@ fun DesktopWindowLayer(
                     )
                     WindowType.NOTEPAD -> NotepadWindowContent(
                         window = window,
+                        unsaved = unsaved,
                         onDraftTextChange = onDraftChange,
                         onSave = onSaveNotepad,
                         onDelete = onDeleteNotepad
@@ -1533,10 +1623,10 @@ fun RealHardwareSpecsWindow() {
                     HorizontalDivider(color = Color(0x228FA0B2))
 
                     val folders = listOf(
-                        strings.folderDocuments to Icons.Outlined.Description,
-                        strings.folderDownloads to Icons.Outlined.FileDownload,
-                        strings.folderPictures to Icons.Outlined.Image,
-                        strings.folderSystem to Icons.Outlined.FolderOpen,
+                        Triple(strings.folderDocuments, Icons.Outlined.Description, DeviceFolder.DOCUMENTS),
+                        Triple(strings.folderDownloads, Icons.Outlined.FileDownload, DeviceFolder.DOWNLOADS),
+                        Triple(strings.folderPictures, Icons.Outlined.Image, DeviceFolder.PICTURES),
+                        Triple(strings.folderSystem, Icons.Outlined.FolderOpen, DeviceFolder.STORAGE),
                     )
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(2),
@@ -1544,12 +1634,17 @@ fun RealHardwareSpecsWindow() {
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.height(200.dp)
                     ) {
-                        items(folders) { (name, iconSymbol) ->
+                        items(folders) { (name, iconSymbol, folder) ->
                             Row(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(6.dp))
                                     .background(Color(0xFF131824))
-                                    .clickable { }
+                                    .clickable {
+                                        if (!DeviceFolders.open(context, folder)) {
+                                            Toast.makeText(context, strings.folderOpenFailed, Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                    .testTag("folder_${folder.name.lowercase()}")
                                     .padding(10.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
@@ -1674,86 +1769,215 @@ fun RecycleBinWindowContent(
 @Composable
 fun NotepadWindowContent(
     window: OpenWindow,
+    unsaved: Boolean,
     onDraftTextChange: (String) -> Unit,
     onSave: (String, String) -> Unit,
     onDelete: (String) -> Unit
 ) {
     val strings = LocalStrings.current
-    var showNotepadMenu by remember { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
+    val focus = remember { FocusRequester() }
+    var value by remember(window.id) { mutableStateOf(TextFieldValue(window.draftContent)) }
+    // The draft can change from outside (e.g. the read-me follows the language): keep up with it
+    LaunchedEffect(window.draftContent) {
+        if (window.draftContent != value.text) value = TextFieldValue(window.draftContent)
+    }
+    val undo = remember(window.id) { NotepadHistory() }
+    var zoom by remember { mutableIntStateOf(100) }
+    var wordWrap by remember { mutableStateOf(true) }
+    var statusBar by remember { mutableStateOf(true) }
+
+    fun edit(next: TextFieldValue) {
+        if (next.text != value.text) {
+            undo.record(value)
+            onDraftTextChange(next.text)
+        }
+        value = next
+    }
+    fun replaceSelection(insert: String) {
+        val sel = value.selection
+        val text = value.text.replaceRange(sel.min, sel.max, insert)
+        edit(TextFieldValue(text, TextRange(sel.min + insert.length)))
+    }
+    val save = { window.associatedFileId?.let { onSave(it, value.text) }; Unit }
+    val doUndo = { undo.pop()?.let { prev -> value = prev; onDraftTextChange(prev.text) }; Unit }
+    val copy = { if (!value.selection.collapsed) clipboard.setText(AnnotatedString(value.text.substring(value.selection.min, value.selection.max))) }
+    val cut = { if (!value.selection.collapsed) { copy(); replaceSelection("") } }
+    val paste = { clipboard.getText()?.text?.let { replaceSelection(it) }; Unit }
+    val selectAll = { value = value.copy(selection = TextRange(0, value.text.length)) }
+    val timeDate = {
+        replaceSelection(java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT).format(Date()))
+    }
+    val setZoom = { z: Int -> zoom = z.coerceIn(50, 300) }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Notepad menu row (File / Edit / View)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(Color(0xFF131824))
-                .padding(horizontal = 10.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(horizontal = 6.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box {
-                Text(
-                    text = strings.menuFile,
-                    color = Color.White,
-                    fontSize = 12.sp,
-                    modifier = Modifier
-                        .clickable { showNotepadMenu = !showNotepadMenu }
-                        .padding(horizontal = 4.dp, vertical = 2.dp)
-                )
-
-                DropdownMenu(
-                    expanded = showNotepadMenu,
-                    onDismissRequest = { showNotepadMenu = false },
-                    modifier = Modifier.background(Color(0xFF1E263E))
-                ) {
-                    DropdownMenuItem(
-                        text = { Text(strings.save, color = Color.White, fontSize = 12.sp) },
-                        onClick = {
-                            showNotepadMenu = false
-                            if (window.associatedFileId != null) {
-                                onSave(window.associatedFileId, window.draftContent)
-                            }
-                        },
-                        leadingIcon = { Icon(Icons.Outlined.Save, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp)) }
-                    )
-                    DropdownMenuItem(
-                        text = { Text(strings.deleteFromDesktop, color = Color(0xFFEF5350), fontSize = 12.sp) },
-                        onClick = {
-                            showNotepadMenu = false
-                            if (window.associatedFileId != null) {
-                                onDelete(window.associatedFileId)
-                            }
-                        },
-                        leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = Color(0xFFEF5350), modifier = Modifier.size(16.dp)) }
-                    )
+            NotepadMenu(strings.menuFile, "notepad_menu_file") { close ->
+                NotepadMenuItem(strings.save, Icons.Outlined.Save, "Ctrl+S", tag = "notepad_save") { close(); save() }
+                HorizontalDivider(color = Color(0x22FFFFFF))
+                NotepadMenuItem(strings.deleteFromDesktop, Icons.Outlined.Delete, "", tint = Color(0xFFEF5350)) {
+                    close(); window.associatedFileId?.let(onDelete)
                 }
             }
-
-            Text(strings.menuEdit, color = Color(0xFF8FA0B2), fontSize = 12.sp)
-            Text(strings.menuView, color = Color(0xFF8FA0B2), fontSize = 12.sp)
+            NotepadMenu(strings.menuEdit, "notepad_menu_edit") { close ->
+                NotepadMenuItem(strings.undo, Icons.AutoMirrored.Outlined.Undo, "Ctrl+Z", enabled = undo.canUndo, tag = "notepad_undo") { close(); doUndo() }
+                HorizontalDivider(color = Color(0x22FFFFFF))
+                NotepadMenuItem(strings.cut, Icons.Outlined.ContentCut, "Ctrl+X", enabled = !value.selection.collapsed) { close(); cut() }
+                NotepadMenuItem(strings.copy, Icons.Outlined.ContentCopy, "Ctrl+C", enabled = !value.selection.collapsed) { close(); copy() }
+                NotepadMenuItem(strings.paste, Icons.Outlined.ContentPaste, "Ctrl+V") { close(); paste() }
+                HorizontalDivider(color = Color(0x22FFFFFF))
+                NotepadMenuItem(strings.selectAll, Icons.Outlined.SelectAll, "Ctrl+A", tag = "notepad_select_all") { close(); selectAll() }
+                NotepadMenuItem(strings.timeDate, Icons.Outlined.Schedule, "F5") { close(); timeDate() }
+            }
+            NotepadMenu(strings.menuView, "notepad_menu_view") { close ->
+                NotepadMenuItem(strings.zoomIn, Icons.Outlined.ZoomIn, "Ctrl++", tag = "notepad_zoom_in") { setZoom(zoom + 10) }
+                NotepadMenuItem(strings.zoomOut, Icons.Outlined.ZoomOut, "Ctrl+-") { setZoom(zoom - 10) }
+                NotepadMenuItem(strings.restoreZoom, Icons.Outlined.Search, "Ctrl+0") { close(); setZoom(100) }
+                HorizontalDivider(color = Color(0x22FFFFFF))
+                NotepadMenuItem(strings.wordWrap, Icons.AutoMirrored.Outlined.WrapText, "", checked = wordWrap) { wordWrap = !wordWrap }
+                NotepadMenuItem(strings.statusBar, Icons.Outlined.HorizontalRule, "", checked = statusBar) { statusBar = !statusBar }
+            }
         }
 
-        // Multi Line Input Pad
-        BasicTextField(
-            value = window.draftContent,
-            onValueChange = onDraftTextChange,
-            textStyle = TextStyle(
-                color = Color.Black,
-                fontSize = 13.sp,
-                fontFamily = FontFamily.Monospace
-            ),
+        BoxWithConstraints(
             modifier = Modifier
-                .fillMaxSize()
+                .weight(1f)
+                .fillMaxWidth()
                 .background(Color(0xFFF9F9FA))
-                .padding(12.dp),
-            decorationBox = { innerTextField ->
-                if (window.draftContent.isEmpty()) {
-                    Text(strings.startTyping, color = Color.LightGray, fontSize = 13.sp)
+                .then(if (wordWrap) Modifier else Modifier.horizontalScroll(rememberScrollState()))
+        ) {
+            val minWidth = maxWidth
+            BasicTextField(
+                value = value,
+                onValueChange = { edit(it) },
+                textStyle = TextStyle(color = Color.Black, fontSize = (13 * zoom / 100f).sp, fontFamily = FontFamily.Monospace),
+                cursorBrush = SolidColor(Color.Black),
+                modifier = Modifier
+                    .then(if (wordWrap) Modifier.fillMaxSize() else Modifier.widthIn(min = minWidth).fillMaxHeight())
+                    .focusRequester(focus)
+                    .testTag("notepad_text")
+                    .onPreviewKeyEvent { e ->
+                        if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        when {
+                            e.isCtrlPressed && e.key == Key.S -> { save(); true }
+                            e.isCtrlPressed && e.key == Key.Z -> { doUndo(); true }
+                            e.isCtrlPressed && (e.key == Key.Equals || e.key == Key.Plus || e.key == Key.NumPadAdd) -> { setZoom(zoom + 10); true }
+                            e.isCtrlPressed && (e.key == Key.Minus || e.key == Key.NumPadSubtract) -> { setZoom(zoom - 10); true }
+                            e.isCtrlPressed && e.key == Key.Zero -> { setZoom(100); true }
+                            e.key == Key.F5 -> { timeDate(); true }
+                            else -> false
+                        }
+                    }
+                    .padding(12.dp),
+                decorationBox = { innerTextField ->
+                    if (value.text.isEmpty()) {
+                        Text(strings.startTyping, color = Color.LightGray, fontSize = (13 * zoom / 100f).sp)
+                    }
+                    innerTextField()
                 }
-                innerTextField()
+            )
+        }
+
+        if (statusBar) {
+            val before = value.text.substring(0, value.selection.start.coerceIn(0, value.text.length))
+            val line = before.count { it == '\n' } + 1
+            val column = before.length - before.lastIndexOf('\n')
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFF131824))
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    .testTag("notepad_status"),
+                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(strings.lineColumn(line, column), color = Color(0xFFB4BED0), fontSize = 10.sp)
+                Text(strings.characters(value.text.length), color = Color(0xFFB4BED0), fontSize = 10.sp)
+                Spacer(Modifier.weight(1f))
+                if (unsaved) Box(Modifier.size(6.dp).clip(CircleShape).background(Color(0xFFB4BED0)))
+                Text("$zoom%", color = Color(0xFFB4BED0), fontSize = 10.sp)
+                Text("UTF-8", color = Color(0xFFB4BED0), fontSize = 10.sp)
             }
-        )
+        }
     }
+}
+
+/** Undo steps for Notepad: typing in one go is one step, like in Windows. */
+private class NotepadHistory {
+    private val steps = ArrayList<TextFieldValue>()
+    private var lastRecord = 0L
+    var canUndo by mutableStateOf(false)
+        private set
+
+    fun record(before: TextFieldValue) {
+        val now = System.currentTimeMillis()
+        if (steps.isEmpty() || now - lastRecord > 800) {
+            steps.add(before)
+            if (steps.size > 200) steps.removeAt(0)
+        }
+        lastRecord = now
+        canUndo = steps.isNotEmpty()
+    }
+
+    fun pop(): TextFieldValue? = (if (steps.isEmpty()) null else steps.removeAt(steps.size - 1)).also { canUndo = steps.isNotEmpty(); lastRecord = 0 }
+}
+
+@Composable
+private fun NotepadMenu(label: String, tag: String, items: @Composable ColumnScope.(close: () -> Unit) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Text(
+            text = label,
+            color = Color.White,
+            fontSize = 12.sp,
+            modifier = Modifier
+                .clip(RoundedCornerShape(4.dp))
+                .background(if (open) Color(0x22FFFFFF) else Color.Transparent)
+                .clickable { open = !open }
+                .testTag(tag)
+                .padding(horizontal = 8.dp, vertical = 4.dp)
+        )
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            modifier = Modifier.background(Color(0xFF1E263E)).widthIn(min = 220.dp)
+        ) {
+            items { open = false }
+        }
+    }
+}
+
+@Composable
+private fun NotepadMenuItem(
+    label: String,
+    icon: ImageVector,
+    shortcut: String,
+    enabled: Boolean = true,
+    checked: Boolean = false,
+    tint: Color = Color.White,
+    tag: String? = null,
+    onClick: () -> Unit,
+) {
+    DropdownMenuItem(
+        text = { Text(label, color = if (enabled) tint else Color(0x66FFFFFF), fontSize = 12.sp) },
+        onClick = onClick,
+        enabled = enabled,
+        leadingIcon = { Icon(icon, contentDescription = null, tint = if (enabled) tint else Color(0x66FFFFFF), modifier = Modifier.size(16.dp)) },
+        trailingIcon = {
+            when {
+                checked -> Icon(Icons.Outlined.Check, contentDescription = null, tint = Color(0xFF4CC2FF), modifier = Modifier.size(16.dp))
+                shortcut.isNotEmpty() -> Text(shortcut, color = Color(0xFF8FA0B2), fontSize = 11.sp)
+            }
+        },
+        modifier = if (tag != null) Modifier.testTag(tag) else Modifier
+    )
 }
 
 // 4. Windows 11 Fluent Calculator Content
@@ -2477,5 +2701,54 @@ fun requestDefaultHomeApp(context: Context) {
         runCatching {
             context.startActivity(Intent(android.provider.Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
+    }
+}
+
+/** True for a Notepad window whose text differs from its saved file. */
+fun OpenWindow.isUnsaved(files: List<DesktopFile>): Boolean =
+    type == WindowType.NOTEPAD && files.firstOrNull { it.id == associatedFileId }?.let { it.content != draftContent } == true
+
+@Composable
+fun SaveChangesDialog(fileName: String, onSave: () -> Unit, onDontSave: () -> Unit, onCancel: () -> Unit) {
+    val strings = LocalStrings.current
+    androidx.compose.ui.window.Dialog(onDismissRequest = onCancel) {
+        Column(
+            modifier = Modifier
+                .width(420.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color(0xFF202020))
+                .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(8.dp))
+                .testTag("save_changes_dialog")
+        ) {
+            Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(strings.notepad, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Text(strings.saveChangesTo(fileName), color = Color(0xFFD0D0D0), fontSize = 13.sp)
+            }
+            // Windows dialogs keep their buttons on a darker footer strip
+            Row(
+                modifier = Modifier.fillMaxWidth().background(Color(0xFF1A1A1A)).padding(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                DialogButton(strings.save, primary = true, tag = "save_changes_save", modifier = Modifier.weight(1f), onClick = onSave)
+                DialogButton(strings.dontSave, primary = false, tag = "save_changes_discard", modifier = Modifier.weight(1f), onClick = onDontSave)
+                DialogButton(strings.cancel, primary = false, tag = "save_changes_cancel", modifier = Modifier.weight(1f), onClick = onCancel)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DialogButton(label: String, primary: Boolean, tag: String, modifier: Modifier, onClick: () -> Unit) {
+    Box(
+        modifier = modifier
+            .height(32.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .background(if (primary) Color(0xFF4CC2FF) else Color(0xFF2D2D2D))
+            .border(1.dp, if (primary) Color.Transparent else Color(0x22FFFFFF), RoundedCornerShape(4.dp))
+            .clickable(onClick = onClick)
+            .testTag(tag),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, color = if (primary) Color.Black else Color.White, fontSize = 13.sp)
     }
 }
