@@ -16,8 +16,15 @@ data class BrowserSettings(
 )
 
 /** Favorites, history, extensions and settings, kept in SharedPreferences as JSON. */
-class BrowserStore(context: Context) {
-    private val prefs = context.applicationContext.getSharedPreferences("win11_browser", Context.MODE_PRIVATE)
+class BrowserStore(context: Context, profile: BrowserProfile = BrowserProfile(BrowserProfile.DEFAULT_ID, "")) {
+    private val prefs = context.applicationContext.getSharedPreferences(profile.prefsName, Context.MODE_PRIVATE)
+
+    init {
+        // Incognito and Guest always start empty
+        if (profile.ephemeral) clear()
+    }
+
+    fun clear() = prefs.edit().clear().apply()
 
     fun loadBookmarks(): List<Bookmark> = readArray(KEY_BOOKMARKS) { Bookmark(it.getString("t"), it.getString("u"), it.optLong("a")) }
 

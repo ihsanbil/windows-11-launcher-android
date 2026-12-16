@@ -81,10 +81,17 @@ sealed interface BrowserPrompt {
  * All tabs of the built-in browser. Lives outside the window's composition so pages keep running
  * while the window is minimized; [closeAll] frees everything when the window is closed.
  */
-class BrowserSession(context: Context) {
+class BrowserSession(context: Context, val profile: BrowserProfile = BrowserProfile(BrowserProfile.DEFAULT_ID, "")) {
     private val app = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
-    val store = BrowserStore(app)
+    val store = BrowserStore(app, profile)
+    val profiles = BrowserProfiles(app)
+
+    /** Set by the desktop: opens (or focuses) the window of another profile. */
+    var onOpenProfile: (BrowserProfile) -> Unit = {}
+    /** Set when a new profile's window opens, so it starts on the sign-in panel. */
+    var showProfilePanel by mutableStateOf(false)
+    val isIncognito: Boolean get() = profile.kind == ProfileKind.INCOGNITO
 
     val tabs = mutableStateListOf<BrowserTab>()
     var activeIndex by mutableIntStateOf(0)
@@ -128,10 +135,19 @@ class BrowserSession(context: Context) {
         private set
 
     private fun loadPhoto(url: String) {
-        if (url.isBlank()) return
+        profiles.photo(profile)?.let { accountPhoto = it }
+        if (url.isBlank() || android.os.Build.FINGERPRINT == "robolectric") return
         thread(isDaemon = true) {
             val bmp = runCatching { URL(url).openStream().use { android.graphics.BitmapFactory.decodeStream(it) } }.getOrNull()
-            if (bmp != null) main.post { accountPhoto = bmp }
+            if (bmp != null) {
+                // Kept for the profile picker, which shows every profile's picture
+                runCatching {
+                    val f = profiles.photoFile(profile)
+                    f.parentFile?.mkdirs()
+                    f.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                }
+                main.post { accountPhoto = bmp }
+            }
         }
     }
 
@@ -140,6 +156,7 @@ class BrowserSession(context: Context) {
         GoogleAuth.revoke(app, a.email)
         account = null
         accountPhoto = null
+        profiles.photoFile(profile).delete()
         store.saveAccount(null)
         syncState = SyncState.IDLE
     }
@@ -557,6 +574,12 @@ class BrowserSession(context: Context) {
         tabs.forEach { it.webView?.destroy() }
         tabs.clear()
         groups.clear()
+        if (profile.ephemeral) {
+            // Nothing from an Incognito or Guest window outlives it
+            store.clear()
+            history.clear(); bookmarks.clear(); readingList.clear(); closedTabs.clear()
+            main.postDelayed({ BrowserProfiles.deleteWebProfile(profile) }, 500)
+        }
         activeIndex = 0
         newTab()
     }
@@ -677,6 +700,7 @@ class BrowserSession(context: Context) {
     }
 
     private fun recordHistory(tab: BrowserTab) {
+        if (profile.ephemeral) return
         val url = tab.url
         if (url.isEmpty() || url.startsWith("about:") || url.startsWith("data:")) return
         val title = tab.title.ifBlank { displayHost(url) }
@@ -746,6 +770,7 @@ class BrowserSession(context: Context) {
     fun webViewFor(tab: BrowserTab, context: Context): WebView {
         tab.webView?.let { return it }
         val wv = WebView(context)
+        BrowserProfiles.attach(wv, profile)
         wv.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true

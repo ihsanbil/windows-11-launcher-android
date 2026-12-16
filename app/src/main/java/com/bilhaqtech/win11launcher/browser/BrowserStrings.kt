@@ -108,10 +108,27 @@ data class BrowserStrings(
     val searchWith: (String) -> String,
     val askAi: (String) -> String,
     val scopeHint: (OmniboxScope) -> String,
+    val whoIsUsing: String,
+    val whoIsUsingHint: String,
+    val addProfile: String,
+    val addProfileLong: String,
+    val guestMode: String,
+    val showOnStartup: String,
+    val profilesLabel: String,
+    val removeProfile: String,
+    val newIncognitoWindow: String,
+    val incognito: String,
+    val guest: String,
+    val incognitoTitle: String,
+    val incognitoBody: String,
+    val guestTitle: String,
+    val guestBody: String,
+    val sharedSiteDataNote: String,
+    val person: (Int) -> String,
 )
 
 val EnglishBrowserStrings = BrowserStrings(
-    appName = "Browser",
+    appName = "Portal",
     newTab = "New tab",
     addressHint = "Search or enter web address",
     back = "Back",
@@ -238,10 +255,27 @@ val EnglishBrowserStrings = BrowserStrings(
             OmniboxScope.CLAUDE -> "Ask Claude"
         }
     },
+    whoIsUsing = "Who's using Portal?",
+    whoIsUsingHint = "Each profile keeps its own favorites, history, extensions and sign-in.",
+    addProfile = "Add",
+    addProfileLong = "Add profile",
+    guestMode = "Guest mode",
+    showOnStartup = "Show on startup",
+    profilesLabel = "Profiles",
+    removeProfile = "Remove this profile",
+    newIncognitoWindow = "New Incognito window",
+    incognito = "Incognito",
+    guest = "Guest",
+    incognitoTitle = "You're browsing privately",
+    incognitoBody = "Pages you open in this window won't be saved to history, and cookies and site data are deleted when you close it. Files you download are kept. Websites, your employer or your internet provider can still see what you visit.",
+    guestTitle = "You're using Guest mode",
+    guestBody = "Nothing from other profiles is visible here, and everything this window collects is deleted when you close it.",
+    sharedSiteDataNote = "This device's WebView shares cookies between profiles. Update Android System WebView to keep site sign-ins separate.",
+    person = { "Person $it" },
 )
 
 val IndonesianBrowserStrings = BrowserStrings(
-    appName = "Browser",
+    appName = "Portal",
     newTab = "Tab baru",
     addressHint = "Cari atau ketik alamat web",
     back = "Kembali",
@@ -368,6 +402,23 @@ val IndonesianBrowserStrings = BrowserStrings(
             OmniboxScope.CLAUDE -> "Tanya Claude"
         }
     },
+    whoIsUsing = "Siapa yang memakai Portal?",
+    whoIsUsingHint = "Setiap profil punya favorit, riwayat, ekstensi, dan akun sendiri.",
+    addProfile = "Tambah",
+    addProfileLong = "Tambah profil",
+    guestMode = "Mode tamu",
+    showOnStartup = "Tampilkan saat dibuka",
+    profilesLabel = "Profil",
+    removeProfile = "Hapus profil ini",
+    newIncognitoWindow = "Jendela Incognito baru",
+    incognito = "Incognito",
+    guest = "Tamu",
+    incognitoTitle = "Anda menjelajah secara pribadi",
+    incognitoBody = "Halaman yang dibuka di jendela ini tidak disimpan ke riwayat, dan cookie serta data situs dihapus saat jendela ditutup. File yang diunduh tetap tersimpan. Situs web, kantor, atau penyedia internet Anda tetap bisa melihat apa yang Anda kunjungi.",
+    guestTitle = "Anda memakai mode tamu",
+    guestBody = "Data profil lain tidak terlihat di sini, dan semua yang dikumpulkan jendela ini dihapus saat ditutup.",
+    sharedSiteDataNote = "WebView perangkat ini memakai cookie bersama untuk semua profil. Perbarui Android System WebView agar login situs terpisah per profil.",
+    person = { "Orang $it" },
 )
 
 fun browserStringsFor(language: AppLanguage) =

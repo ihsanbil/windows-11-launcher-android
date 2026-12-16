@@ -77,7 +77,8 @@ fun Taskbar(
 ) {
     val strings = LocalStrings.current
     // Windows of built-in types get the pinned button; anything else (Notepad files, Settings…) its own button.
-    val extraWindows = openWindows.filter { w -> w.type !in TaskbarBuiltIns }
+    // Further windows of a built-in app (e.g. another browser profile) get their own button too.
+    val extraWindows = openWindows.filter { w -> w.type !in TaskbarBuiltIns || openWindows.first { it.type == w.type } !== w }
 
     Row(
         modifier = modifier
@@ -144,7 +145,10 @@ fun Taskbar(
                     description = window.title,
                     tag = "taskbar_window_${window.id}",
                     onClick = { onWindow(window.id) }
-                ) { BuiltInAppIcon(window.type, 22.dp) }
+                ) {
+                    val private = window.type == WindowType.BROWSER && (window.id.endsWith(":incognito") || window.id.endsWith(":guest"))
+                    if (private) WinIconBrowser(sizeDp = 22.dp, private = true) else BuiltInAppIcon(window.type, 22.dp)
+                }
             }
         }
 

@@ -1,5 +1,7 @@
 package com.bilhaqtech.win11launcher
 
+import androidx.compose.foundation.background
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -364,29 +366,27 @@ fun WinIconSettings(sizeDp: Dp = 24.dp) {
 
 /** Built-in browser: a blue globe (own design, not any vendor's logo). */
 @Composable
-fun WinIconBrowser(sizeDp: Dp = 24.dp) {
-    Canvas(modifier = Modifier.size(sizeDp)) {
-        val w = size.width
-        val r = w * 0.46f
-        val c = center
-        drawCircle(
-            brush = Brush.linearGradient(
-                listOf(Color(0xFF4CC2FF), Color(0xFF1A6FE0)),
-                start = Offset(c.x - r, c.y - r),
-                end = Offset(c.x + r, c.y + r)
-            ),
-            radius = r,
-            center = c
+fun WinIconBrowser(sizeDp: Dp = 24.dp, private: Boolean = false) {
+    // Portal web browser logo (the round badge; its lettering is only legible on the big logo)
+    androidx.compose.foundation.layout.Box(Modifier.size(sizeDp)) {
+        androidx.compose.foundation.Image(
+            painter = androidx.compose.ui.res.painterResource(R.drawable.portal_icon),
+            contentDescription = null,
+            modifier = Modifier.size(sizeDp)
         )
-        val line = Color(0xD9FFFFFF)
-        val s = (w * 0.055f).coerceAtLeast(1f)
-        // Meridians
-        drawOval(line, Offset(c.x - r * 0.42f, c.y - r * 0.92f), Size(r * 0.84f, r * 1.84f), style = Stroke(s))
-        drawLine(line, Offset(c.x, c.y - r * 0.92f), Offset(c.x, c.y + r * 0.92f), s)
-        // Equator and two parallels
-        drawLine(line, Offset(c.x - r * 0.92f, c.y), Offset(c.x + r * 0.92f, c.y), s)
-        drawLine(line, Offset(c.x - r * 0.74f, c.y - r * 0.5f), Offset(c.x + r * 0.74f, c.y - r * 0.5f), s * 0.8f)
-        drawLine(line, Offset(c.x - r * 0.74f, c.y + r * 0.5f), Offset(c.x + r * 0.74f, c.y + r * 0.5f), s * 0.8f)
+        if (private) {
+            // Incognito / Guest windows: a dark dot with an eye-off glyph in the corner
+            androidx.compose.foundation.layout.Box(
+                Modifier.align(androidx.compose.ui.Alignment.BottomEnd).size(sizeDp * 0.5f)
+                    .background(Color(0xFF141216), androidx.compose.foundation.shape.CircleShape),
+                contentAlignment = androidx.compose.ui.Alignment.Center
+            ) {
+                androidx.compose.material3.Icon(
+                    androidx.compose.material.icons.Icons.Outlined.VisibilityOff, null,
+                    tint = Color.White, modifier = Modifier.size(sizeDp * 0.34f)
+                )
+            }
+        }
     }
 }
 

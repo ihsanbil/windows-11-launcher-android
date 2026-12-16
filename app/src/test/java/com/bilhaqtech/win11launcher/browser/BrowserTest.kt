@@ -178,6 +178,58 @@ class BrowserTest {
   }
 
   @Test
+  fun profile_picker_and_incognito_window() {
+    val ctx = ApplicationProvider.getApplicationContext<Context>()
+    // Someone is signed in on the first profile, and there is a second, local one
+    BrowserStore(ctx).saveAccount(GoogleAccount("ana@example.com", "Ana Putri", ""))
+    val profiles = BrowserProfiles(ctx)
+    val work = profiles.add("Work")
+    assertTrue(profiles.shouldShowPicker())
+
+    compose.setContent { Win11Theme { Windows11SimulatorApp() } }
+    compose.onNodeWithTag("taskbar_browser").performClick()
+    compose.waitForIdle()
+    compose.onNodeWithTag("profile_picker", useUnmergedTree = true).assertIsDisplayed()
+    compose.onNodeWithText("Who's using Portal?", useUnmergedTree = true).assertIsDisplayed()
+    compose.onNodeWithText("ana@example.com", useUnmergedTree = true).assertIsDisplayed()
+    compose.onRoot().captureRoboImage(filePath = "build/screenshots/browser_profile_picker.png")
+
+    compose.onNodeWithText("Work", useUnmergedTree = true).performClick()
+    compose.waitForIdle()
+    compose.onNodeWithTag("ntp_search").assertIsDisplayed()
+    assertEquals(work.id, profiles.lastUsedId)
+
+    // A private window opens next to it, with its own taskbar button
+    compose.onNodeWithTag("browser_menu").performClick()
+    compose.onNodeWithText("New Incognito window").performClick()
+    compose.waitForIdle()
+    compose.onRoot().captureRoboImage(filePath = "build/screenshots/browser_incognito.png")
+    compose.onNodeWithTag("private_notice", useUnmergedTree = true).assertIsDisplayed()
+    compose.onNodeWithTag("taskbar_window_BROWSER:incognito").assertExists()
+    compose.onRoot().captureRoboImage(filePath = "build/screenshots/browser_incognito.png")
+  }
+
+  @Test
+  fun profiles_keep_data_apart_and_private_ones_forget() {
+    val ctx = ApplicationProvider.getApplicationContext<Context>()
+    val profiles = BrowserProfiles(ctx)
+    assertFalse(profiles.shouldShowPicker())
+    val second = profiles.add("")
+    assertEquals("Person 2", profiles.displayName(second, EnglishBrowserStrings.person))
+
+    BrowserStore(ctx, second).saveBookmarks(listOf(Bookmark("A", "https://a.example/", 1)))
+    assertTrue(BrowserStore(ctx).loadBookmarks().isEmpty())
+    assertEquals(1, BrowserStore(ctx, second).loadBookmarks().size)
+
+    BrowserStore(ctx, BrowserProfile.Incognito).saveBookmarks(listOf(Bookmark("B", "https://b.example/", 1)))
+    assertTrue(BrowserStore(ctx, BrowserProfile.Incognito).loadBookmarks().isEmpty())
+
+    profiles.remove(second)
+    assertEquals(1, profiles.list().size)
+    assertTrue(BrowserStore(ctx, second).loadBookmarks().isEmpty())
+  }
+
+  @Test
   fun menu_lists_developer_tools() {
     openBrowser()
     compose.onNodeWithTag("browser_menu").performClick()

@@ -69,6 +69,11 @@ import com.bilhaqtech.win11launcher.browser.BrowserContent
 import com.bilhaqtech.win11launcher.browser.BrowserSession
 import com.bilhaqtech.win11launcher.browser.BrowserTabStrip
 import com.bilhaqtech.win11launcher.browser.BrowserTitleBarColor
+import com.bilhaqtech.win11launcher.browser.BrowserProfile
+import com.bilhaqtech.win11launcher.browser.BrowserProfilePicker
+import com.bilhaqtech.win11launcher.browser.BrowserProfiles
+import com.bilhaqtech.win11launcher.browser.PrivateTitleBarColor
+import com.bilhaqtech.win11launcher.browser.ProfileKind
 import com.bilhaqtech.win11launcher.browser.browserStringsFor
 import com.bilhaqtech.win11launcher.terminal.TerminalContent
 import com.bilhaqtech.win11launcher.terminal.TerminalSession
@@ -152,6 +157,9 @@ object HomeEvents {
 // Height of the simulated Windows taskbar.
 val TaskbarHeight = 48.dp
 
+/** Window id of the first browser window; other profiles open as "BROWSER:<profile id>". */
+const val MAIN_BROWSER = "BROWSER"
+
 // Default (non-maximized) window size, scaled to the screen: compact on phones,
 // roomy on tablets such as an 11" 2000x1200 panel (~1333x800 dp in landscape).
 fun defaultWindowSize(screenWidth: Dp, screenHeight: Dp, type: WindowType? = null): DpSize {
@@ -229,7 +237,16 @@ fun Windows11SimulatorApp() {
     // Active opened window state
     val openWindows = remember { mutableStateListOf<OpenWindow>() }
     // Built-in browser: created when its window opens, freed when it closes
-    var browserSession by remember { mutableStateOf<BrowserSession?>(null) }
+    // One browser session per window (each profile, Incognito and Guest has its own window)
+    val browserSessions = remember { mutableStateMapOf<String, BrowserSession>() }
+    val browserProfiles = remember { BrowserProfiles(context) }
+    // Filled in once openWindow exists; sessions call it to open another profile's window
+    val openProfileHolder = remember { arrayOf<(BrowserProfile, Boolean) -> Unit>({ _, _ -> }) }
+    fun newBrowserSession(profile: BrowserProfile, fresh: Boolean) = BrowserSession(context, profile).also { s ->
+        s.onOpenProfile = { other -> openProfileHolder[0](other, !other.ephemeral && browserProfiles.account(other) == null) }
+        if (fresh) s.showProfilePanel = true
+        if (!profile.ephemeral) browserProfiles.lastUsedId = profile.id
+    }
     var terminalSession by remember { mutableStateOf<TerminalSession?>(null) }
     var focusedWindowId by remember { mutableStateOf<String?>(null) }
 
@@ -357,7 +374,10 @@ fun Windows11SimulatorApp() {
 
     // Functions to interact with windows
     val openWindow: (WindowType, String?, String) -> Unit = { type, associatedId, defaultName ->
-        if (type == WindowType.BROWSER && browserSession == null) browserSession = BrowserSession(context)
+        // The first browser window asks who is using it (once someone is signed in), else opens the last profile
+        if (type == WindowType.BROWSER && associatedId == null && MAIN_BROWSER !in browserSessions &&
+            openWindows.none { it.id == MAIN_BROWSER } && !browserProfiles.shouldShowPicker()
+        ) browserSessions[MAIN_BROWSER] = newBrowserSession(browserProfiles.lastUsed(), false)
         if (type == WindowType.TERMINAL && terminalSession == null) terminalSession = TerminalSession(context)
         val windowId = associatedId ?: type.name
         val existingIndex = openWindows.indexOfFirst { win -> win.id == windowId }
@@ -395,10 +415,7 @@ fun Windows11SimulatorApp() {
     }
 
     val closeWindow: (String) -> Unit = { id ->
-        if (openWindows.any { it.id == id && it.type == WindowType.BROWSER }) {
-            browserSession?.closeAll()
-            browserSession = null
-        }
+        browserSessions.remove(id)?.closeAll()
         if (openWindows.any { it.id == id && it.type == WindowType.TERMINAL }) {
             terminalSession?.close()
             terminalSession = null
@@ -407,6 +424,29 @@ fun Windows11SimulatorApp() {
         if (focusedWindowId == id) {
             focusedWindowId = openWindows.lastOrNull()?.id
         }
+    }
+
+    // Opens a profile's own browser window, or focuses it if it is already open
+    openProfileHolder[0] = { profile, fresh ->
+        val existing = browserSessions.entries.firstOrNull { it.value.profile.id == profile.id }?.key
+        val title = when (profile.kind) {
+            ProfileKind.INCOGNITO -> "${strings.browser} – Incognito"
+            ProfileKind.GUEST -> "${strings.browser} – ${browserStringsFor(language).guest}"
+            ProfileKind.NORMAL -> "${strings.browser} – ${browserProfiles.displayName(profile, browserStringsFor(language).person)}"
+        }
+        if (existing != null) openWindow(WindowType.BROWSER, existing.takeIf { it != MAIN_BROWSER }, title)
+        else {
+            val id = if (openWindows.none { it.id == MAIN_BROWSER }) MAIN_BROWSER else "$MAIN_BROWSER:${profile.id}"
+            browserSessions[id] = newBrowserSession(profile, fresh)
+            openWindow(WindowType.BROWSER, id.takeIf { it != MAIN_BROWSER }, title)
+        }
+    }
+    val pickProfile: (String, BrowserProfile, Boolean) -> Unit = { windowId, profile, fresh ->
+        val existing = browserSessions.entries.firstOrNull { it.value.profile.id == profile.id }?.key
+        if (existing != null) {
+            closeWindow(windowId)
+            openProfileHolder[0](profile, fresh)
+        } else browserSessions[windowId] = newBrowserSession(profile, fresh)
     }
 
     val focusWindow: (String) -> Unit = { id ->
@@ -443,7 +483,8 @@ fun Windows11SimulatorApp() {
             HomeEvents.openUrl.resetReplayCache()
             isStartMenuOpen = false
             openWindow(WindowType.BROWSER, null, strings.browser)
-            val session = browserSession ?: return@collect
+            val session = browserSessions[focusedWindowId] ?: browserSessions[MAIN_BROWSER] ?: browserSessions.values.firstOrNull()
+                ?: newBrowserSession(browserProfiles.lastUsed(), false).also { browserSessions[MAIN_BROWSER] = it }
             val tab = session.activeTab
             if (tab != null && tab.isNewTab) session.navigate(tab, url) else session.newTab(url)
         }
@@ -657,7 +698,8 @@ fun Windows11SimulatorApp() {
             if (!window.isMinimized) {
                 DesktopWindowLayer(
                     window = window,
-                    browserSession = browserSession,
+                    browserSession = browserSessions[window.id],
+                    onPickProfile = { profile, fresh -> pickProfile(window.id, profile, fresh) },
                     terminalSession = terminalSession,
                     isFocused = focusedWindowId == window.id,
                     recycleBinSize = recycleBinFiles.size,
@@ -1077,6 +1119,7 @@ fun DesktopWallpaper(theme: WallpaperTheme) {
 fun DesktopWindowLayer(
     window: OpenWindow,
     browserSession: BrowserSession?,
+    onPickProfile: (BrowserProfile, Boolean) -> Unit,
     terminalSession: TerminalSession?,
     isFocused: Boolean,
     recycleBinSize: Int,
@@ -1139,7 +1182,13 @@ fun DesktopWindowLayer(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(38.dp)
-                    .background(if (window.type == WindowType.BROWSER) BrowserTitleBarColor else Color(0xFF0F1524))
+                    .background(
+                        when {
+                            browserSession?.profile?.ephemeral == true -> PrivateTitleBarColor
+                            window.type == WindowType.BROWSER -> BrowserTitleBarColor
+                            else -> Color(0xFF0F1524)
+                        }
+                    )
                     .pointerInput(Unit) {
                         detectDragGestures(
                             onDragStart = { onFocus() },
@@ -1244,7 +1293,9 @@ fun DesktopWindowLayer(
                     WindowType.SETTINGS -> SettingsWindowContent(
                         language, onLanguageChange, wallpaperTheme, onWallpaperChange, iconSize, onIconSizeChange
                     )
-                    WindowType.BROWSER -> browserSession?.let { BrowserContent(it, browserStringsFor(language)) }
+                    WindowType.BROWSER ->
+                        if (browserSession != null) BrowserContent(browserSession, browserStringsFor(language))
+                        else BrowserProfilePicker(browserStringsFor(language), onPickProfile)
                     WindowType.TERMINAL -> terminalSession?.let { TerminalContent(it, terminalStringsFor(language)) }
                 }
             }

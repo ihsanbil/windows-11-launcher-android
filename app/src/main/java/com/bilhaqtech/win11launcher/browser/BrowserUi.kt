@@ -16,6 +16,10 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Calculate
 import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.PersonAdd
+import androidx.compose.material.icons.outlined.PersonOutline
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
@@ -153,6 +157,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -509,6 +514,7 @@ fun BrowserContent(session: BrowserSession, strings: BrowserStrings) {
         when {
             active == null -> false
             ctrl && shift && e.keyCode == KeyEvent.KEYCODE_T -> { session.reopenClosedTab(); true }
+            ctrl && shift && e.keyCode == KeyEvent.KEYCODE_N -> { if (session.profile.kind != ProfileKind.GUEST) session.onOpenProfile(BrowserProfile.Incognito); true }
             ctrl && e.keyCode == KeyEvent.KEYCODE_T -> { session.newTab(); addressFocus.requestFocus(); true }
             ctrl && e.keyCode == KeyEvent.KEYCODE_W -> { session.closeTab(active); true }
             ctrl && e.keyCode == KeyEvent.KEYCODE_TAB -> { session.nextTab(if (shift) -1 else 1); true }
@@ -536,6 +542,9 @@ fun BrowserContent(session: BrowserSession, strings: BrowserStrings) {
         }
     }
     session.onShortcut = shortcuts
+    LaunchedEffect(session.showProfilePanel) {
+        if (session.showProfilePanel) { panel = SidePanel.PROFILE; session.showProfilePanel = false }
+    }
 
     ProvideTextStyle(LocalTextStyle.current.copy(lineHeight = TextUnit.Unspecified)) {
         Column(
@@ -681,6 +690,9 @@ private fun Toolbar(
                     modifier = Modifier.widthIn(min = 280.dp)
                 ) {
                     MenuRow(Icons.Outlined.Add, strings.newTabShortcut, "Ctrl+T") { menu = false; session.newTab(); addressFocus.requestFocus() }
+                    if (session.profile.kind != ProfileKind.GUEST) {
+                        MenuRow(Icons.Outlined.VisibilityOff, strings.newIncognitoWindow, "Ctrl+Shift+N") { menu = false; session.onOpenProfile(BrowserProfile.Incognito) }
+                    }
                     MenuDivider()
                     ZoomRow(strings, tab.zoom, enabled = !tab.isNewTab) { session.setZoom(tab, it) }
                     MenuDivider()
@@ -958,6 +970,15 @@ private fun prettyUrl(url: String) = url.removePrefix("https://").removeSuffix("
 
 @Composable
 private fun ProfileButton(session: BrowserSession, strings: BrowserStrings, selected: Boolean, onClick: () -> Unit) {
+    if (session.profile.ephemeral) {
+        HoverBox(selected = selected, onClick = onClick, modifier = Modifier.height(30.dp).testTag("browser_profile")) {
+            Row(Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(if (session.isIncognito) Icons.Outlined.VisibilityOff else Icons.Outlined.PersonOutline, null, tint = TextPrimary, modifier = Modifier.size(17.dp))
+                Text(if (session.isIncognito) strings.incognito else strings.guest, color = TextPrimary, fontSize = 12.sp, modifier = Modifier.padding(start = 8.dp))
+            }
+        }
+        return
+    }
     HoverBox(selected = selected, onClick = onClick, modifier = Modifier.size(34.dp).semantics { contentDescription = strings.profile }.testTag("browser_profile")) {
         AccountAvatar(session, 22.dp)
         // Small sync status dot, like desktop browsers show on the profile button
@@ -1034,7 +1055,9 @@ private fun NewTabPage(session: BrowserSession, strings: BrowserStrings, onGo: (
             modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(Modifier.height(top))
+            Spacer(Modifier.height((top - 96.dp).coerceAtLeast(16.dp)))
+            Image(painterResource(com.bilhaqtech.win11launcher.R.drawable.portal_logo), null, Modifier.size(88.dp))
+            Spacer(Modifier.height(20.dp))
             Row(
                 modifier = Modifier
                     .widthIn(max = 640.dp)
@@ -1076,7 +1099,8 @@ private fun NewTabPage(session: BrowserSession, strings: BrowserStrings, onGo: (
                 )
             }
             Spacer(Modifier.height(36.dp))
-            FlowRow(
+            if (session.profile.ephemeral) PrivateNotice(session, strings)
+            else FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.widthIn(max = 640.dp)
@@ -1520,13 +1544,21 @@ private fun ProfilePanel(session: BrowserSession, strings: BrowserStrings) {
         Toast.makeText(context, if (ok) strings.restoreDone else strings.restoreFailed, Toast.LENGTH_SHORT).show()
     }
 
+    if (session.profile.ephemeral) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+            PrivateNotice(session, strings)
+            Spacer(Modifier.height(16.dp))
+            OtherProfiles(session, strings)
+        }
+        return
+    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         val account = session.account
         Row(verticalAlignment = Alignment.CenterVertically) {
             AccountAvatar(session, 52.dp)
             Column(Modifier.padding(start = 14.dp).weight(1f)) {
                 Text(
-                    account?.name?.ifBlank { null } ?: account?.email ?: strings.profileGuest,
+                    account?.name?.ifBlank { null } ?: account?.email ?: session.profiles.displayName(session.profile, strings.person),
                     color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis
                 )
                 if (account != null) Text(account.email, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1548,6 +1580,9 @@ private fun ProfilePanel(session: BrowserSession, strings: BrowserStrings) {
         Text(strings.profileLocalNote, color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
         ActionRow(Icons.Outlined.FileUpload, strings.backupData, "profile_backup") { backup.launch("browser-backup.json") }
         ActionRow(Icons.Outlined.FileDownload, strings.restoreData, "profile_restore") { restore.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }
+        Spacer(Modifier.height(12.dp))
+        HorizontalDivider(color = Line)
+        OtherProfiles(session, strings)
     }
 }
 
@@ -1640,6 +1675,209 @@ private fun BrowserPrompts(session: BrowserSession, strings: BrowserStrings) {
             dismissButton = { TextButton(onClick = { session.prompt = null }) { Text(strings.cancel, color = TextSecondary) } }
         )
         null -> Unit
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Profiles: "who's using the browser?" picker, avatars, private windows
+// ---------------------------------------------------------------------------------------------
+
+/** Window colour behind the tabs of an Incognito / Guest window. */
+val PrivateTitleBarColor = Color(0xFF141216)
+
+/**
+ * Shown when the browser opens and someone is signed in (or there are several profiles):
+ * pick a profile, add one, or browse as a guest. [onOpen]'s flag is true for a profile just added.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun BrowserProfilePicker(strings: BrowserStrings, onOpen: (BrowserProfile, Boolean) -> Unit) {
+    val context = LocalContext.current
+    val profiles = remember { BrowserProfiles(context) }
+    var version by remember { mutableIntStateOf(0) }
+    val list = remember(version) { profiles.list() }
+    var showOnStartup by remember { mutableStateOf(profiles.showOnStartup) }
+    ProvideTextStyle(LocalTextStyle.current.copy(lineHeight = TextUnit.Unspecified)) {
+        Column(
+            Modifier.testTag("profile_picker").fillMaxSize().background(PageBg).verticalScroll(rememberScrollState()).padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Spacer(Modifier.height(32.dp))
+            Image(
+                painterResource(com.bilhaqtech.win11launcher.R.drawable.portal_logo), null,
+                Modifier.size(132.dp).testTag("portal_logo")
+            )
+            Spacer(Modifier.height(18.dp))
+            Text(strings.whoIsUsing, color = TextPrimary, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
+            Text(strings.whoIsUsingHint, color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp))
+            Spacer(Modifier.height(32.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.widthIn(max = 860.dp)
+            ) {
+                list.forEach { p ->
+                    key(p.id) {
+                        val account = remember(version) { profiles.account(p) }
+                        ProfileCard(
+                            title = profiles.displayName(p, strings.person),
+                            subtitle = account?.email.orEmpty(),
+                            removable = p.id != BrowserProfile.DEFAULT_ID,
+                            strings = strings,
+                            avatar = { ProfileAvatar(profiles, p, account, 76.dp) },
+                            onRemove = { profiles.remove(p); version++ },
+                        ) { onOpen(p, false) }
+                    }
+                }
+                ProfileCard(
+                    title = strings.addProfile,
+                    subtitle = "",
+                    removable = false,
+                    strings = strings,
+                    tag = "profile_add",
+                    avatar = {
+                        Box(Modifier.size(76.dp).clip(CircleShape).background(Color(0x14FFFFFF)), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Outlined.Add, null, tint = TextSecondary, modifier = Modifier.size(32.dp))
+                        }
+                    },
+                    onRemove = {},
+                ) { onOpen(profiles.add(""), true) }
+            }
+            Spacer(Modifier.height(36.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                HoverBox(onClick = { onOpen(BrowserProfile.Guest, false) }, modifier = Modifier.height(36.dp).testTag("profile_guest")) {
+                    Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.PersonOutline, null, tint = Accent, modifier = Modifier.size(18.dp))
+                        Text(strings.guestMode, color = Accent, fontSize = 13.sp, modifier = Modifier.padding(start = 8.dp))
+                    }
+                }
+                Spacer(Modifier.width(24.dp))
+                HoverBox(
+                    onClick = { showOnStartup = !showOnStartup; profiles.showOnStartup = showOnStartup },
+                    modifier = Modifier.height(36.dp).semantics { role = Role.Checkbox; toggleableState = ToggleableState(showOnStartup) }.testTag("profile_show_on_startup")
+                ) {
+                    Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier.size(18.dp).clip(RoundedCornerShape(4.dp))
+                                .background(if (showOnStartup) Accent else Color.Transparent)
+                                .border(1.dp, if (showOnStartup) Accent else Muted, RoundedCornerShape(4.dp)),
+                            contentAlignment = Alignment.Center
+                        ) { if (showOnStartup) Icon(Icons.Outlined.Check, null, tint = Color(0xFF111111), modifier = Modifier.size(14.dp)) }
+                        Text(strings.showOnStartup, color = TextSecondary, fontSize = 13.sp, modifier = Modifier.padding(start = 10.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ProfileCard(
+    title: String,
+    subtitle: String,
+    removable: Boolean,
+    strings: BrowserStrings,
+    tag: String = "profile_card",
+    avatar: @Composable () -> Unit,
+    onRemove: () -> Unit,
+    onClick: () -> Unit,
+) {
+    val hover = remember { MutableInteractionSource() }
+    val hovered by hover.collectIsHoveredAsState()
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        Column(
+            Modifier
+                .width(168.dp)
+                .height(196.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(if (hovered) Color(0xFF333333) else Surface)
+                .border(1.dp, SurfaceBorder, RoundedCornerShape(10.dp))
+                .onSecondaryClick { if (removable) menu = true }
+                .combinedClickable(interactionSource = hover, indication = null, onLongClick = { if (removable) menu = true }, onClick = onClick)
+                .testTag(tag)
+                .padding(14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            avatar()
+            Text(title, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 16.dp))
+            if (subtitle.isNotEmpty()) Text(subtitle, color = Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+        }
+        if (removable && hovered) {
+            IconButtonSmall(Icons.Outlined.MoreVert, strings.removeProfile, size = 26.dp, iconSize = 16.dp, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp)) { menu = true }
+        }
+        FluentMenu(expanded = menu, onDismiss = { menu = false }) {
+            MenuRow(Icons.Outlined.Delete, strings.removeProfile, "") { menu = false; onRemove() }
+        }
+    }
+}
+
+/** A profile's picture: Google photo, else its initial on the profile colour, else a person outline. */
+@Composable
+private fun ProfileAvatar(profiles: BrowserProfiles, profile: BrowserProfile, account: GoogleAccount?, size: Dp) {
+    val photo = remember(profile.id, account?.email) { profiles.photo(profile) }
+    val initial = account?.initial ?: profile.name.take(1).uppercase()
+    when {
+        photo != null && account != null -> Image(photo.asImageBitmap(), null, Modifier.size(size).clip(CircleShape))
+        initial.isNotBlank() -> Box(Modifier.size(size).clip(CircleShape).background(Color(profile.color.argb)), contentAlignment = Alignment.Center) {
+            Text(initial, color = Color(0xFF111111), fontSize = (size.value * 0.44f).sp, fontWeight = FontWeight.SemiBold)
+        }
+        else -> Box(Modifier.size(size).clip(CircleShape).background(Color(profile.color.argb).copy(alpha = 0.25f)), contentAlignment = Alignment.Center) {
+            Icon(Icons.Outlined.Person, null, tint = Color(profile.color.argb), modifier = Modifier.size(size * 0.6f))
+        }
+    }
+}
+
+/** Profiles section of the account panel: switch to another profile, add one, browse as a guest. */
+@Composable
+private fun OtherProfiles(session: BrowserSession, strings: BrowserStrings) {
+    val profiles = session.profiles
+    SectionLabel(strings.profilesLabel)
+    profiles.list().filter { it.id != session.profile.id }.forEach { p ->
+        val account = remember(p.id) { profiles.account(p) }
+        HoverBox(onClick = { session.onOpenProfile(p) }, modifier = Modifier.fillMaxWidth().height(44.dp).testTag("profile_switch")) {
+            Row(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                ProfileAvatar(profiles, p, account, 26.dp)
+                Column(Modifier.padding(start = 12.dp).weight(1f)) {
+                    Text(profiles.displayName(p, strings.person), color = TextPrimary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (account != null) Text(account.email, color = Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Icon(Icons.Outlined.OpenInNew, null, tint = Muted, modifier = Modifier.size(15.dp))
+            }
+        }
+    }
+    ActionRow(Icons.Outlined.PersonAdd, strings.addProfileLong, "profile_add_panel") {
+        session.onOpenProfile(profiles.add("").also { profiles.lastUsedId = it.id })
+    }
+    if (session.profile.kind != ProfileKind.GUEST) {
+        ActionRow(Icons.Outlined.PersonOutline, strings.guestMode, "profile_guest_panel") { session.onOpenProfile(BrowserProfile.Guest) }
+    }
+    if (!BrowserProfiles.separateSiteData) {
+        Text(strings.sharedSiteDataNote, color = Muted, fontSize = 11.sp, lineHeight = 15.sp, modifier = Modifier.padding(top = 8.dp))
+    }
+}
+
+/** Shown on the new tab page of Incognito and Guest windows. */
+@Composable
+private fun PrivateNotice(session: BrowserSession, strings: BrowserStrings) {
+    val incognito = session.isIncognito
+    Column(
+        Modifier.widthIn(max = 640.dp).fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Surface)
+            .border(1.dp, SurfaceBorder, RoundedCornerShape(10.dp)).padding(20.dp).testTag("private_notice")
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(if (incognito) Icons.Outlined.VisibilityOff else Icons.Outlined.PersonOutline, null, tint = TextPrimary, modifier = Modifier.size(22.dp))
+            Text(
+                if (incognito) strings.incognitoTitle else strings.guestTitle,
+                color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 12.dp)
+            )
+        }
+        Text(
+            if (incognito) strings.incognitoBody else strings.guestBody,
+            color = TextSecondary, fontSize = 13.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 10.dp)
+        )
     }
 }
 
