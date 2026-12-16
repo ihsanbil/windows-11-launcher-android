@@ -13,6 +13,10 @@
     <uses-permission
         android:name="android.permission.WRITE_SETTINGS"
         tools:ignore="ProtectedPermissions" />
+    <!-- Taskbar "show hidden icons" flyout: recently running apps (user grants Usage access) -->
+    <uses-permission
+        android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
 
     <!-- Windows lock screen: background service, open on wake-up, restart after reboot -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />

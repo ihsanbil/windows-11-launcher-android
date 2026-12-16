@@ -184,6 +184,9 @@ fun Windows11SimulatorApp() {
     // Overlay indicators
     var isStartMenuOpen by remember { mutableStateOf(false) }
     var isActionCenterOpen by remember { mutableStateOf(false) }
+    var isHiddenIconsOpen by remember { mutableStateOf(false) }
+    var chevronCenterPx by remember { mutableStateOf(Float.NaN) }
+    val trayStatus = rememberTrayStatus()
     var nightLightEnabled by remember { mutableStateOf(saved?.nightLightEnabled ?: false) }
     var isShuttingDown by remember { mutableStateOf(false) }
 
@@ -355,6 +358,7 @@ fun Windows11SimulatorApp() {
         when {
             isStartMenuOpen -> isStartMenuOpen = false
             isActionCenterOpen -> isActionCenterOpen = false
+            isHiddenIconsOpen -> isHiddenIconsOpen = false
             showContextMenu -> showContextMenu = false
             focusedWindowId != null -> closeWindow(focusedWindowId!!)
         }
@@ -363,6 +367,7 @@ fun Windows11SimulatorApp() {
         HomeEvents.homePressed.collect {
             isStartMenuOpen = false
             isActionCenterOpen = false
+            isHiddenIconsOpen = false
             showContextMenu = false
         }
     }
@@ -427,6 +432,7 @@ fun Windows11SimulatorApp() {
                         showContextMenu = false
                         isStartMenuOpen = false
                         isActionCenterOpen = false
+                        isHiddenIconsOpen = false
                     },
                     onLongPress = { offset ->
                         showContextMenu = true
@@ -631,6 +637,8 @@ fun Windows11SimulatorApp() {
             pinnedApps = pinnedTaskbar.mapNotNull { appsByKey[it] },
             isStartOpen = isStartMenuOpen,
             isQuickPanelOpen = isActionCenterOpen,
+            isHiddenIconsOpen = isHiddenIconsOpen,
+            trayStatus = trayStatus,
             batteryLevel = batteryLevel,
             isCharging = isCharging,
             time = currentSystemTime,
@@ -640,11 +648,13 @@ fun Windows11SimulatorApp() {
                 startMenuFocusSearch = false
                 isStartMenuOpen = !isStartMenuOpen
                 isActionCenterOpen = false
+                isHiddenIconsOpen = false
             },
             onSearch = {
                 startMenuFocusSearch = true
                 isStartMenuOpen = true
                 isActionCenterOpen = false
+                isHiddenIconsOpen = false
             },
             onBuiltIn = openBuiltIn,
             onWindow = toggleWindowFromTaskbar,
@@ -653,6 +663,13 @@ fun Windows11SimulatorApp() {
             onTray = {
                 isActionCenterOpen = !isActionCenterOpen
                 isStartMenuOpen = false
+                isHiddenIconsOpen = false
+            },
+            onChevronPositioned = { chevronCenterPx = it },
+            onHiddenIcons = {
+                isHiddenIconsOpen = !isHiddenIconsOpen
+                isStartMenuOpen = false
+                isActionCenterOpen = false
             },
             modifier = Modifier.align(Alignment.BottomCenter)
         )
@@ -715,6 +732,35 @@ fun Windows11SimulatorApp() {
                 batteryPercent = batteryLevel,
                 isCharging = isCharging,
                 maxHeight = screenHeight - TaskbarHeight - 24.dp
+            )
+        }
+
+        // 6a. "Show hidden icons" flyout above the taskbar chevron
+        val (hasUsageAccess, recentApps) = rememberRecentApps(isHiddenIconsOpen, installedApps)
+        // Centre the flyout over the chevron, like Windows does
+        val hiddenIconsEnd = if (chevronCenterPx.isNaN()) 150.dp else with(LocalDensity.current) {
+            (screenWidth - chevronCenterPx.toDp() - HiddenIconsFlyoutWidth / 2).coerceAtLeast(8.dp)
+        }
+        AnimatedVisibility(
+            visible = isHiddenIconsOpen,
+            enter = slideInVertically { it / 4 } + fadeIn(),
+            exit = slideOutVertically { it / 4 } + fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(bottom = TaskbarHeight + 8.dp, end = hiddenIconsEnd)
+        ) {
+            HiddenIconsFlyout(
+                hasAccess = hasUsageAccess,
+                apps = recentApps,
+                onLaunch = { app ->
+                    isHiddenIconsOpen = false
+                    launchApp(app)
+                },
+                onAppInfo = { app ->
+                    isHiddenIconsOpen = false
+                    AppsRepository.openAppInfo(context, app)
+                },
+                onGrantAccess = { RecentAppsProvider.requestUsageAccess(context) }
             )
         }
 

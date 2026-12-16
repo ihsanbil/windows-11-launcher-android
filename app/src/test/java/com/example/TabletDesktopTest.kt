@@ -1,7 +1,11 @@
 package com.example
 
 import android.content.Context
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -209,5 +213,70 @@ class TabletDesktopTest {
     composeTestRule.onNodeWithTag("caption_maximize").performClick()
     composeTestRule.onNodeWithTag("lockscreen_switch").assertExists()
     composeTestRule.onRoot().captureRoboImage(filePath = "build/screenshots/megapad11_settings_full.png")
+  }
+
+  @Test
+  fun taskbar_tray_icons_and_hidden_icons_flyout() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    org.robolectric.Shadows.shadowOf(context.getSystemService(android.app.AppOpsManager::class.java)).setMode(
+      android.app.AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), context.packageName,
+      android.app.AppOpsManager.MODE_IGNORED,
+    )
+    composeTestRule.setContent { MyApplicationTheme { Windows11SimulatorApp() } }
+    composeTestRule.onNodeWithTag("tray_wifi", useUnmergedTree = true).assertExists()
+    composeTestRule.onNodeWithTag("tray_volume", useUnmergedTree = true).assertExists()
+    composeTestRule.onNodeWithTag("tray_battery", useUnmergedTree = true).assertExists()
+    composeTestRule.onNodeWithTag("taskbar_chevron").performClick()
+    composeTestRule.onNodeWithTag("hidden_icons_flyout").assertIsDisplayed()
+    // No usage access yet in a fresh install: the flyout explains and offers the permission
+    composeTestRule.onNodeWithTag("grant_usage_access").assertIsDisplayed()
+    composeTestRule.onRoot().captureRoboImage(filePath = "build/screenshots/megapad11_tray_hidden_icons.png")
+    // Opening quick settings from the tray closes the flyout
+    composeTestRule.onNodeWithTag("taskbar_tray").performClick()
+    composeTestRule.onNodeWithTag("action_center").assertIsDisplayed()
+    composeTestRule.onAllNodesWithTag("hidden_icons_flyout").assertCountEquals(0)
+  }
+
+  @Test
+  fun hidden_icons_flyout_lists_running_apps() {
+    val apps = listOf("WhatsApp", "YouTube", "Spotify", "Chrome", "Gmail", "Zoom").map {
+      InstalledApp("com.fake.${it.lowercase()}", "Main", it, null)
+    }
+    var launched: String? = null
+    composeTestRule.setContent {
+      MyApplicationTheme {
+        androidx.compose.runtime.CompositionLocalProvider(LocalStrings provides IndonesianStrings) {
+          HiddenIconsFlyout(hasAccess = true, apps = apps, onLaunch = { launched = it.label }, onAppInfo = {}, onGrantAccess = {})
+        }
+      }
+    }
+    composeTestRule.onNodeWithText("Aplikasi yang baru berjalan").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("hidden_app_com.fake.spotify").performClick()
+    assert(launched == "Spotify")
+    composeTestRule.onRoot().captureRoboImage(filePath = "build/screenshots/hidden_icons_flyout.png")
+  }
+
+  @Test
+  fun tray_glyph_states() {
+    composeTestRule.setContent {
+      MyApplicationTheme {
+        androidx.compose.foundation.layout.Row(
+          androidx.compose.ui.Modifier.background(androidx.compose.ui.graphics.Color(0xFF1C2233)).padding(12.dp),
+          horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp)
+        ) {
+          WifiGlyph(TrayStatus(wifiConnected = true, wifiLevel = 3), 32.dp)
+          WifiGlyph(TrayStatus(wifiConnected = true, wifiLevel = 1), 32.dp)
+          WifiGlyph(TrayStatus(), 32.dp)
+          SpeakerGlyph(0.9f, false, 32.dp)
+          SpeakerGlyph(0.2f, false, 32.dp)
+          SpeakerGlyph(0f, true, 32.dp)
+          BatteryGlyph(80, false, 36.dp)
+          BatteryGlyph(45, true, 36.dp)
+          BatteryGlyph(10, false, 36.dp)
+          ChevronUpGlyph(32.dp)
+        }
+      }
+    }
+    composeTestRule.onRoot().captureRoboImage(filePath = "build/screenshots/tray_glyphs.png")
   }
 }

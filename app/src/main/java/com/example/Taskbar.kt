@@ -36,6 +36,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -54,6 +56,8 @@ fun Taskbar(
     pinnedApps: List<InstalledApp>,
     isStartOpen: Boolean,
     isQuickPanelOpen: Boolean,
+    isHiddenIconsOpen: Boolean,
+    trayStatus: TrayStatus,
     batteryLevel: Int,
     isCharging: Boolean,
     time: String,
@@ -66,6 +70,8 @@ fun Taskbar(
     onLaunchApp: (InstalledApp) -> Unit,
     onUnpinApp: (InstalledApp) -> Unit,
     onTray: () -> Unit,
+    onHiddenIcons: () -> Unit,
+    onChevronPositioned: (centerXPx: Float) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val strings = LocalStrings.current
@@ -138,39 +144,91 @@ fun Taskbar(
         }
 
         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-            // System tray: battery, clock/date, notification badge — opens the quick settings/notification panel
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(if (isQuickPanelOpen) Color(0x33FFFFFF) else Color.Transparent)
-                    .clickable(onClick = onTray)
-                    .testTag("taskbar_tray")
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(if (isCharging) "🔌" else "🔋", fontSize = 13.sp)
-                Text("$batteryLevel%", color = Color.White, fontSize = 11.sp)
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(time, color = Color.White, fontSize = 11.sp, textAlign = TextAlign.End)
-                    Text(date, color = Color.White, fontSize = 11.sp, textAlign = TextAlign.End)
+            // Windows 11 system tray: [^ hidden icons] [Wi-Fi  speaker  battery] [time / date  (badge)]
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                TrayHover(
+                    modifier = Modifier.onGloballyPositioned {
+                        onChevronPositioned(it.positionInRoot().x + it.size.width / 2f)
+                    },
+                    selected = isHiddenIconsOpen,
+                    description = strings.showHiddenIcons,
+                    tag = "taskbar_chevron",
+                    onClick = onHiddenIcons,
+                    horizontalPadding = 6.dp
+                ) { ChevronUpGlyph(size = 16.dp, pointDown = isHiddenIconsOpen) }
+
+                val wifiLabel = when {
+                    trayStatus.wifiConnected -> "${strings.wifi}: ${strings.connected}"
+                    trayStatus.cellularConnected -> strings.mobileData
+                    else -> strings.noInternet
                 }
-                if (notificationCount > 0) {
-                    Box(
-                        modifier = Modifier.size(20.dp).clip(CircleShape).background(Color(0xFF4CC2FF)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            if (notificationCount > 9) "9+" else notificationCount.toString(),
-                            color = Color(0xFF0B1220),
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold
-                        )
+                TrayHover(
+                    selected = isQuickPanelOpen,
+                    description = "$wifiLabel, ${strings.volume} ${(trayStatus.volume * 100).toInt()}%, ${strings.battery} $batteryLevel%",
+                    tag = "taskbar_tray",
+                    onClick = onTray,
+                    horizontalPadding = 10.dp
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Box(Modifier.testTag("tray_wifi")) { WifiGlyph(trayStatus, 16.dp) }
+                        Box(Modifier.testTag("tray_volume")) { SpeakerGlyph(trayStatus.volume, trayStatus.muted, 16.dp) }
+                        Box(Modifier.testTag("tray_battery")) { BatteryGlyph(batteryLevel, isCharging, 20.dp) }
+                    }
+                }
+
+                TrayHover(
+                    selected = false,
+                    description = "$time, $date",
+                    tag = "taskbar_clock",
+                    onClick = onTray,
+                    horizontalPadding = 8.dp
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(time, color = Color.White, fontSize = 11.sp, textAlign = TextAlign.End)
+                            Text(date, color = Color.White, fontSize = 11.sp, textAlign = TextAlign.End)
+                        }
+                        if (notificationCount > 0) {
+                            Box(
+                                modifier = Modifier.size(20.dp).clip(CircleShape).background(Color(0xFF4CC2FF)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    if (notificationCount > 9) "9+" else notificationCount.toString(),
+                                    color = Color(0xFF0B1220),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun TrayHover(
+    selected: Boolean,
+    description: String,
+    tag: String,
+    onClick: () -> Unit,
+    horizontalPadding: androidx.compose.ui.unit.Dp,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    Box(
+        modifier = modifier
+            .height(40.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (selected) Color(0x26FFFFFF) else Color.Transparent)
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = description }
+            .testTag(tag)
+            .padding(horizontal = horizontalPadding),
+        contentAlignment = Alignment.Center
+    ) { content() }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
