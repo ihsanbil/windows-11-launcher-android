@@ -84,7 +84,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -260,6 +264,7 @@ fun clampWindowPosition(x: Dp, y: Dp, size: DpSize, screenWidth: Dp, screenHeigh
 @Composable
 fun Windows11SimulatorApp() {
     val context = LocalContext.current
+    val density = LocalDensity.current
     val configuration = LocalConfiguration.current
     val screenWidth = configuration.screenWidthDp.dp
     val screenHeight = configuration.screenHeightDp.dp
@@ -325,6 +330,10 @@ fun Windows11SimulatorApp() {
         }
     }
     var focusedWindowId by remember { mutableStateOf<String?>(null) }
+    // Snap layouts: where a dragged window would land, Snap assist, and the desktop area on screen (px)
+    var snapPreview by remember { mutableStateOf<WindowPlace?>(null) }
+    var snapAssist by remember { mutableStateOf<SnapAssistState?>(null) }
+    var desktopAreaBounds by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
     // Windows hidden by Win+D, shown again by the next Win+D
     var restoreAfterShowDesktop by remember { mutableStateOf(emptyList<String>()) }
 
@@ -583,6 +592,25 @@ fun Windows11SimulatorApp() {
         }
     }
 
+    val placeWindow: (String, WindowPlace) -> Unit = { id, place ->
+        val index = openWindows.indexOfFirst { it.id == id }
+        if (index != -1) {
+            openWindows[index] = openWindows[index].copy(
+                snap = place.snap, isMaximized = place.maximized, isMinimized = place.minimized
+            )
+            if (place.minimized) {
+                if (focusedWindowId == id) focusedWindowId = openWindows.lastOrNull { !it.isMinimized }?.id
+            } else focusWindow(id)
+        }
+    }
+
+    // Snapping one window offers the others for the zones its layout leaves empty
+    val snapWithAssist: (String, SnapLayout?, SnapRect) -> Unit = { id, layout, zone ->
+        placeWindow(id, WindowPlace(zone, maximized = false))
+        val zones = Snap.remaining(layout, zone)
+        snapAssist = if (zones.isNotEmpty() && openWindows.any { it.id != id }) SnapAssistState(zones, setOf(id)) else null
+    }
+
     // Back button closes menus, then the focused window. On the bare desktop it does nothing,
     // like a real home screen (use Start > Power to sign out).
     BackHandler {
@@ -666,6 +694,13 @@ fun Windows11SimulatorApp() {
                     else focusedWindowId?.let(requestClose)
                 }
                 DesktopShortcut.LOCK -> Unit // handled by the accessibility service; nothing to show without it
+                DesktopShortcut.SNAP_LEFT, DesktopShortcut.SNAP_RIGHT, DesktopShortcut.SNAP_UP, DesktopShortcut.SNAP_DOWN -> {
+                    val win = openWindows.firstOrNull { it.id == focusedWindowId && !it.isMinimized }
+                    if (win != null) {
+                        snapAssist = null
+                        placeWindow(win.id, Snap.keyboard(WindowPlace(win.snap, win.isMaximized), shortcut))
+                    }
+                }
             }
         }
     }
@@ -939,6 +974,11 @@ fun Windows11SimulatorApp() {
         }
 
         // 3. Render Windows Overlap on the Desktop Space
+        Box(
+            Modifier
+                .desktopArea()
+                .onGloballyPositioned { desktopAreaBounds = it.boundsInRoot() }
+        )
         openWindows.forEach { window ->
             if (!window.isMinimized) {
                 DesktopWindowLayer(
@@ -955,17 +995,49 @@ fun Windows11SimulatorApp() {
                         openWindows[openWindows.indexOfFirst { it.id == window.id }] = window.copy(isMinimized = true)
                     },
                     onMaximizeToggle = {
-                        openWindows[openWindows.indexOfFirst { it.id == window.id }] = window.copy(isMaximized = !window.isMaximized)
+                        openWindows[openWindows.indexOfFirst { it.id == window.id }] = window.copy(isMaximized = !window.isMaximized, snap = null)
                     },
-                    onWindowDrag = { dx, dy ->
+                    onSnap = { layout, zone -> snapWithAssist(window.id, layout, zone) },
+                    onWindowDragStart = { pointer ->
+                        snapAssist = null
                         val index = openWindows.indexOfFirst { it.id == window.id }
-                        if (index != -1 && !window.isMaximized) {
-                            val win = openWindows[index]
+                        val win = openWindows.getOrNull(index)
+                        if (win != null && (win.isMaximized || win.snap != null)) {
+                            // Like Windows: dragging a maximized or snapped window restores it under the pointer
+                            val size = defaultWindowSize(screenWidth, screenHeight, window.type)
+                            val (nx, ny) = with(density) {
+                                clampWindowPosition(
+                                    (pointer.x - desktopAreaBounds.left).toDp() - size.width / 2,
+                                    (pointer.y - desktopAreaBounds.top).toDp() - 19.dp,
+                                    size, screenWidth, screenHeight
+                                )
+                            }
+                            openWindows[index] = win.copy(isMaximized = false, snap = null, xDp = nx, yDp = ny)
+                        }
+                    },
+                    onWindowDrag = { dx, dy, pointer ->
+                        val index = openWindows.indexOfFirst { it.id == window.id }
+                        val win = openWindows.getOrNull(index)
+                        if (win != null && !win.isMaximized && win.snap == null) {
                             val (nx, ny) = clampWindowPosition(
                                 win.xDp + dx, win.yDp + dy,
                                 defaultWindowSize(screenWidth, screenHeight, window.type), screenWidth, screenHeight
                             )
                             openWindows[index] = win.copy(xDp = nx, yDp = ny)
+                        }
+                        snapPreview = with(density) {
+                            Snap.edgeZone(
+                                (pointer.x - desktopAreaBounds.left).toDp(), (pointer.y - desktopAreaBounds.top).toDp(),
+                                desktopAreaBounds.width.toDp(), desktopAreaBounds.height.toDp()
+                            )
+                        }
+                    },
+                    onWindowDragEnd = { dropped ->
+                        val place = snapPreview
+                        snapPreview = null
+                        if (dropped && place != null) {
+                            val zone = place.snap
+                            if (zone != null) snapWithAssist(window.id, null, zone) else placeWindow(window.id, place)
                         }
                     },
                     unsaved = window.isUnsaved(desktopFiles),
@@ -1010,6 +1082,25 @@ fun Windows11SimulatorApp() {
                     }
                 )
             }
+        }
+
+        snapPreview?.let { SnapPreview(it) }
+        snapAssist?.let { assist ->
+            val candidates = openWindows.filter { it.id !in assist.placed }.reversed().map { w ->
+                SnapCandidate(w.id, windowTitle(w, strings)) { WindowTypeIcon(w.type, recycleBinFiles.isEmpty(), 18.dp) }
+            }
+            val zone = assist.zones.firstOrNull()
+            if (zone == null || candidates.isEmpty()) snapAssist = null
+            else SnapAssist(
+                zone = zone,
+                candidates = candidates,
+                onPick = { id ->
+                    placeWindow(id, WindowPlace(zone, maximized = false))
+                    val rest = assist.zones.drop(1)
+                    snapAssist = if (rest.isEmpty()) null else SnapAssistState(rest, assist.placed + id)
+                },
+                onDismiss = { snapAssist = null }
+            )
         }
 
         // Task View (replaces Android's Recents on the desktop); the taskbar stays on top of it
@@ -1496,6 +1587,28 @@ fun DesktopWallpaper(theme: WallpaperTheme) {
     }
 }
 
+/** A desktop window's name: system windows follow the current language, Notepad shows its file. */
+fun windowTitle(window: OpenWindow, strings: Strings): String = when (window.type) {
+    WindowType.THIS_PC -> strings.thisPc
+    WindowType.RECYCLE_BIN -> strings.recycleBin
+    WindowType.CALCULATOR -> strings.calculator
+    WindowType.SETTINGS -> strings.settings
+    WindowType.NOTEPAD -> window.title
+    WindowType.BROWSER -> strings.browser
+    WindowType.TERMINAL -> strings.terminal
+}
+
+@Composable
+fun WindowTypeIcon(type: WindowType, recycleBinEmpty: Boolean, size: Dp) = when (type) {
+    WindowType.THIS_PC -> WinIconThisPC(sizeDp = size)
+    WindowType.RECYCLE_BIN -> WinIconRecycleBin(sizeDp = size, isEmpty = recycleBinEmpty)
+    WindowType.NOTEPAD -> WinIconNotepad(sizeDp = size)
+    WindowType.CALCULATOR -> WinIconCalculator(sizeDp = size)
+    WindowType.SETTINGS -> WinIconSettings(sizeDp = size)
+    WindowType.BROWSER -> WinIconBrowser(sizeDp = size)
+    WindowType.TERMINAL -> WinIconTerminal(sizeDp = size)
+}
+
 // Window Container Composable (Enables moving, resizing, closing and maximize status)
 @Composable
 fun DesktopWindowLayer(
@@ -1511,7 +1624,13 @@ fun DesktopWindowLayer(
     onClose: () -> Unit,
     onMinimize: () -> Unit,
     onMaximizeToggle: () -> Unit,
-    onWindowDrag: (Dp, Dp) -> Unit,
+    /** Snap layouts flyout: a zone of a layout was picked. */
+    onSnap: (SnapLayout, SnapRect) -> Unit,
+    /** Title-bar drags; the pointer is in root coordinates (px). */
+    onWindowDragStart: (Offset) -> Unit,
+    onWindowDrag: (Dp, Dp, Offset) -> Unit,
+    /** True when the drag ended normally (a drop), false when it was cancelled. */
+    onWindowDragEnd: (Boolean) -> Unit,
     onDraftChange: (String) -> Unit,
     /** Notepad: the text differs from what is saved in the file. */
     unsaved: Boolean,
@@ -1535,13 +1654,14 @@ fun DesktopWindowLayer(
     val windowSize = defaultWindowSize(screenWidth, screenHeight, window.type)
     // Re-clamp on every layout so windows stay reachable after rotation / split-screen resize.
     val (posX, posY) = clampWindowPosition(window.xDp, window.yDp, windowSize, screenWidth, screenHeight)
+    var titleBarOrigin by remember { mutableStateOf(Offset.Zero) }
+    var snapFlyoutOpen by remember { mutableStateOf(false) }
 
-    // Position setup adjusting dynamically for maximize mode
+    // Maximized and snapped windows fill the desktop area (or their zone of it), above the taskbar
     val boxModifier = if (window.isMaximized) {
-        Modifier
-            .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-            .padding(bottom = TaskbarHeight) // leave space for taskbar
+        Modifier.desktopArea()
+    } else if (window.snap != null) {
+        Modifier.desktopArea().snapZone(window.snap)
     } else {
         Modifier
             .offset(x = posX, y = posY)
@@ -1575,14 +1695,20 @@ fun DesktopWindowLayer(
                             else -> Color(0xFF0F1524)
                         }
                     )
+                    .onGloballyPositioned { titleBarOrigin = it.positionInRoot() }
                     .pointerInput(Unit) {
                         detectDragGestures(
-                            onDragStart = { onFocus() },
+                            onDragStart = { start ->
+                                onFocus()
+                                onWindowDragStart(titleBarOrigin + start)
+                            },
+                            onDragEnd = { onWindowDragEnd(true) },
+                            onDragCancel = { onWindowDragEnd(false) },
                             onDrag = { change, dragAmount ->
                                 change.consume()
                                 val dx = with(density) { dragAmount.x.toDp() }
                                 val dy = with(density) { dragAmount.y.toDp() }
-                                onWindowDrag(dx, dy)
+                                onWindowDrag(dx, dy, titleBarOrigin + change.position)
                             }
                         )
                     }
@@ -1600,28 +1726,11 @@ fun DesktopWindowLayer(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Box(modifier = Modifier.size(16.dp)) {
-                        when (window.type) {
-                            WindowType.THIS_PC -> WinIconThisPC(sizeDp = 16.dp)
-                            WindowType.RECYCLE_BIN -> WinIconRecycleBin(sizeDp = 16.dp, isEmpty = recycleBinSize == 0)
-                            WindowType.NOTEPAD -> WinIconNotepad(sizeDp = 16.dp)
-                            WindowType.CALCULATOR -> WinIconCalculator(sizeDp = 16.dp)
-                            WindowType.SETTINGS -> WinIconSettings(sizeDp = 16.dp)
-                            WindowType.BROWSER -> WinIconBrowser(sizeDp = 16.dp)
-                            WindowType.TERMINAL -> WinIconTerminal(sizeDp = 16.dp)
-                        }
+                        WindowTypeIcon(window.type, recycleBinSize == 0, 16.dp)
                     }
                     Text(
-                        // System windows follow the current language; Notepad shows the file name.
-                        text = when (window.type) {
-                            WindowType.THIS_PC -> strings.thisPc
-                            WindowType.RECYCLE_BIN -> strings.recycleBin
-                            WindowType.CALCULATOR -> strings.calculator
-                            WindowType.SETTINGS -> strings.settings
-                            // Unsaved changes are marked like Notepad does: "• name"
-                            WindowType.NOTEPAD -> if (unsaved) "\u2022 ${window.title}" else window.title
-                            WindowType.BROWSER -> strings.browser
-                            WindowType.TERMINAL -> strings.terminal
-                        },
+                        // Unsaved changes are marked like Notepad does: "• name"
+                        text = if (unsaved) "\u2022 ${windowTitle(window, strings)}" else windowTitle(window, strings),
                         color = Color.White,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -1642,11 +1751,27 @@ fun DesktopWindowLayer(
                         contentDescription = strings.minimize,
                         onClick = onMinimize
                     )
-                    WindowCaptionButton(
-                        kind = if (window.isMaximized) CaptionButtonKind.RESTORE else CaptionButtonKind.MAXIMIZE,
-                        contentDescription = if (window.isMaximized) strings.restore else strings.maximize,
-                        onClick = onMaximizeToggle
-                    )
+                    // Hover or press and hold the maximize button for Snap layouts, as on Windows 11
+                    Box(Modifier.fillMaxHeight()) {
+                        WindowCaptionButton(
+                            kind = if (window.isMaximized) CaptionButtonKind.RESTORE else CaptionButtonKind.MAXIMIZE,
+                            contentDescription = if (window.isMaximized) strings.restore else strings.maximize,
+                            onClick = onMaximizeToggle,
+                            onHold = { snapFlyoutOpen = true }
+                        )
+                        if (snapFlyoutOpen) {
+                            androidx.compose.ui.window.Popup(
+                                alignment = Alignment.TopEnd,
+                                offset = with(density) { androidx.compose.ui.unit.IntOffset(0, 40.dp.roundToPx()) },
+                                onDismissRequest = { snapFlyoutOpen = false }
+                            ) {
+                                SnapLayoutsFlyout { layout, zone ->
+                                    snapFlyoutOpen = false
+                                    onSnap(layout, zone)
+                                }
+                            }
+                        }
+                    }
                     WindowCaptionButton(
                         kind = CaptionButtonKind.CLOSE,
                         contentDescription = strings.close,
@@ -2509,14 +2634,26 @@ enum class CaptionButtonKind { MINIMIZE, MAXIMIZE, RESTORE, CLOSE }
  * "—", "❑" and "❐", which render inconsistently between Android fonts). 46x38 dp touch target.
  */
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 fun WindowCaptionButton(
     kind: CaptionButtonKind,
     contentDescription: String,
     onClick: () -> Unit,
-    roundTopEnd: Boolean = false
+    roundTopEnd: Boolean = false,
+    /** Hovering a moment, or a long press, calls this (the maximize button's Snap layouts). */
+    onHold: (() -> Unit)? = null
 ) {
     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val hovered by interaction.collectIsHoveredAsState()
+    if (onHold != null) {
+        LaunchedEffect(hovered) {
+            if (hovered) {
+                delay(450)
+                onHold()
+            }
+        }
+    }
     val isClose = kind == CaptionButtonKind.CLOSE
     val background = when {
         isClose && pressed -> Color(0xFFC42B1C) // Windows 11 close red
@@ -2532,11 +2669,13 @@ fun WindowCaptionButton(
             .fillMaxHeight()
             .clip(shape)
             .background(background)
-            .clickable(
+            .hoverable(interaction)
+            .combinedClickable(
                 interactionSource = interaction,
                 indication = null,
                 role = androidx.compose.ui.semantics.Role.Button,
                 onClickLabel = contentDescription,
+                onLongClick = onHold,
                 onClick = onClick
             )
             .semantics { this.contentDescription = contentDescription }

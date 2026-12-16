@@ -28,6 +28,11 @@ enum class DesktopShortcut {
     LOCK,
     /** Alt+F4 */
     CLOSE_WINDOW,
+    /** Win+arrows: snap the desktop's focused window */
+    SNAP_LEFT,
+    SNAP_RIGHT,
+    SNAP_UP,
+    SNAP_DOWN,
 }
 
 /**
@@ -83,6 +88,10 @@ class ShortcutDetector {
         KeyEvent.KEYCODE_R, KeyEvent.KEYCODE_X -> DesktopShortcut.TERMINAL
         KeyEvent.KEYCODE_L -> DesktopShortcut.LOCK
         KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_Q -> DesktopShortcut.SEARCH
+        KeyEvent.KEYCODE_DPAD_LEFT -> DesktopShortcut.SNAP_LEFT
+        KeyEvent.KEYCODE_DPAD_RIGHT -> DesktopShortcut.SNAP_RIGHT
+        KeyEvent.KEYCODE_DPAD_UP -> DesktopShortcut.SNAP_UP
+        KeyEvent.KEYCODE_DPAD_DOWN -> DesktopShortcut.SNAP_DOWN
         else -> null
     }
 
@@ -102,6 +111,10 @@ object Shortcuts {
                 // An Android app in front closes like its title bar's X; the desktop closes its own window
                 val app = AppWindows.visible.value.firstOrNull { it.focused }
                 if (app != null) AppWindows.close(app.packageName) else events.tryEmit(shortcut)
+            }
+            DesktopShortcut.SNAP_LEFT, DesktopShortcut.SNAP_RIGHT, DesktopShortcut.SNAP_UP, DesktopShortcut.SNAP_DOWN -> {
+                // Only the desktop's own windows snap; an Android app in front keeps its place
+                if (AppWindows.visible.value.none { it.focused }) toDesktop(context, shortcut)
             }
             else -> toDesktop(context, shortcut)
         }
