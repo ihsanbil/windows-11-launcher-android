@@ -1,21 +1,31 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# Windows 11 Desktop — Android launcher
 
-# Run and deploy your AI Studio app
+A Windows 11 style home screen for Android tablets, by **Bilhaqtech**.
+Built with Kotlin and Jetpack Compose, tuned for the Tecno Megapad 11 (2000×1200, landscape).
 
-This contains everything you need to run your app locally.
+## Features
+- Works as the default home app: desktop, Start menu with all installed apps, taskbar with pinned apps
+- Taskbar tray: Wi-Fi, volume and battery icons, hidden-icons flyout with recently running apps
+- Notification center showing the phone's real notifications, and quick settings
+- Windows 11 lock screen and power menu (no root needed)
+- Desktop windows (This PC, Notepad, Calculator, Settings, Recycle Bin) with minimize/maximize/close
+- English and Bahasa Indonesia
 
-View your app in AI Studio: https://ai.studio/apps/3f251283-0282-4d7b-b769-9390fd92a417
+## Build
+Requires JDK 17+ and the Android SDK (API 36).
 
-## Run Locally
+```
+./gradlew testDebugUnitTest   # unit + screenshot tests
+./gradlew assembleDebug       # app/build/outputs/apk/debug/
+```
 
-**Prerequisites:**  [Android Studio](https://developer.android.com/studio)
+CI (GitHub Actions) builds a debug APK on every push; download it from the run's artifacts.
 
+## First-run permissions
+Some features need a one-time permission from Android settings: notification access, usage access
+(hidden-icons flyout), accessibility (lock / power menu), display over other apps (lock screen) and
+modify system settings (brightness). On Android 13+, a sideloaded APK must first allow
+*App info › ⋮ › Allow restricted settings*.
 
-1. Open Android Studio
-2. Select **Open** and choose the directory containing this project
-3. Allow Android Studio to fix any incompatibilities as it imports the project.
-4. Create a file named `.env` in the project directory and set `GEMINI_API_KEY` in that file to your Gemini API key (see `.env.example` for an example)
-5. Remove this line from the app's `build.gradle.kts` file: `signingConfig = signingConfigs.getByName("debugConfig")`
-6. Run the app on an emulator or physical device
+## Licenses
+The bundled web inspector (Eruda) is MIT licensed, see `app/src/main/assets/browser/NOTICE.txt`.

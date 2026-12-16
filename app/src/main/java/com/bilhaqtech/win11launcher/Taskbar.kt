@@ -1,0 +1,269 @@
+package com.bilhaqtech.win11launcher
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+/** Built-in windows that always have a taskbar button (like pinned File Explorer in Windows 11). */
+val TaskbarBuiltIns = listOf(WindowType.THIS_PC, WindowType.CALCULATOR)
+
+@Composable
+fun Taskbar(
+    openWindows: List<OpenWindow>,
+    focusedWindowId: String?,
+    pinnedApps: List<InstalledApp>,
+    isStartOpen: Boolean,
+    isQuickPanelOpen: Boolean,
+    isHiddenIconsOpen: Boolean,
+    trayStatus: TrayStatus,
+    batteryLevel: Int,
+    isCharging: Boolean,
+    time: String,
+    date: String,
+    notificationCount: Int,
+    onStart: () -> Unit,
+    onSearch: () -> Unit,
+    onBuiltIn: (WindowType) -> Unit,
+    onWindow: (String) -> Unit,
+    onLaunchApp: (InstalledApp) -> Unit,
+    onUnpinApp: (InstalledApp) -> Unit,
+    onTray: () -> Unit,
+    onHiddenIcons: () -> Unit,
+    onChevronPositioned: (centerXPx: Float) -> Unit = {},
+    modifier: Modifier = Modifier,
+) {
+    val strings = LocalStrings.current
+    // Windows of built-in types get the pinned button; anything else (Notepad files, Settings…) its own button.
+    val extraWindows = openWindows.filter { w -> w.type !in TaskbarBuiltIns }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .height(TaskbarHeight)
+            .background(Color(0xE61C2233))
+            .border(width = 0.5.dp, color = Color(0x22FFFFFF))
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(modifier = Modifier.weight(1f))
+
+        // Centered buttons (scrolls if many apps are pinned on a narrow screen)
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TaskbarButton(active = isStartOpen, description = "Start", tag = "taskbar_start_button", onClick = onStart) {
+                WinIconWindows(sizeDp = 22.dp)
+            }
+            TaskbarButton(active = false, description = strings.search, tag = "taskbar_search_button", onClick = onSearch) {
+                Icon(Icons.Default.Search, contentDescription = null, tint = Color(0xFFDCDCE6), modifier = Modifier.size(20.dp))
+            }
+            TaskbarBuiltIns.forEach { type ->
+                val window = openWindows.firstOrNull { it.type == type }
+                TaskbarButton(
+                    active = window != null && window.id == focusedWindowId && !window.isMinimized,
+                    running = window != null,
+                    description = builtInLabel(type, strings),
+                    tag = "taskbar_${type.name.lowercase()}",
+                    onClick = { onBuiltIn(type) }
+                ) { BuiltInAppIcon(type, 22.dp) }
+            }
+            pinnedApps.forEach { app ->
+                var menu by remember { mutableStateOf(false) }
+                Box {
+                    TaskbarButton(
+                        active = false,
+                        description = app.label,
+                        tag = "taskbar_app_${app.packageName}",
+                        onClick = { onLaunchApp(app) },
+                        onLongClick = { menu = true }
+                    ) { InstalledAppIcon(app, 24.dp) }
+                    DropdownMenu(
+                        expanded = menu,
+                        onDismissRequest = { menu = false },
+                        modifier = Modifier.background(Color(0xFF263048))
+                    ) {
+                        MenuEntry(app.label, { menu = false }) { onLaunchApp(app) }
+                        MenuEntry(strings.unpinFromTaskbar, { menu = false }) { onUnpinApp(app) }
+                    }
+                }
+            }
+            extraWindows.forEach { window ->
+                TaskbarButton(
+                    active = window.id == focusedWindowId && !window.isMinimized,
+                    running = true,
+                    description = window.title,
+                    tag = "taskbar_window_${window.id}",
+                    onClick = { onWindow(window.id) }
+                ) { BuiltInAppIcon(window.type, 22.dp) }
+            }
+        }
+
+        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+            // Windows 11 system tray: [^ hidden icons] [Wi-Fi  speaker  battery] [time / date  (badge)]
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                TrayHover(
+                    modifier = Modifier.onGloballyPositioned {
+                        onChevronPositioned(it.positionInRoot().x + it.size.width / 2f)
+                    },
+                    selected = isHiddenIconsOpen,
+                    description = strings.showHiddenIcons,
+                    tag = "taskbar_chevron",
+                    onClick = onHiddenIcons,
+                    horizontalPadding = 6.dp
+                ) { ChevronUpGlyph(size = 16.dp, pointDown = isHiddenIconsOpen) }
+
+                val wifiLabel = when {
+                    trayStatus.wifiConnected -> "${strings.wifi}: ${strings.connected}"
+                    trayStatus.cellularConnected -> strings.mobileData
+                    else -> strings.noInternet
+                }
+                TrayHover(
+                    selected = isQuickPanelOpen,
+                    description = "$wifiLabel, ${strings.volume} ${(trayStatus.volume * 100).toInt()}%, ${strings.battery} $batteryLevel%",
+                    tag = "taskbar_tray",
+                    onClick = onTray,
+                    horizontalPadding = 10.dp
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Box(Modifier.testTag("tray_wifi")) { WifiGlyph(trayStatus, 16.dp) }
+                        Box(Modifier.testTag("tray_volume")) { SpeakerGlyph(trayStatus.volume, trayStatus.muted, 16.dp) }
+                        Box(Modifier.testTag("tray_battery")) { BatteryGlyph(batteryLevel, isCharging, 20.dp) }
+                    }
+                }
+
+                TrayHover(
+                    selected = false,
+                    description = "$time, $date",
+                    tag = "taskbar_clock",
+                    onClick = onTray,
+                    horizontalPadding = 8.dp
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(time, color = Color.White, fontSize = 11.sp, textAlign = TextAlign.End)
+                            Text(date, color = Color.White, fontSize = 11.sp, textAlign = TextAlign.End)
+                        }
+                        if (notificationCount > 0) {
+                            Box(
+                                modifier = Modifier.size(20.dp).clip(CircleShape).background(Color(0xFF4CC2FF)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    if (notificationCount > 9) "9+" else notificationCount.toString(),
+                                    color = Color(0xFF0B1220),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrayHover(
+    selected: Boolean,
+    description: String,
+    tag: String,
+    onClick: () -> Unit,
+    horizontalPadding: androidx.compose.ui.unit.Dp,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    Box(
+        modifier = modifier
+            .height(40.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (selected) Color(0x26FFFFFF) else Color.Transparent)
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = description }
+            .testTag(tag)
+            .padding(horizontal = horizontalPadding),
+        contentAlignment = Alignment.Center
+    ) { content() }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun TaskbarButton(
+    active: Boolean,
+    description: String,
+    tag: String,
+    onClick: () -> Unit,
+    running: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(width = 44.dp, height = 40.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (active) Color(0x26FFFFFF) else Color.Transparent)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .semantics { contentDescription = description }
+            .testTag(tag),
+        contentAlignment = Alignment.Center
+    ) {
+        content()
+        if (running || active) {
+            // Windows 11 running indicator: short pill under the icon, longer and blue when focused
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 2.dp)
+                    .width(if (active) 16.dp else 6.dp)
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(if (active) Color(0xFF4CC2FF) else Color(0xFF9AA8C0))
+            )
+        }
+    }
+}

@@ -1,8 +1,0 @@
-{
-  "name": "Windows 11 Desktop",
-  "description": "Windows 11 style desktop launcher for Android (English / Bahasa Indonesia).",
-  "requestFramePermissions": [],
-  "majorCapabilities": [
-    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
-  ]
-}
