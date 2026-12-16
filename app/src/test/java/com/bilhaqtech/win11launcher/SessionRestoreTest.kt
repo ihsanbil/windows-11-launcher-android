@@ -68,4 +68,23 @@ class SessionRestoreTest {
     compose.waitForIdle()
     compose.onAllNodesWithTag("caption_close", useUnmergedTree = true).assertCountEquals(0)
   }
+
+  @Test fun portal_window_comes_back_with_its_tabs() {
+    DesktopStore(context).save(
+      snapshot(
+        listOf(
+          DesktopStore.SavedWindow(
+            OpenWindow(MAIN_BROWSER, "Portal", WindowType.BROWSER), profileId = "default",
+            tabs = listOf("https://example.com/", "https://example.org/"), pinnedTabs = 1, activeTab = 1,
+          )
+        ),
+        desktops = listOf(FIRST_DESKTOP),
+        current = FIRST_DESKTOP,
+      )
+    )
+    compose.setContent { Win11Theme { Windows11SimulatorApp() } }
+    compose.waitForIdle()
+    compose.onAllNodesWithTag("caption_close", useUnmergedTree = true).assertCountEquals(1)
+    compose.onAllNodesWithTag("profile_picker", useUnmergedTree = true).assertCountEquals(0)
+  }
 }

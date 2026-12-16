@@ -329,12 +329,15 @@ fun Windows11SimulatorApp() {
     }
 
     // Active opened window state
-    // Windows left open last time come back, so HiOS killing the launcher in the background loses nothing
-    val openWindows = remember { (saved?.windows ?: emptyList()).map { it.window }.toMutableStateList() }
-    // Built-in browser: created when its window opens, freed when it closes
-    // One browser session per window (each profile, Incognito and Guest has its own window)
-    val browserSessions = remember { mutableStateMapOf<String, BrowserSession>() }
     val browserProfiles = remember { BrowserProfiles(context) }
+    // Windows left open last time come back, so HiOS killing the launcher in the background loses nothing.
+    // A browser window whose profile is gone (or was private) stays closed.
+    val restored = remember {
+        saved?.windows.orEmpty().filter { w ->
+            w.window.type != WindowType.BROWSER || w.profileId?.let(browserProfiles::find)?.ephemeral == false
+        }
+    }
+    val openWindows = remember { restored.map { it.window }.toMutableStateList() }
     // Filled in once openWindow exists; sessions call it to open another profile's window
     val openProfileHolder = remember { arrayOf<(BrowserProfile, Boolean) -> Unit>({ _, _ -> }) }
     fun newBrowserSession(profile: BrowserProfile, fresh: Boolean) = BrowserSession(context, profile).also { s ->
@@ -342,7 +345,20 @@ fun Windows11SimulatorApp() {
         if (fresh) s.showProfilePanel = true
         if (!profile.ephemeral) browserProfiles.lastUsedId = profile.id
     }
-    var terminalSession by remember { mutableStateOf<TerminalSession?>(null) }
+    // Built-in browser: created when its window opens, freed when it closes
+    // One browser session per window (each profile, Incognito and Guest has its own window).
+    // Restored windows get theirs right away, with their tabs, so the first frame is not the profile picker.
+    val browserSessions = remember {
+        mutableStateMapOf<String, BrowserSession>().apply {
+            restored.filter { it.window.type == WindowType.BROWSER }.forEach { w ->
+                val profile = browserProfiles.find(w.profileId!!)!!
+                put(w.window.id, newBrowserSession(profile, false).also { it.restoreTabs(w.tabs, w.pinnedTabs, w.activeTab) })
+            }
+        }
+    }
+    var terminalSession by remember {
+        mutableStateOf(if (openWindows.any { it.type == WindowType.TERMINAL }) TerminalSession(context) else null)
+    }
     // The activity is going away for good: free pages, timers and the shell instead of leaking them
     DisposableEffect(Unit) {
         onDispose {
@@ -351,28 +367,17 @@ fun Windows11SimulatorApp() {
             terminalSession?.close()
         }
     }
-    var focusedWindowId by remember { mutableStateOf<String?>(null) }
+    // The top restored window on the current desktop has the focus again, so Alt+F4 and Back reach it
+    var focusedWindowId by remember {
+        mutableStateOf(openWindows.lastOrNull { it.desktopId == (saved?.currentDesktop ?: FIRST_DESKTOP) && !it.isMinimized }?.id)
+    }
     // Virtual desktops (Task View, Win+Ctrl+D): each window belongs to one; only the current one's show
-    val desktops = remember { (saved?.desktops ?: listOf(FIRST_DESKTOP)).toMutableStateList() }
+    val desktops = remember {
+        ((saved?.desktops ?: listOf(FIRST_DESKTOP)) + openWindows.map { it.desktopId }).distinct().toMutableStateList()
+    }
     var currentDesktop by remember { mutableStateOf(saved?.currentDesktop?.takeIf { it in desktops } ?: desktops.first()) }
     var nextDesktopNumber by remember {
         mutableIntStateOf((desktops.maxOfOrNull { it.drop(1).toIntOrNull() ?: 1 } ?: 1) + 1)
-    }
-    // Restored windows need their browser tabs and shell back; a browser whose profile is gone closes
-    LaunchedEffect(Unit) {
-        saved?.windows?.forEach { w ->
-            when (w.window.type) {
-                WindowType.BROWSER -> {
-                    val profile = w.profileId?.let(browserProfiles::find)?.takeUnless { it.ephemeral }
-                    if (profile == null) openWindows.removeAll { it.id == w.window.id }
-                    else browserSessions[w.window.id] = newBrowserSession(profile, false)
-                        .also { it.restoreTabs(w.tabs, w.pinnedTabs, w.activeTab) }
-                }
-                WindowType.TERMINAL -> if (terminalSession == null) terminalSession = TerminalSession(context)
-                else -> Unit
-            }
-        }
-        openWindows.forEach { if (it.desktopId !in desktops) desktops.add(it.desktopId) }
     }
     /** What to write down about the open windows; private browser windows are left out on purpose. */
     fun savedWindows(): List<DesktopStore.SavedWindow> = openWindows.mapNotNull { w ->
