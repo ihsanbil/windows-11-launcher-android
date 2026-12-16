@@ -1,5 +1,6 @@
 package com.bilhaqtech.win11launcher
 
+import androidx.compose.foundation.layout.Row
 import android.accessibilityservice.AccessibilityService
 import android.annotation.SuppressLint
 import android.app.Activity
@@ -256,12 +257,15 @@ private fun LockClock(now: Date, onDismiss: () -> Unit) {
             fontSize = 13.sp,
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 40.dp)
         )
-        Text(
-            "🔋 ${rememberBatteryPercent()}%",
-            color = Color.White,
-            fontSize = 14.sp,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(24.dp)
-        )
+        val percent = rememberBatteryPercent()
+        Row(
+            modifier = Modifier.align(Alignment.BottomEnd).padding(24.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            BatteryGlyph(percent, charging = false)
+            Text("$percent%", color = Color.White, fontSize = 14.sp)
+        }
     }
 }
 

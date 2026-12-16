@@ -33,6 +33,16 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.NoteAdd
+import androidx.compose.material.icons.outlined.PhotoSizeSelectLarge
+import androidx.compose.material.icons.outlined.Save
+import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material.icons.outlined.Wallpaper
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -1493,7 +1503,7 @@ fun RealHardwareSpecsWindow() {
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("💾", fontSize = 24.sp)
+                            Icon(Icons.Outlined.Storage, contentDescription = null, tint = Color(0xFF4CC2FF), modifier = Modifier.size(28.dp))
                             Column {
                                 Text(strings.localDisk, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                 Spacer(modifier = Modifier.height(6.dp))
@@ -1522,7 +1532,12 @@ fun RealHardwareSpecsWindow() {
                     Text(strings.systemFolders, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     HorizontalDivider(color = Color(0x228FA0B2))
 
-                    val folders = listOf(strings.folderDocuments to "📁", strings.folderDownloads to "📥", strings.folderPictures to "🖼️", strings.folderSystem to "🗄️")
+                    val folders = listOf(
+                        strings.folderDocuments to Icons.Outlined.Description,
+                        strings.folderDownloads to Icons.Outlined.FileDownload,
+                        strings.folderPictures to Icons.Outlined.Image,
+                        strings.folderSystem to Icons.Outlined.FolderOpen,
+                    )
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(2),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1539,7 +1554,7 @@ fun RealHardwareSpecsWindow() {
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(iconSymbol, fontSize = 20.sp)
+                                Icon(iconSymbol, contentDescription = null, tint = Color(0xFFFFC83D), modifier = Modifier.size(20.dp))
                                 Text(name, color = Color.White, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
@@ -1616,7 +1631,7 @@ fun RecycleBinWindowContent(
                 contentAlignment = Alignment.Center
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("🗑️", fontSize = 52.sp)
+                    WinIconRecycleBin(sizeDp = 64.dp, isEmpty = true)
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(strings.folderEmpty, color = Color(0xFF8FA0B2), fontSize = 13.sp)
                 }
@@ -1699,7 +1714,7 @@ fun NotepadWindowContent(
                                 onSave(window.associatedFileId, window.draftContent)
                             }
                         },
-                        leadingIcon = { Text("💾", fontSize = 14.sp) }
+                        leadingIcon = { Icon(Icons.Outlined.Save, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp)) }
                     )
                     DropdownMenuItem(
                         text = { Text(strings.deleteFromDesktop, color = Color(0xFFEF5350), fontSize = 12.sp) },
@@ -2103,17 +2118,17 @@ fun DesktopContextMenu(
         ) {
             Column(modifier = Modifier.padding(6.dp)) {
                 // Refresh
-                ContextMenuItem(strings.refresh, onClick = onRefreshDesktop)
+                ContextMenuItem(strings.refresh, Icons.Outlined.Refresh, onClick = onRefreshDesktop)
 
                 HorizontalDivider(color = Color(0x1AFFFFFF), modifier = Modifier.padding(vertical = 4.dp))
 
                 // New text document
-                ContextMenuItem(strings.newTextDocument, onClick = onNewNotepadFile)
+                ContextMenuItem(strings.newTextDocument, Icons.Outlined.NoteAdd, onClick = onNewNotepadFile)
 
                 HorizontalDivider(color = Color(0x1AFFFFFF), modifier = Modifier.padding(vertical = 4.dp))
 
                 // Wallpaper
-                ContextMenuItem(strings.chooseWallpaper, onClick = { showWallpaperSubMenu = !showWallpaperSubMenu })
+                ContextMenuItem(strings.chooseWallpaper, Icons.Outlined.Wallpaper, onClick = { showWallpaperSubMenu = !showWallpaperSubMenu })
                 if (showWallpaperSubMenu) {
                     Column(
                         modifier = Modifier
@@ -2130,7 +2145,7 @@ fun DesktopContextMenu(
                 }
 
                 // Icon size
-                ContextMenuItem(strings.iconSizeMenu, onClick = { showSizesSubMenu = !showSizesSubMenu })
+                ContextMenuItem(strings.iconSizeMenu, Icons.Outlined.PhotoSizeSelectLarge, onClick = { showSizesSubMenu = !showSizesSubMenu })
                 if (showSizesSubMenu) {
                     Column(
                         modifier = Modifier
@@ -2150,17 +2165,18 @@ fun DesktopContextMenu(
 }
 
 @Composable
-fun ContextMenuItem(label: String, onClick: () -> Unit) {
-    Text(
-        text = label,
-        color = Color.White,
-        fontSize = 11.sp,
+fun ContextMenuItem(label: String, icon: ImageVector, onClick: () -> Unit) {
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(4.dp))
             .clickable { onClick() }
-            .padding(vertical = 8.dp, horizontal = 10.dp)
-    )
+            .padding(vertical = 8.dp, horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+        Text(text = label, color = Color.White, fontSize = 11.sp, modifier = Modifier.padding(start = 10.dp))
+    }
 }
 
 @Composable

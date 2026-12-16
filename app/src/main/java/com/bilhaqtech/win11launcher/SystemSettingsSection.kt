@@ -1,5 +1,10 @@
 package com.bilhaqtech.win11launcher
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.size
 import android.provider.Settings
 import android.content.Intent
 import android.Manifest
@@ -136,7 +141,10 @@ fun SystemIntegrationSettings() {
     SettingsCard {
         Text(strings.powerButtonHint, color = Muted, fontSize = 10.sp)
         if (powerEnabled) {
-            Text("✓ ${strings.enabled}", color = Color(0xFF6CCB5F), fontSize = 12.sp)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = Color(0xFF6CCB5F), modifier = Modifier.size(14.dp))
+                Text(strings.enabled, color = Color(0xFF6CCB5F), fontSize = 12.sp)
+            }
         } else {
             Text(strings.restrictedSettingsHint, color = Color(0xFF7F8BA3), fontSize = 10.sp)
             PermissionRow(strings.powerButtonEnable, strings.allow) { PowerActions.openAccessibilitySettings(context) }
@@ -198,11 +206,11 @@ private fun AppWindowsSettings(titleBarsEnabled: Boolean) {
 private fun StatusLine(label: String, ok: Boolean, value: String) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(label, color = Color.White, fontSize = 11.sp)
-        Text(
-            (if (ok) "✓ " else "• ") + value,
-            color = if (ok) Color(0xFF6CCB5F) else Color(0xFFFFB454),
-            fontSize = 11.sp
-        )
+        val color = if (ok) Color(0xFF6CCB5F) else Color(0xFFFFB454)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            Icon(if (ok) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline, contentDescription = null, tint = color, modifier = Modifier.size(13.dp))
+            Text(value, color = color, fontSize = 11.sp)
+        }
     }
 }
 

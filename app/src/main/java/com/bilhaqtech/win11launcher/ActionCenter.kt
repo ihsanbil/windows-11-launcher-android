@@ -20,6 +20,21 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
+import androidx.compose.material.icons.outlined.AirplanemodeActive
+import androidx.compose.material.icons.outlined.Bluetooth
+import androidx.compose.material.icons.outlined.BrightnessMedium
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.FlashlightOn
+import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.outlined.ScreenLockRotation
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Wifi
+import androidx.compose.material.icons.outlined.WifiOff
+import androidx.compose.material3.Icon
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
@@ -150,15 +165,15 @@ fun ActionCenter(
         // ---------- Quick settings ----------
         Column(modifier = Modifier.fillMaxWidth().panel().padding(14.dp)) {
             val tiles = buildList {
-                add(QuickTile(strings.wifi, "📶", state.wifiEnabled, sub = if (state.wifiConnected) strings.connected else null) {
+                add(QuickTile(strings.wifi, if (state.wifiEnabled) Icons.Outlined.Wifi else Icons.Outlined.WifiOff, state.wifiEnabled, sub = if (state.wifiConnected) strings.connected else null) {
                     controls.openWifi(activity)
                 })
-                add(QuickTile(strings.bluetooth, "🅱️", state.bluetoothEnabled) { controls.openBluetooth(activity) })
-                add(QuickTile(strings.airplaneMode, "✈️", state.airplaneMode) { controls.openAirplane(activity) })
-                if (state.hasFlashlight) add(QuickTile(strings.flashlight, "🔦", torchOn) { controls.setFlashlight(!torchOn) })
-                add(QuickTile(strings.doNotDisturb, "🌙", state.doNotDisturb) { controls.toggleDoNotDisturb(activity) })
-                add(QuickTile(strings.rotationLock, "🔒", state.rotationLocked) { controls.toggleRotationLock(activity) })
-                add(QuickTile(strings.nightLight, "☀️", nightLightEnabled) { onNightLightToggle(!nightLightEnabled) })
+                add(QuickTile(strings.bluetooth, Icons.Outlined.Bluetooth, state.bluetoothEnabled) { controls.openBluetooth(activity) })
+                add(QuickTile(strings.airplaneMode, Icons.Outlined.AirplanemodeActive, state.airplaneMode) { controls.openAirplane(activity) })
+                if (state.hasFlashlight) add(QuickTile(strings.flashlight, Icons.Outlined.FlashlightOn, torchOn) { controls.setFlashlight(!torchOn) })
+                add(QuickTile(strings.doNotDisturb, Icons.Outlined.DarkMode, state.doNotDisturb) { controls.toggleDoNotDisturb(activity) })
+                add(QuickTile(strings.rotationLock, Icons.Outlined.ScreenLockRotation, state.rotationLocked) { controls.toggleRotationLock(activity) })
+                add(QuickTile(strings.nightLight, Icons.Outlined.LightMode, nightLightEnabled) { onNightLightToggle(!nightLightEnabled) })
             }
             tiles.chunked(3).forEach { row ->
                 Row(
@@ -172,7 +187,7 @@ fun ActionCenter(
 
             // Brightness
             var brightness by remember { mutableFloatStateOf(state.brightness) }
-            SliderRow("🔆", brightness, tag = "brightness_slider") {
+            SliderRow(Icons.Outlined.BrightnessMedium, strings.brightness, brightness, tag = "brightness_slider") {
                 brightness = it
                 controls.setBrightness(activity, it)
             }
@@ -186,7 +201,7 @@ fun ActionCenter(
             }
             // Volume
             var volume by remember { mutableFloatStateOf(state.volume) }
-            SliderRow("🔊", volume, tag = "volume_slider") {
+            SliderRow(Icons.AutoMirrored.Outlined.VolumeUp, strings.volume, volume, tag = "volume_slider") {
                 volume = it
                 controls.setVolume(it)
             }
@@ -197,16 +212,19 @@ fun ActionCenter(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    "${if (isCharging) "🔌" else "🔋"} $batteryPercent%",
-                    color = Color.White,
-                    fontSize = 12.sp,
-                    modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable { controls.openBattery(activity) }.padding(6.dp)
-                )
-                Text(
-                    "⚙️",
-                    fontSize = 16.sp,
-                    modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable { controls.openSystemSettings(activity) }.padding(6.dp)
+                Row(
+                    modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable { controls.openBattery(activity) }.padding(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    BatteryGlyph(batteryPercent, isCharging)
+                    Text("$batteryPercent%", color = Color.White, fontSize = 12.sp)
+                }
+                Icon(
+                    Icons.Outlined.Settings,
+                    contentDescription = strings.settings,
+                    tint = Color.White,
+                    modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable { controls.openSystemSettings(activity) }.padding(6.dp).size(18.dp)
                 )
             }
         }
@@ -215,7 +233,7 @@ fun ActionCenter(
 
 private class QuickTile(
     val label: String,
-    val symbol: String,
+    val icon: ImageVector,
     val on: Boolean,
     val sub: String? = null,
     val onClick: () -> Unit,
@@ -234,7 +252,8 @@ private fun QuickTileView(tile: QuickTile, modifier: Modifier) {
                 .testTag("tile_${tile.label}"),
             contentAlignment = Alignment.Center
         ) {
-            Text(tile.symbol, fontSize = 16.sp)
+            // Like Windows: a dark glyph on the accent colour when on, a white one when off
+            Icon(tile.icon, contentDescription = null, tint = if (tile.on) Color(0xFF0B1220) else Color.White, modifier = Modifier.size(18.dp))
         }
         Spacer(Modifier.height(4.dp))
         Text(tile.label, color = Color.White, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -243,9 +262,9 @@ private fun QuickTileView(tile: QuickTile, modifier: Modifier) {
 }
 
 @Composable
-private fun SliderRow(symbol: String, value: Float, tag: String, onChange: (Float) -> Unit) {
+private fun SliderRow(icon: ImageVector, label: String, value: Float, tag: String, onChange: (Float) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(symbol, fontSize = 14.sp, modifier = Modifier.width(28.dp))
+        Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.padding(end = 10.dp).size(18.dp))
         WinSlider(value = value, onValueChange = onChange, modifier = Modifier.weight(1f).testTag(tag))
     }
 }
@@ -324,9 +343,9 @@ private fun NotificationBody(n: WinNotification, onOpen: () -> Unit, onDismiss: 
             Text(n.appLabel, color = Muted, fontSize = 10.sp, modifier = Modifier.weight(1f), maxLines = 1)
             Text(strings.timeAgo(n.postTime), color = Muted, fontSize = 10.sp)
             if (onDismiss != null && n.clearable) {
-                Text(
-                    "✕", color = Muted, fontSize = 11.sp,
-                    modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable(onClick = onDismiss).padding(horizontal = 4.dp)
+                Icon(
+                    Icons.Outlined.Close, contentDescription = strings.close, tint = Muted,
+                    modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable(onClick = onDismiss).padding(2.dp).size(14.dp)
                 )
             }
         }
