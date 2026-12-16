@@ -164,6 +164,8 @@ object HomeEvents {
     val openUrl = kotlinx.coroutines.flow.MutableSharedFlow<String>(replay = 1, extraBufferCapacity = 1)
     /** Android's shade was pulled down on the desktop (or the top edge swiped): show ours instead. */
     val openNotifications = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    /** Android's Recents was opened on the desktop: show Task View instead. */
+    val openTaskView = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 }
 
 // Height of the simulated Windows taskbar.
@@ -265,6 +267,7 @@ fun Windows11SimulatorApp() {
     // Overlay indicators
     var isStartMenuOpen by remember { mutableStateOf(false) }
     var isActionCenterOpen by remember { mutableStateOf(false) }
+    var isTaskViewOpen by remember { mutableStateOf(false) }
     var isHiddenIconsOpen by remember { mutableStateOf(false) }
     var chevronCenterPx by remember { mutableStateOf(Float.NaN) }
     val trayStatus = rememberTrayStatus()
@@ -474,11 +477,20 @@ fun Windows11SimulatorApp() {
     // like a real home screen (use Start > Power to sign out).
     BackHandler {
         when {
+            isTaskViewOpen -> isTaskViewOpen = false
             isStartMenuOpen -> isStartMenuOpen = false
             isActionCenterOpen -> isActionCenterOpen = false
             isHiddenIconsOpen -> isHiddenIconsOpen = false
             showContextMenu -> showContextMenu = false
             focusedWindowId != null -> closeWindow(focusedWindowId!!)
+        }
+    }
+    LaunchedEffect(Unit) {
+        HomeEvents.openTaskView.collect {
+            isTaskViewOpen = true
+            isStartMenuOpen = false
+            isActionCenterOpen = false
+            isHiddenIconsOpen = false
         }
     }
     LaunchedEffect(Unit) {
@@ -490,6 +502,7 @@ fun Windows11SimulatorApp() {
     }
     LaunchedEffect(Unit) {
         HomeEvents.homePressed.collect {
+            isTaskViewOpen = false
             isStartMenuOpen = false
             isActionCenterOpen = false
             isHiddenIconsOpen = false
@@ -790,6 +803,37 @@ fun Windows11SimulatorApp() {
             }
         }
 
+        // Task View (replaces Android's Recents on the desktop); the taskbar stays on top of it
+        if (isTaskViewOpen) {
+            val runningApps = runningAppPackages.mapNotNull { pkg -> installedApps.firstOrNull { it.packageName == pkg } }
+            val items = openWindows.map { TaskViewItem.Desktop(it) } + runningApps.map { TaskViewItem.App(it) }
+            val focusedKey = visibleAppWindows.firstOrNull { it.focused }?.let { "a:" + it.packageName }
+                ?: focusedWindowId?.let { "w:$it" }
+            TaskView(
+                items = items,
+                focusedKey = focusedKey,
+                onOpen = { item ->
+                    isTaskViewOpen = false
+                    when (item) {
+                        is TaskViewItem.Desktop -> {
+                            val i = openWindows.indexOfFirst { it.id == item.window.id }
+                            if (i != -1 && openWindows[i].isMinimized) openWindows[i] = openWindows[i].copy(isMinimized = false)
+                            focusWindow(item.window.id)
+                        }
+                        is TaskViewItem.App -> launchApp(item.app)
+                    }
+                },
+                onClose = { item ->
+                    when (item) {
+                        is TaskViewItem.Desktop -> closeWindow(item.window.id)
+                        is TaskViewItem.App -> AppWindows.close(item.app.packageName)
+                    }
+                },
+                onDismiss = { isTaskViewOpen = false },
+                modifier = Modifier.padding(bottom = TaskbarHeight)
+            )
+        }
+
         // 4. Taskbar (centered buttons, running windows, system tray)
         Taskbar(
             openWindows = openWindows,
@@ -834,6 +878,13 @@ fun Windows11SimulatorApp() {
                 isHiddenIconsOpen = false
             },
             onChevronPositioned = { chevronCenterPx = it },
+            isTaskViewOpen = isTaskViewOpen,
+            onTaskView = {
+                isTaskViewOpen = !isTaskViewOpen
+                isStartMenuOpen = false
+                isActionCenterOpen = false
+                isHiddenIconsOpen = false
+            },
             onHiddenIcons = {
                 isHiddenIconsOpen = !isHiddenIconsOpen
                 isStartMenuOpen = false

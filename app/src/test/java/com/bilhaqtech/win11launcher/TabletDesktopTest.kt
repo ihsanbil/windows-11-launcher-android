@@ -60,6 +60,24 @@ class TabletDesktopTest {
   }
 
   @Test
+  fun task_view_lists_windows_and_switches() {
+    composeTestRule.setContent { Win11Theme { Windows11SimulatorApp() } }
+    composeTestRule.onNodeWithTag("taskbar_this_pc").performClick()
+    composeTestRule.onNodeWithTag("taskbar_terminal").performClick()
+    composeTestRule.onNodeWithTag("taskbar_task_view").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("task_view").assertIsDisplayed()
+    composeTestRule.onAllNodesWithTag("task_card").assertCountEquals(2)
+    composeTestRule.onRoot().captureRoboImage(filePath = "build/screenshots/megapad11_task_view.png")
+
+    // × closes a window, tapping a card switches to it and leaves Task View
+    composeTestRule.onAllNodesWithTag("task_card_close")[1].performClick()
+    composeTestRule.onAllNodesWithTag("task_card").assertCountEquals(1)
+    composeTestRule.onAllNodesWithTag("task_card")[0].performClick()
+    composeTestRule.onAllNodesWithTag("task_view").assertCountEquals(0)
+  }
+
+  @Test
   fun night_light_does_not_block_touches() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     DesktopStore(context)

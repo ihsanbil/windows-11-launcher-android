@@ -26,9 +26,29 @@ object ShadeGuard {
     private const val PREFS = "win11_shade"
     private const val KEY_ENABLED = "replace_shade"
 
+    private const val KEY_RECENTS = "replace_recents"
+
     /** Set by the desktop activity (onStart / onStop). */
     @Volatile
     var desktopVisible = false
+        set(v) {
+            field = v
+            if (!v) stoppedAt = SystemClock.uptimeMillis()
+        }
+
+    // Opening Recents stops the desktop activity a moment before the event arrives
+    @Volatile
+    private var stoppedAt = 0L
+    private var lastRecentsAt = 0L
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+
+    private fun onDesktop() = desktopVisible || SystemClock.uptimeMillis() - stoppedAt < 2_500
+
+    fun isRecentsReplaced(context: Context): Boolean =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(KEY_RECENTS, true)
+
+    fun setRecentsReplaced(context: Context, on: Boolean) =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_RECENTS, on).apply()
 
     /** The power menu (opened from Start › Power) is a System UI window too: leave it alone. */
     @Volatile
@@ -44,6 +64,7 @@ object ShadeGuard {
     fun onPowerMenuOpened() { powerMenuAt = SystemClock.uptimeMillis() }
 
     fun onEvent(service: AccessibilityService, event: AccessibilityEvent) {
+        if (replaceRecents(service, event)) return
         if (!desktopVisible || !isEnabled(service)) return
         // Window list changes carry no package; state changes must come from System UI
         val pkg = event.packageName?.toString().orEmpty()
@@ -56,6 +77,26 @@ object ShadeGuard {
         lastClosedAt = now
         closeShade(service)
         HomeEvents.openNotifications.tryEmit(Unit)
+    }
+
+    /**
+     * Android's Recents (swipe up and hold, or the Recents key) opened from the desktop: leave it
+     * and show Task View instead. Recents comes from System UI or the system launcher's quickstep.
+     */
+    private fun replaceRecents(service: AccessibilityService, event: AccessibilityEvent): Boolean {
+        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return false
+        val pkg = event.packageName?.toString().orEmpty()
+        if (pkg == service.packageName) return false
+        val cls = event.className?.toString().orEmpty()
+        if (!cls.contains("Recents", ignoreCase = true) && !cls.contains("Overview", ignoreCase = true)) return false
+        if (!onDesktop() || !isRecentsReplaced(service)) return false
+        val now = SystemClock.uptimeMillis()
+        if (now - lastRecentsAt < 800) return true
+        lastRecentsAt = now
+        service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+        // After Recents has gone, so the desktop is in front again
+        main.postDelayed({ HomeEvents.openTaskView.tryEmit(Unit) }, 300)
+        return true
     }
 
     /** A System UI window reaching from the top edge down over a good part of the screen. */

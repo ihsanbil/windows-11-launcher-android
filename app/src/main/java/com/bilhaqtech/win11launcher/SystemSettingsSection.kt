@@ -110,7 +110,24 @@ fun SystemIntegrationSettings() {
                 modifier = Modifier.testTag("shade_switch")
             )
         }
-        if (replaceShade && !powerEnabled) {
+        var replaceRecents by remember { mutableStateOf(ShadeGuard.isRecentsReplaced(context)) }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(strings.recentsEnable, color = Color.White, fontSize = 12.sp)
+                Text(strings.recentsHint, color = Muted, fontSize = 10.sp)
+            }
+            Switch(
+                checked = replaceRecents,
+                onCheckedChange = { on -> replaceRecents = on; ShadeGuard.setRecentsReplaced(context, on) },
+                colors = SwitchDefaults.colors(checkedTrackColor = Accent),
+                modifier = Modifier.testTag("recents_switch")
+            )
+        }
+        if ((replaceShade || replaceRecents) && !powerEnabled) {
             PermissionRow(strings.powerButtonEnable, strings.allow) { PowerActions.openAccessibilitySettings(context) }
         }
     }

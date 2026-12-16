@@ -73,6 +73,8 @@ fun Taskbar(
     onTray: () -> Unit,
     onHiddenIcons: () -> Unit,
     onChevronPositioned: (centerXPx: Float) -> Unit = {},
+    isTaskViewOpen: Boolean = false,
+    onTaskView: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val strings = LocalStrings.current
@@ -102,6 +104,9 @@ fun Taskbar(
             }
             TaskbarButton(active = false, description = strings.search, tag = "taskbar_search_button", onClick = onSearch) {
                 Icon(Icons.Default.Search, contentDescription = null, tint = Color(0xFFDCDCE6), modifier = Modifier.size(20.dp))
+            }
+            TaskbarButton(active = isTaskViewOpen, description = strings.taskView, tag = "taskbar_task_view", onClick = onTaskView) {
+                TaskViewGlyph()
             }
             TaskbarBuiltIns.forEach { type ->
                 val window = openWindows.firstOrNull { it.type == type }
