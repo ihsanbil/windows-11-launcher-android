@@ -1,6 +1,8 @@
 package com.bilhaqtech.win11launcher.browser
 
 import android.accounts.Account
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.CommonStatusCodes
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -39,8 +41,14 @@ object GoogleAuth {
         class Token(val accessToken: String) : Outcome
         /** Google needs to show its account picker / consent screen. */
         class NeedsUser(val intent: PendingIntent) : Outcome
-        class Failed(val message: String) : Outcome
+        /** [notConfigured]: Google rejected this app (no OAuth client for its package and signing key). */
+        class Failed(val message: String, val notConfigured: Boolean = false) : Outcome
     }
+
+    private fun failure(e: Throwable): Outcome.Failed = Outcome.Failed(
+        e.message ?: e.javaClass.simpleName,
+        notConfigured = (e as? ApiException)?.statusCode == CommonStatusCodes.DEVELOPER_ERROR,
+    )
 
     /** Asks for a token; returns [Outcome.NeedsUser] when the user must pick an account or agree. */
     fun authorize(context: Context, email: String?, onResult: (Outcome) -> Unit) {
@@ -58,15 +66,15 @@ object GoogleAuth {
                         else -> onResult(Outcome.Failed("No access token"))
                     }
                 }
-                .addOnFailureListener { onResult(Outcome.Failed(it.message ?: it.javaClass.simpleName)) }
-        }.onFailure { onResult(Outcome.Failed(it.message ?: it.javaClass.simpleName)) }
+                .addOnFailureListener { onResult(failure(it)) }
+        }.onFailure { onResult(failure(it)) }
     }
 
     /** Reads the result of the consent screen started from [Outcome.NeedsUser]. */
     fun resultFromIntent(context: Context, data: Intent?): Outcome = runCatching {
         val r = Identity.getAuthorizationClient(context).getAuthorizationResultFromIntent(data)
         r.accessToken?.let { Outcome.Token(it) } ?: Outcome.Failed("No access token")
-    }.getOrElse { Outcome.Failed(it.message ?: it.javaClass.simpleName) }
+    }.getOrElse { failure(it) }
 
     /** Withdraws the browser's access to the account (sign out). */
     fun revoke(context: Context, email: String) {

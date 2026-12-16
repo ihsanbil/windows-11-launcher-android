@@ -27,6 +27,8 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 import androidx.core.graphics.drawable.toBitmap
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.abs
@@ -63,6 +65,38 @@ object AppWindows {
         _running.value = _running.value - packageName
         _visible.value = _visible.value.filterNot { it.packageName == packageName }
     }
+
+    private var lastPrune = 0L
+
+    /**
+     * Drops taskbar entries of apps that quit on their own (their last activity was destroyed).
+     * Needs usage access; without it a quit app stays on the taskbar until closed there.
+     */
+    fun pruneExited(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        val background = _running.value.filter { pkg -> _visible.value.none { it.packageName == pkg } }
+        if (background.isEmpty()) return
+        val now = System.currentTimeMillis()
+        if (now - lastPrune < 2000) return
+        lastPrune = now
+        if (!RecentAppsProvider.hasUsageAccess(context)) return
+        val usm = context.getSystemService(UsageStatsManager::class.java) ?: return
+        val events = runCatching { usm.queryEvents(now - 6 * 3600_000L, now) }.getOrNull() ?: return
+        val last = mutableMapOf<String, Int>()
+        val e = UsageEvents.Event()
+        while (events.getNextEvent(e)) {
+            if (e.packageName in background && e.eventType in LIFECYCLE) last[e.packageName] = e.eventType
+        }
+        last.filterValues { it == ACTIVITY_DESTROYED }.keys.forEach { markClosed(it) }
+    }
+
+    private val LIFECYCLE = setOf(
+        UsageEvents.Event.ACTIVITY_RESUMED, UsageEvents.Event.ACTIVITY_PAUSED,
+        UsageEvents.Event.ACTIVITY_STOPPED, ACTIVITY_DESTROYED,
+    )
+
+    /** UsageEvents.Event.ACTIVITY_DESTROYED: reported to apps with usage access, but not in the public SDK. */
+    private const val ACTIVITY_DESTROYED = 24
 
     /** Clears everything (service stopped). */
     internal fun reset() {
@@ -131,6 +165,7 @@ class WindowCaptionController(private val service: AccessibilityService) {
     }
 
     fun destroy() {
+        handler.removeCallbacks(recheck)
         captions.values.toList().forEach { removeCaption(it) }
         captions.clear()
         AppWindows.reset()
@@ -141,11 +176,21 @@ class WindowCaptionController(private val service: AccessibilityService) {
         return m.widthPixels to m.heightPixels
     }
 
+    private val recheck = Runnable { refresh() }
+
     private fun refresh() {
         val (dw, dh) = displaySize()
-        val windows = runCatching { service.windows }.getOrNull().orEmpty()
-        val apps = windows.mapNotNull { w -> toAppWindow(w, dw, dh) }
+        val windows = runCatching { service.windows }.getOrNull().orEmpty().sortedByDescending { it.layer }
+        val apps = mutableListOf<AppWindowInfo>()
+        for (w in windows) {
+            if (w.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
+            toAppWindow(w, dw, dh)?.let { apps += it }
+            // Anything under a full-screen window (the desktop included) is not seen, so it gets no bar
+            val b = Rect().also { w.getBoundsInScreen(it) }
+            if (AppWindows.isFullscreen(b, dw, dh)) break
+        }
         AppWindows.update(apps)
+        AppWindows.pruneExited(service)
         val ids = apps.map { it.windowId }.toSet()
         captions.keys.filter { it !in ids }.forEach { id -> captions.remove(id)?.let { removeCaption(it) } }
         // Only the topmost window per app gets a bar (dialogs of the same app share it)
@@ -154,6 +199,9 @@ class WindowCaptionController(private val service: AccessibilityService) {
             caption.info = info
             layoutCaption(caption)
         }
+        // Apps that quit on their own may not send a last window event: look again while a bar is up
+        handler.removeCallbacks(recheck)
+        if (captions.isNotEmpty()) handler.postDelayed(recheck, 1500)
     }
 
     private fun toAppWindow(w: AccessibilityWindowInfo, dw: Int, dh: Int): AppWindowInfo? {

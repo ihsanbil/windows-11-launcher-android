@@ -1,5 +1,8 @@
 package com.bilhaqtech.win11launcher
 
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -134,6 +137,7 @@ class MainActivity : ComponentActivity() {
     private val keyboardGuard by lazy { HardwareKeyboardGuard(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        CrashLog.install(this)
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         hideSystemBars()
@@ -326,6 +330,23 @@ fun Windows11SimulatorApp() {
     val visibleAppWindows by AppWindows.visible.collectAsState()
     var nightLightEnabled by remember { mutableStateOf(saved?.nightLightEnabled ?: false) }
     var isShuttingDown by remember { mutableStateOf(false) }
+
+    // While another launcher is the home app, Home (and Android after any crash) goes back to it:
+    // ask to become the default, and check again each time the desktop comes back
+    var isDefaultHome by remember { mutableStateOf(HomeRole.isDefault(context)) }
+    var homeBannerHidden by remember { mutableStateOf(false) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                isDefaultHome = HomeRole.isDefault(context)
+                // Back on the desktop: forget apps that quit while we were away
+                AppWindows.pruneExited(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     // Desktop interaction
     var showContextMenu by remember { mutableStateOf(false) }
@@ -1140,6 +1161,15 @@ fun Windows11SimulatorApp() {
                 onDismiss = { showContextMenu = false }
             )
         }
+
+        if (!isDefaultHome && !homeBannerHidden && !isShuttingDown) {
+            DefaultHomeBanner(
+                onSetDefault = { HomeRole.request(context) },
+                onLater = { homeBannerHidden = true },
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 24.dp)
+            )
+        }
+        PermissionGuideDialog()
 
         pendingClose?.let { id ->
             val w = openWindows.firstOrNull { it.id == id }
@@ -2230,6 +2260,30 @@ fun SettingsWindowContent(
             }
         }
 
+        // Last crash, if the desktop closed on its own: shown so it can be copied and reported
+        val crashContext = LocalContext.current
+        var crash by remember { mutableStateOf(CrashLog.read(crashContext)) }
+        crash?.let { report ->
+            val clipboard = LocalClipboardManager.current
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color(0x33EF5350))
+                    .testTag("crash_report")
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(strings.crashTitle, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text(strings.crashHint, color = Color(0xFFD0D0D0), fontSize = 11.sp)
+                Text(report.lineSequence().take(8).joinToString("\n"), color = Color(0xFFB4BED0), fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GuideButton(strings.copyReport, primary = true, tag = "crash_copy") { clipboard.setText(AnnotatedString(report)) }
+                    GuideButton(strings.dismiss, primary = false, tag = "crash_dismiss") { CrashLog.clear(crashContext); crash = null }
+                }
+            }
+        }
+
         // Default home app
         Text(strings.defaultLauncher, color = Color(0xFF00ADEF), fontSize = 13.sp, fontWeight = FontWeight.Bold)
         Text(strings.defaultLauncherHint, color = Color(0xFF8FA0B2), fontSize = 11.sp)
@@ -2680,29 +2734,7 @@ fun WindowCaptionButton(
 }
 
 /** Opens Android's "default home app" chooser (role request on Android 10+, settings page otherwise). */
-fun requestDefaultHomeApp(context: Context) {
-    val activity = context as? Activity
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && activity != null) {
-        val roleManager = context.getSystemService(android.app.role.RoleManager::class.java)
-        if (roleManager != null && roleManager.isRoleAvailable(android.app.role.RoleManager.ROLE_HOME) &&
-            !roleManager.isRoleHeld(android.app.role.RoleManager.ROLE_HOME)
-        ) {
-            runCatching {
-                activity.startActivityForResult(
-                    roleManager.createRequestRoleIntent(android.app.role.RoleManager.ROLE_HOME), 1001
-                )
-                return
-            }
-        }
-    }
-    runCatching {
-        context.startActivity(Intent(android.provider.Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    }.onFailure {
-        runCatching {
-            context.startActivity(Intent(android.provider.Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        }
-    }
-}
+fun requestDefaultHomeApp(context: Context) = HomeRole.request(context)
 
 /** True for a Notepad window whose text differs from its saved file. */
 fun OpenWindow.isUnsaved(files: List<DesktopFile>): Boolean =

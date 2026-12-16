@@ -1,6 +1,8 @@
 package com.bilhaqtech.win11launcher
 
 import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.test.assertCountEquals
@@ -144,6 +146,39 @@ class TabletDesktopTest {
     composeTestRule.onRoot().performMouseInput { rightClick(Offset(800f, 500f)) }
     composeTestRule.waitForIdle()
     composeTestRule.onAllNodesWithText("Refresh").assertCountEquals(1)
+  }
+
+  @Test
+  fun desktop_asks_to_become_the_default_home_app() {
+    var asked = false
+    var hidden by androidx.compose.runtime.mutableStateOf(false)
+    composeTestRule.setContent {
+      Win11Theme {
+        if (!hidden) DefaultHomeBanner(onSetDefault = { asked = true }, onLater = { hidden = true })
+      }
+    }
+    composeTestRule.onNodeWithTag("default_home_banner").assertIsDisplayed()
+    composeTestRule.onRoot().captureRoboImage("build/screenshots/default_home_banner.png")
+    composeTestRule.onNodeWithTag("default_home_set", useUnmergedTree = true).performClick()
+    composeTestRule.runOnIdle { assert(asked) }
+    composeTestRule.onNodeWithTag("default_home_later", useUnmergedTree = true).performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onAllNodesWithTag("default_home_banner").assertCountEquals(0)
+  }
+
+  @Test
+  fun sideloaded_install_explains_restricted_settings_before_opening_them() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    composeTestRule.setContent { Win11Theme { Windows11SimulatorApp() } }
+    composeTestRule.runOnIdle { PermissionGuide.request(context, SystemAccess.NOTIFICATIONS) }
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("permission_guide").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("guide_app_info").assertIsDisplayed()
+    captureScreenRoboImage("build/screenshots/permission_guide.png")
+    composeTestRule.onNodeWithTag("guide_continue").performClick()
+    composeTestRule.waitForIdle()
+    composeTestRule.onAllNodesWithTag("permission_guide").assertCountEquals(0)
+    PermissionGuide.pending.value = null
   }
 
   @Test

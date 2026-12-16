@@ -1547,8 +1547,10 @@ private fun ProfilePanel(session: BrowserSession, strings: BrowserStrings) {
     val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
         when (val outcome = GoogleAuth.resultFromIntent(context, result.data)) {
             is GoogleAuth.Outcome.Token -> session.onSignedIn(outcome.accessToken)
-            is GoogleAuth.Outcome.Failed ->
-                if (result.resultCode != android.app.Activity.RESULT_CANCELED) Toast.makeText(context, strings.signInFailed, Toast.LENGTH_SHORT).show()
+            is GoogleAuth.Outcome.Failed -> when {
+                outcome.notConfigured -> Toast.makeText(context, strings.signInNotConfigured, Toast.LENGTH_LONG).show()
+                result.resultCode != android.app.Activity.RESULT_CANCELED -> Toast.makeText(context, strings.signInFailed, Toast.LENGTH_SHORT).show()
+            }
             else -> Unit
         }
     }
@@ -1559,8 +1561,11 @@ private fun ProfilePanel(session: BrowserSession, strings: BrowserStrings) {
                 is GoogleAuth.Outcome.NeedsUser -> runCatching {
                     consent.launch(IntentSenderRequest.Builder(outcome.intent.intentSender).build())
                 }
-                is GoogleAuth.Outcome.Failed ->
-                    Toast.makeText(context, strings.signInFailed + ": " + outcome.message, Toast.LENGTH_LONG).show()
+                is GoogleAuth.Outcome.Failed -> Toast.makeText(
+                    context,
+                    if (outcome.notConfigured) strings.signInNotConfigured else strings.signInFailed + ": " + outcome.message,
+                    Toast.LENGTH_LONG
+                ).show()
             }
         }
     }

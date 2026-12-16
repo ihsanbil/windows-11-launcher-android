@@ -133,7 +133,7 @@ fun SystemIntegrationSettings() {
             )
         }
         if ((replaceShade || replaceRecents) && !powerEnabled) {
-            PermissionRow(strings.powerButtonEnable, strings.allow) { PowerActions.openAccessibilitySettings(context) }
+            PermissionRow(strings.powerButtonEnable, strings.allow) { PermissionGuide.request(context, SystemAccess.ACCESSIBILITY) }
         }
     }
 
@@ -147,7 +147,7 @@ fun SystemIntegrationSettings() {
             }
         } else {
             Text(strings.restrictedSettingsHint, color = Color(0xFF7F8BA3), fontSize = 10.sp)
-            PermissionRow(strings.powerButtonEnable, strings.allow) { PowerActions.openAccessibilitySettings(context) }
+            PermissionRow(strings.powerButtonEnable, strings.allow) { PermissionGuide.request(context, SystemAccess.ACCESSIBILITY) }
         }
     }
 }
@@ -194,7 +194,7 @@ private fun AppWindowsSettings(titleBarsEnabled: Boolean) {
         StatusLine(strings.titleBarsStatus, titleBarsEnabled, if (titleBarsEnabled) strings.enabled else strings.notActive)
         if (!titleBarsEnabled) {
             Text(strings.restrictedSettingsHint, color = Color(0xFF7F8BA3), fontSize = 10.sp)
-            PermissionRow(strings.titleBarsHint, strings.allow) { PowerActions.openAccessibilitySettings(context) }
+            PermissionRow(strings.titleBarsHint, strings.allow) { PermissionGuide.request(context, SystemAccess.ACCESSIBILITY) }
         }
         PermissionRow(strings.testWindow, strings.open) {
             WindowMode.start(context, Intent(Settings.ACTION_SETTINGS), forceWindow = true)

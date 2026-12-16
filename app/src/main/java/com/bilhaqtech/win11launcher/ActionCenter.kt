@@ -143,7 +143,7 @@ fun ActionCenter(
                     Text(strings.restrictedSettingsHint, color = Color(0xFF7F8BA3), fontSize = 10.sp)
                     Spacer(Modifier.height(10.dp))
                     AccentButton(strings.allow, Modifier.testTag("grant_notifications")) {
-                        NotificationHub.requestAccess(context)
+                        PermissionGuide.request(context, SystemAccess.NOTIFICATIONS)
                     }
                 }
                 notifications.isEmpty() -> Text(
