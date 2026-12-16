@@ -19,6 +19,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
 import android.provider.Settings
+import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -461,6 +462,15 @@ class WinPowerService : AccessibilityService() {
                 ShadeGuard.onEvent(this, event)
             }
         }
+    }
+
+    private val shortcuts = ShortcutDetector()
+
+    /** Windows shortcuts from a hardware keyboard, wherever the user is (needs key filtering on). */
+    override fun onKeyEvent(event: KeyEvent): Boolean {
+        val result = shortcuts.onKey(event)
+        result.shortcut?.let { Shortcuts.run(this, it) }
+        return result.consume
     }
 
     override fun onInterrupt() = Unit

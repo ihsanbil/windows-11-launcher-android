@@ -150,6 +150,17 @@ class MainActivity : ComponentActivity() {
         handleViewIntent(intent)
     }
 
+    // Without the accessibility service, shortcuts still work while the desktop has the keyboard
+    private val shortcutKeys = ShortcutDetector()
+
+    // Activity.dispatchKeyEvent is public API; androidx's ComponentActivity only marks its own override restricted
+    @android.annotation.SuppressLint("RestrictedApi")
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        val result = shortcutKeys.onKey(event)
+        result.shortcut?.let { Shortcuts.run(this, it) }
+        return result.consume || super.dispatchKeyEvent(event)
+    }
+
     /** Links opened from other apps (when this is the default browser) open in the built-in browser. */
     private fun handleViewIntent(intent: Intent?) {
         val data = intent?.data ?: return
@@ -324,6 +335,8 @@ fun Windows11SimulatorApp() {
         }
     }
     var focusedWindowId by remember { mutableStateOf<String?>(null) }
+    // Windows hidden by Win+D, shown again by the next Win+D
+    var restoreAfterShowDesktop by remember { mutableStateOf(emptyList<String>()) }
 
     // Overlay indicators
     var isStartMenuOpen by remember { mutableStateOf(false) }
@@ -596,6 +609,54 @@ fun Windows11SimulatorApp() {
             isStartMenuOpen = false
             isActionCenterOpen = false
             isHiddenIconsOpen = false
+        }
+    }
+    LaunchedEffect(Unit) {
+        Shortcuts.events.collect { shortcut ->
+            fun closeMenus() {
+                isStartMenuOpen = false
+                isActionCenterOpen = false
+                isHiddenIconsOpen = false
+                isTaskViewOpen = false
+                showContextMenu = false
+            }
+            when (shortcut) {
+                DesktopShortcut.START -> {
+                    val open = !isStartMenuOpen
+                    closeMenus()
+                    startMenuFocusSearch = false
+                    isStartMenuOpen = open
+                }
+                DesktopShortcut.SEARCH -> {
+                    closeMenus()
+                    startMenuFocusSearch = true
+                    isStartMenuOpen = true
+                }
+                DesktopShortcut.SHOW_DESKTOP -> {
+                    // Like Windows: a second Win+D brings the windows back
+                    closeMenus()
+                    val anyShown = openWindows.any { !it.isMinimized }
+                    if (anyShown) {
+                        restoreAfterShowDesktop = openWindows.filter { !it.isMinimized }.map { it.id }
+                        openWindows.replaceAll { it.copy(isMinimized = true) }
+                        focusedWindowId = null
+                    } else {
+                        openWindows.replaceAll { if (it.id in restoreAfterShowDesktop) it.copy(isMinimized = false) else it }
+                        focusedWindowId = openWindows.lastOrNull { !it.isMinimized }?.id
+                        restoreAfterShowDesktop = emptyList()
+                    }
+                }
+                DesktopShortcut.FILE_EXPLORER -> { closeMenus(); openWindow(WindowType.THIS_PC, null, strings.fileExplorer) }
+                DesktopShortcut.TASK_VIEW -> { val open = !isTaskViewOpen; closeMenus(); isTaskViewOpen = open }
+                DesktopShortcut.ACTION_CENTER -> { val open = !isActionCenterOpen; closeMenus(); isActionCenterOpen = open }
+                DesktopShortcut.SETTINGS -> { closeMenus(); openWindow(WindowType.SETTINGS, null, strings.settings) }
+                DesktopShortcut.TERMINAL -> { closeMenus(); openWindow(WindowType.TERMINAL, null, strings.terminal) }
+                DesktopShortcut.CLOSE_WINDOW -> {
+                    if (isStartMenuOpen || isActionCenterOpen || isTaskViewOpen) closeMenus()
+                    else focusedWindowId?.let(requestClose)
+                }
+                DesktopShortcut.LOCK -> Unit // handled by the accessibility service; nothing to show without it
+            }
         }
     }
     LaunchedEffect(Unit) {

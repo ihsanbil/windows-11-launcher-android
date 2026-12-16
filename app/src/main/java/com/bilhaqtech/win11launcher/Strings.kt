@@ -234,9 +234,16 @@ val EnglishStrings = Strings(
         - Edit, View and status bar work like on Windows. Ctrl+S saves, Ctrl+Z undoes.
         - A dot before the file name means unsaved changes; closing asks before discarding them.
 
-        THIS PC
-        - Shows the tablet's model, chipset, RAM and storage.
-        - Documents, Downloads, Pictures and System open in the tablet's own apps.
+        FILE EXPLORER (THIS PC)
+        - Browse the tablet's folders; create, rename, delete, cut, copy and paste files.
+        - Double-tap a file to open it in its app. Long-press or right-click for more.
+        - Asks once for "All files access".
+
+        KEYBOARD SHORTCUTS
+        - Win: Start. Win+S: search. Win+D: show desktop. Win+E: File Explorer.
+        - Win+Tab or Alt+Tab: Task View. Win+A or Win+N: quick settings and notifications.
+        - Win+I: Settings. Win+R: Terminal. Win+L: lock. Alt+F4: close the window.
+        - In other apps too once the title bar service (accessibility) is on.
 
         PORTAL
         - The built-in web browser: tabs, groups, profiles, Google sign-in and sync, translate, Task Manager.
@@ -446,9 +453,16 @@ val IndonesianStrings = Strings(
         - Menu Edit, Tampilan, dan bilah status berfungsi seperti di Windows. Ctrl+S menyimpan, Ctrl+Z membatalkan.
         - Titik sebelum nama file berarti ada perubahan yang belum disimpan; saat ditutup akan ditanya dulu.
 
-        PC INI
-        - Menampilkan model, chipset, RAM, dan penyimpanan tablet.
-        - Dokumen, Unduhan, Gambar, dan Sistem dibuka di aplikasi bawaan tablet.
+        FILE EXPLORER (PC INI)
+        - Jelajahi folder tablet; buat, ganti nama, hapus, potong, salin, dan tempel file.
+        - Ketuk dua kali file untuk membukanya di aplikasinya. Tekan lama atau klik kanan untuk menu lain.
+        - Meminta "Akses semua file" sekali.
+
+        SHORTCUT KEYBOARD
+        - Win: Start. Win+S: cari. Win+D: tampilkan desktop. Win+E: File Explorer.
+        - Win+Tab atau Alt+Tab: Tampilan Tugas. Win+A atau Win+N: pengaturan cepat dan notifikasi.
+        - Win+I: Pengaturan. Win+R: Terminal. Win+L: kunci. Alt+F4: tutup jendela.
+        - Juga di aplikasi lain setelah layanan title bar (aksesibilitas) aktif.
 
         PORTAL
         - Browser bawaan: tab, grup, profil, masuk dan sinkron Google, terjemahan, Pengelola Tugas.

@@ -1,4 +1,4 @@
 <resources>
     <string name="app_name">Windows 11 Desktop</string>
-    <string name="power_service_description">Adds the Windows 11 title bar (minimize, maximize, close) to app windows and lets the Start menu power button lock the screen or open the power menu. It only looks at which apps have windows open and where their title bar buttons are; nothing is saved or sent anywhere.</string>
+    <string name="power_service_description">Adds the Windows 11 title bar (minimize, maximize, close) to app windows and lets the Start menu power button lock the screen or open the power menu. With a keyboard connected it also answers Windows shortcuts (Win, Win+D, Win+E, Alt+F4 and others) in every app. It only looks at which apps have windows open, where their title bar buttons are, and whether a pressed key is one of those shortcuts; other keys pass straight through, and nothing is saved or sent anywhere.</string>
 </resources>
