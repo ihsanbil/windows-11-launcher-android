@@ -75,6 +75,8 @@ import java.text.SimpleDateFormat
 import java.util.*
 
 class MainActivity : ComponentActivity() {
+    private val keyboardGuard by lazy { HardwareKeyboardGuard(this) }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -84,6 +86,18 @@ class MainActivity : ComponentActivity() {
                 Windows11SimulatorApp()
             }
         }
+        keyboardGuard.attach()
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        keyboardGuard.refresh() // Bluetooth keyboard connected / disconnected
+        hideSystemBars()
+    }
+
+    override fun onDestroy() {
+        keyboardGuard.detach()
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -95,7 +109,10 @@ class MainActivity : ComponentActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         // Some OEM skins (e.g. HiOS on Tecno tablets) bring the bars back after dialogs/toasts.
-        if (hasFocus) hideSystemBars()
+        if (hasFocus) {
+            hideSystemBars()
+            keyboardGuard.refresh()
+        }
     }
 
     // Full-screen desktop: the simulated taskbar replaces the system navigation bar.
@@ -1009,7 +1026,6 @@ fun DesktopWindowLayer(
         Modifier
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-            .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
             .padding(bottom = TaskbarHeight) // leave space for taskbar
     } else {
         Modifier
