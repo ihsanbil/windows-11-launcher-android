@@ -204,6 +204,8 @@ fun Windows11SimulatorApp() {
     var isHiddenIconsOpen by remember { mutableStateOf(false) }
     var chevronCenterPx by remember { mutableStateOf(Float.NaN) }
     val trayStatus = rememberTrayStatus()
+    val runningAppPackages by AppWindows.running.collectAsState()
+    val visibleAppWindows by AppWindows.visible.collectAsState()
     var nightLightEnabled by remember { mutableStateOf(saved?.nightLightEnabled ?: false) }
     var isShuttingDown by remember { mutableStateOf(false) }
 
@@ -652,6 +654,8 @@ fun Windows11SimulatorApp() {
             openWindows = openWindows,
             focusedWindowId = focusedWindowId,
             pinnedApps = pinnedTaskbar.mapNotNull { appsByKey[it] },
+            runningApps = runningAppPackages.mapNotNull { pkg -> installedApps.firstOrNull { it.packageName == pkg } },
+            activeAppPackage = visibleAppWindows.firstOrNull()?.packageName,
             isStartOpen = isStartMenuOpen,
             isQuickPanelOpen = isActionCenterOpen,
             isHiddenIconsOpen = isHiddenIconsOpen,
@@ -677,6 +681,12 @@ fun Windows11SimulatorApp() {
             onWindow = toggleWindowFromTaskbar,
             onLaunchApp = launchApp,
             onUnpinApp = { pinnedTaskbar.remove(it.key) },
+            onRunningApp = { app ->
+                // Like Windows: clicking the active app minimizes it, otherwise brings it to the front
+                if (visibleAppWindows.firstOrNull()?.packageName == app.packageName) AppWindows.minimize(context)
+                else launchApp(app)
+            },
+            onCloseApp = { app -> AppWindows.close(app.packageName) },
             onTray = {
                 isActionCenterOpen = !isActionCenterOpen
                 isStartMenuOpen = false

@@ -212,6 +212,8 @@ class TabletDesktopTest {
     composeTestRule.onNode(hasText("Settings") and hasAnyAncestor(hasTestTag("start_menu"))).performClick()
     composeTestRule.onNodeWithTag("caption_maximize").performClick()
     composeTestRule.onNodeWithTag("lockscreen_switch").assertExists()
+    composeTestRule.onNodeWithTag("window_mode_switch").assertExists()
+    composeTestRule.onNodeWithText("App windows").assertExists()
     composeTestRule.onRoot().captureRoboImage(filePath = "build/screenshots/megapad11_settings_full.png")
   }
 
@@ -278,5 +280,27 @@ class TabletDesktopTest {
       }
     }
     composeTestRule.onRoot().captureRoboImage(filePath = "build/screenshots/tray_glyphs.png")
+  }
+
+  @Test
+  fun running_android_apps_appear_on_taskbar() {
+    installFakeApps("YouTube", "WhatsApp")
+    composeTestRule.setContent { Win11Theme { Windows11SimulatorApp() } }
+    composeTestRule.waitForIdle()
+    AppWindows.update(
+      listOf(
+        AppWindowInfo(7, "com.fake.youtube", "YouTube", android.graphics.Rect(300, 150, 1500, 900), focused = true, fullscreen = false),
+        AppWindowInfo(8, "com.fake.whatsapp", "WhatsApp", android.graphics.Rect(400, 200, 1600, 950), focused = false, fullscreen = false),
+      )
+    )
+    composeTestRule.waitUntil(5_000) {
+      composeTestRule.onAllNodesWithTag("taskbar_app_com.fake.youtube").fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule.onNodeWithTag("taskbar_app_com.fake.whatsapp").assertExists()
+    composeTestRule.onRoot().captureRoboImage(filePath = "build/screenshots/megapad11_taskbar_running.png")
+    AppWindows.markClosed("com.fake.youtube")
+    AppWindows.markClosed("com.fake.whatsapp")
+    composeTestRule.waitForIdle()
+    composeTestRule.onAllNodesWithTag("taskbar_app_com.fake.youtube").assertCountEquals(0)
   }
 }

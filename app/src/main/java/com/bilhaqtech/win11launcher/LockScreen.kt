@@ -429,17 +429,33 @@ class LockScreenBootReceiver : BroadcastReceiver() {
  * Android only lets an accessibility service lock the screen or open the power menu. This service
  * reads no screen content and receives no events; it exists solely for the Start menu power button.
  */
+/**
+ * Accessibility service behind the Windows features that need to see or act outside the launcher:
+ * the Windows 11 title bar on every app window, and Start menu lock / power actions.
+ */
 class WinPowerService : AccessibilityService() {
+    lateinit var captions: WindowCaptionController
+        private set
+
     override fun onServiceConnected() {
+        captions = WindowCaptionController(this)
         instance = this
+        captions.onWindowsChanged()
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
+        if (::captions.isInitialized) captions.destroy()
         instance = null
         return super.onUnbind(intent)
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        when (event?.eventType) {
+            AccessibilityEvent.TYPE_WINDOWS_CHANGED,
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> if (::captions.isInitialized) captions.onWindowsChanged()
+        }
+    }
+
     override fun onInterrupt() = Unit
 
     companion object {

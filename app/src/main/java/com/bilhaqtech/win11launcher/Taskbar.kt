@@ -51,6 +51,8 @@ fun Taskbar(
     openWindows: List<OpenWindow>,
     focusedWindowId: String?,
     pinnedApps: List<InstalledApp>,
+    runningApps: List<InstalledApp>,
+    activeAppPackage: String?,
     isStartOpen: Boolean,
     isQuickPanelOpen: Boolean,
     isHiddenIconsOpen: Boolean,
@@ -66,6 +68,8 @@ fun Taskbar(
     onWindow: (String) -> Unit,
     onLaunchApp: (InstalledApp) -> Unit,
     onUnpinApp: (InstalledApp) -> Unit,
+    onRunningApp: (InstalledApp) -> Unit,
+    onCloseApp: (InstalledApp) -> Unit,
     onTray: () -> Unit,
     onHiddenIcons: () -> Unit,
     onChevronPositioned: (centerXPx: Float) -> Unit = {},
@@ -108,25 +112,30 @@ fun Taskbar(
                     onClick = { onBuiltIn(type) }
                 ) { BuiltInAppIcon(type, 22.dp) }
             }
+            val runningPackages = runningApps.map { it.packageName }.toSet()
             pinnedApps.forEach { app ->
-                var menu by remember { mutableStateOf(false) }
-                Box {
-                    TaskbarButton(
-                        active = false,
-                        description = app.label,
-                        tag = "taskbar_app_${app.packageName}",
-                        onClick = { onLaunchApp(app) },
-                        onLongClick = { menu = true }
-                    ) { InstalledAppIcon(app, 24.dp) }
-                    DropdownMenu(
-                        expanded = menu,
-                        onDismissRequest = { menu = false },
-                        modifier = Modifier.background(Color(0xFF263048))
-                    ) {
-                        MenuEntry(app.label, { menu = false }) { onLaunchApp(app) }
-                        MenuEntry(strings.unpinFromTaskbar, { menu = false }) { onUnpinApp(app) }
-                    }
-                }
+                AppTaskbarButton(
+                    app = app,
+                    running = app.packageName in runningPackages,
+                    active = app.packageName == activeAppPackage,
+                    pinned = true,
+                    onClick = { if (app.packageName in runningPackages) onRunningApp(app) else onLaunchApp(app) },
+                    onUnpin = { onUnpinApp(app) },
+                    onClose = { onCloseApp(app) },
+                )
+            }
+            // Android apps open right now (as windows) that are not pinned
+            val pinnedPackages = pinnedApps.map { it.packageName }.toSet()
+            runningApps.filter { it.packageName !in pinnedPackages }.distinctBy { it.packageName }.forEach { app ->
+                AppTaskbarButton(
+                    app = app,
+                    running = true,
+                    active = app.packageName == activeAppPackage,
+                    pinned = false,
+                    onClick = { onRunningApp(app) },
+                    onUnpin = {},
+                    onClose = { onCloseApp(app) },
+                )
             }
             extraWindows.forEach { window ->
                 TaskbarButton(
@@ -200,6 +209,39 @@ fun Taskbar(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun AppTaskbarButton(
+    app: InstalledApp,
+    running: Boolean,
+    active: Boolean,
+    pinned: Boolean,
+    onClick: () -> Unit,
+    onUnpin: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val strings = LocalStrings.current
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        TaskbarButton(
+            active = active,
+            running = running,
+            description = app.label,
+            tag = "taskbar_app_${app.packageName}",
+            onClick = onClick,
+            onLongClick = { menu = true }
+        ) { InstalledAppIcon(app, 24.dp) }
+        DropdownMenu(
+            expanded = menu,
+            onDismissRequest = { menu = false },
+            modifier = Modifier.background(Color(0xFF263048))
+        ) {
+            MenuEntry(app.label, { menu = false }, action = onClick)
+            if (pinned) MenuEntry(strings.unpinFromTaskbar, { menu = false }, action = onUnpin)
+            if (running) MenuEntry(strings.closeWindow, { menu = false }, color = Color(0xFFFF8A80), action = onClose)
         }
     }
 }

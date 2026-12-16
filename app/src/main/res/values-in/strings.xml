@@ -1,4 +1,4 @@
 <resources>
     <string name="app_name">Desktop Windows 11</string>
-    <string name="power_service_description">Membuat tombol daya di menu Start bisa mengunci layar dan membuka menu daya (mulai ulang / matikan). Layanan ini tidak membaca atau mengumpulkan apa pun dari layar Anda.</string>
+    <string name="power_service_description">Menambahkan title bar Windows 11 (minimize, maximize, close) ke jendela aplikasi, dan membuat tombol daya di menu Start bisa mengunci layar atau membuka menu daya. Layanan ini hanya melihat aplikasi mana yang sedang terbuka dan letak tombol title bar-nya; tidak ada yang disimpan atau dikirim ke mana pun.</string>
 </resources>

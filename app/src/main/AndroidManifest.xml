@@ -96,7 +96,7 @@
             </intent-filter>
         </receiver>
 
-        <!-- Start menu power button (lock / restart / shut down). Reads no screen content. -->
+        <!-- Windows 11 title bars on app windows + Start menu power button (lock / restart / shut down) -->
         <service
             android:name=".WinPowerService"
             android:exported="false"

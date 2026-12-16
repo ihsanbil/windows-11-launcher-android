@@ -1,0 +1,107 @@
+package com.bilhaqtech.win11launcher
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Rect
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.View
+import androidx.test.core.app.ApplicationProvider
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [36], qualifiers = "w1333dp-h800dp-land-hdpi")
+class AppWindowsTest {
+
+  @After fun clear() {
+    AppWindows.running.value.forEach { AppWindows.markClosed(it) }
+  }
+
+  @Test
+  fun cascade_keeps_windows_on_screen_above_taskbar() {
+    val step = 48
+    val first = WindowMode.cascadeBounds(2000, 1200, 72, index = 0, step = step)
+    val second = WindowMode.cascadeBounds(2000, 1200, 72, index = 1, step = step)
+    assertEquals(1200, first.width())
+    assertEquals(first.left + step, second.left)
+    assertEquals(first.top + step, second.top)
+    for (i in 0 until 40) {
+      val r = WindowMode.cascadeBounds(2000, 1200, 72, index = i, step = step)
+      assertTrue("window $i: $r", r.left >= 0 && r.top >= 0 && r.right <= 2000 && r.bottom <= 1200 - 72)
+    }
+  }
+
+  @Test
+  fun recognises_android_caption_buttons() {
+    assertTrue(SystemCaptionButton.CLOSE.matches("com.android.systemui:id/close_window", null))
+    assertTrue(SystemCaptionButton.MAXIMIZE.matches("android:id/maximize_window", null))
+    assertTrue(SystemCaptionButton.MAXIMIZE.matches(null, "Maximize"))
+    assertTrue(SystemCaptionButton.CLOSE.matches(null, "Tutup"))
+    assertFalse(SystemCaptionButton.CLOSE.matches("com.app:id/closed_captions", "Closed captions"))
+    assertFalse(SystemCaptionButton.MINIMIZE.matches(null, "Close"))
+  }
+
+  @Test
+  fun running_apps_stay_until_closed() {
+    val w = AppWindowInfo(1, "com.fake.youtube", "YouTube", Rect(100, 100, 900, 700), focused = true, fullscreen = false)
+    AppWindows.update(listOf(w))
+    AppWindows.update(emptyList()) // minimized: off screen but still running
+    assertEquals(listOf("com.fake.youtube"), AppWindows.running.value)
+    AppWindows.markClosed("com.fake.youtube")
+    assertTrue(AppWindows.running.value.isEmpty())
+    assertTrue(AppWindows.isFullscreen(Rect(0, 0, 2000, 1200), 2000, 1200))
+    assertFalse(AppWindows.isFullscreen(Rect(400, 100, 1600, 900), 2000, 1200))
+  }
+
+  private fun captionView(maximized: Boolean, calls: MutableList<String>): Win11CaptionView {
+    val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+    val view = Win11CaptionView(context)
+    view.bind("YouTube – Home", null, maximized, true, object : Win11CaptionView.Listener {
+      override fun onMinimize() { calls += "min" }
+      override fun onMaximize() { calls += "max" }
+      override fun onClose() { calls += "close" }
+      override fun onInteraction() = Unit
+      override fun onDrag(fromX: Float, fromY: Float, toX: Float, toY: Float) { calls += "drag" }
+    })
+    view.measure(View.MeasureSpec.makeMeasureSpec(1200, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(48, View.MeasureSpec.EXACTLY))
+    view.layout(0, 0, 1200, 48)
+    return view
+  }
+
+  private fun tap(view: View, x: Float) {
+    val t = SystemClock.uptimeMillis()
+    view.onTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, x, 20f, 0))
+    view.onTouchEvent(MotionEvent.obtain(t, t + 50, MotionEvent.ACTION_UP, x, 20f, 0))
+  }
+
+  @Test
+  fun caption_buttons_and_rendering() {
+    val calls = mutableListOf<String>()
+    val view = captionView(maximized = false, calls)
+    val button = 46 * view.resources.displayMetrics.density
+    tap(view, 1200 - button / 2) // close
+    tap(view, 1200 - button * 1.5f) // maximize
+    tap(view, 1200 - button * 2.5f) // minimize
+    assertEquals(listOf("close", "max", "min"), calls)
+
+    for (max in listOf(false, true)) {
+      val v = captionView(max, mutableListOf())
+      val bmp = Bitmap.createBitmap(1200, 48, Bitmap.Config.ARGB_8888)
+      v.draw(Canvas(bmp))
+      File("build/screenshots").mkdirs()
+      File("build/screenshots/caption_${if (max) "maximized" else "window"}.png").outputStream().use {
+        bmp.compress(Bitmap.CompressFormat.PNG, 100, it)
+      }
+    }
+  }
+}

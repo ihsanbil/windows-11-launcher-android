@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Used only for Start menu power actions (lock screen / power menu). Receives no events and
-     cannot read window content. -->
+<!-- Windows features outside the launcher: Windows 11 title bars on app windows (needs the list of
+     windows and their caption buttons) and Start menu lock / power actions. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
-    android:accessibilityEventTypes="typeAnnouncement"
+    android:accessibilityEventTypes="typeWindowsChanged|typeWindowStateChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
-    android:canRetrieveWindowContent="false"
+    android:accessibilityFlags="flagRetrieveInteractiveWindows|flagReportViewIds"
+    android:canPerformGestures="true"
+    android:canRetrieveWindowContent="true"
     android:description="@string/power_service_description"
-    android:notificationTimeout="1000" />
+    android:notificationTimeout="100" />

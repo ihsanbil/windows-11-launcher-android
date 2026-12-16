@@ -1,5 +1,7 @@
 package com.bilhaqtech.win11launcher
 
+import android.provider.Settings
+import android.content.Intent
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -55,6 +57,8 @@ fun SystemIntegrationSettings() {
     }
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
+    AppWindowsSettings(powerEnabled)
+
     Text(strings.lockScreenTitle, color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
     SettingsCard {
         Row(
@@ -96,6 +100,68 @@ fun SystemIntegrationSettings() {
             Text(strings.restrictedSettingsHint, color = Color(0xFF7F8BA3), fontSize = 10.sp)
             PermissionRow(strings.powerButtonEnable, strings.allow) { PowerActions.openAccessibilitySettings(context) }
         }
+    }
+}
+
+@Composable
+private fun AppWindowsSettings(titleBarsEnabled: Boolean) {
+    val strings = LocalStrings.current
+    val context = LocalContext.current
+    var openInWindows by remember { mutableStateOf(WindowMode.isOpenInWindowsEnabled(context)) }
+    var freeform by remember { mutableStateOf(WindowMode.status(context)) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            freeform = WindowMode.status(context)
+            delay(1500)
+        }
+    }
+
+    Text(strings.appWindowsTitle, color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+    SettingsCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(strings.openInWindows, color = Color.White, fontSize = 12.sp)
+                Text(strings.openInWindowsHint, color = Muted, fontSize = 10.sp)
+            }
+            Switch(
+                checked = openInWindows,
+                onCheckedChange = { on ->
+                    openInWindows = on
+                    WindowMode.setOpenInWindows(context, on)
+                },
+                colors = SwitchDefaults.colors(checkedTrackColor = Accent),
+                modifier = Modifier.testTag("window_mode_switch")
+            )
+        }
+        StatusLine(strings.freeformStatus, freeform.ready, if (freeform.ready) strings.enabled else strings.notActive)
+        if (!freeform.ready || !freeform.forceResizable) {
+            Text(strings.freeformSteps, color = Muted, fontSize = 10.sp)
+            PermissionRow(strings.freeformStatus, strings.developerOptions) { WindowMode.openDeveloperOptions(context) }
+        }
+        StatusLine(strings.titleBarsStatus, titleBarsEnabled, if (titleBarsEnabled) strings.enabled else strings.notActive)
+        if (!titleBarsEnabled) {
+            Text(strings.restrictedSettingsHint, color = Color(0xFF7F8BA3), fontSize = 10.sp)
+            PermissionRow(strings.titleBarsHint, strings.allow) { PowerActions.openAccessibilitySettings(context) }
+        }
+        PermissionRow(strings.testWindow, strings.open) {
+            WindowMode.start(context, Intent(Settings.ACTION_SETTINGS), forceWindow = true)
+        }
+    }
+}
+
+@Composable
+private fun StatusLine(label: String, ok: Boolean, value: String) {
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, color = Color.White, fontSize = 11.sp)
+        Text(
+            (if (ok) "✓ " else "• ") + value,
+            color = if (ok) Color(0xFF6CCB5F) else Color(0xFFFFB454),
+            fontSize = 11.sp
+        )
     }
 }
 

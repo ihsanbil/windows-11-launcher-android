@@ -61,14 +61,14 @@ object AppsRepository {
             .toList()
     }
 
-    fun launch(context: Context, app: InstalledApp): Boolean = runCatching {
+    /** Opens the app; as a window when "Open apps in windows" is on and freeform is available. */
+    fun launch(context: Context, app: InstalledApp): Boolean {
         val intent = Intent(Intent.ACTION_MAIN)
             .addCategory(Intent.CATEGORY_LAUNCHER)
             .setComponent(ComponentName(app.packageName, app.activityName))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-        context.startActivity(intent)
-        true
-    }.getOrDefault(false)
+        return WindowMode.start(context, intent)
+    }
 
     fun openAppInfo(context: Context, app: InstalledApp) {
         runCatching {
