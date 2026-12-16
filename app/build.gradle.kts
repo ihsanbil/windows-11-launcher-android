@@ -67,6 +67,7 @@ dependencies {
   implementation(libs.androidx.compose.ui.graphics)
   implementation(libs.androidx.core.ktx)
   implementation(libs.androidx.webkit)
+  implementation(libs.play.services.auth)
   implementation(libs.kotlinx.coroutines.android)
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.test.core)

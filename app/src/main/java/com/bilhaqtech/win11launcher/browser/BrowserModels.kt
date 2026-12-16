@@ -2,7 +2,8 @@ package com.bilhaqtech.win11launcher.browser
 
 import java.net.URLEncoder
 
-data class Bookmark(val title: String, val url: String)
+/** [added] (epoch ms) lets sync tell a re-added favorite from one deleted on another device. */
+data class Bookmark(val title: String, val url: String, val added: Long = 0L)
 
 data class HistoryEntry(val title: String, val url: String, val time: Long)
 

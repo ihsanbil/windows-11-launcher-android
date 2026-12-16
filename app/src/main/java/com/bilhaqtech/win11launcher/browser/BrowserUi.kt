@@ -8,6 +8,7 @@ import android.view.ViewGroup
 import android.webkit.WebChromeClient
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
@@ -20,6 +21,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -56,6 +58,11 @@ import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Cloud
+import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -157,12 +164,6 @@ private val TextSecondary = Color(0xFFCFCFCF)
 private val Muted = Color(0xFF9D9D9D)
 private val Accent = Color(0xFF4CC2FF)
 private val Line = Color(0x14FFFFFF)
-
-/** Avatar colours for the local profile. */
-val ProfileColors = listOf(
-    Color(0xFF4CC2FF), Color(0xFF6CCB5F), Color(0xFFFFB900), Color(0xFFFF8C64),
-    Color(0xFFE3008C), Color(0xFFB4A0FF), Color(0xFF00B7C3), Color(0xFF9D9D9D),
-)
 
 private enum class SidePanel { FAVORITES, HISTORY, EXTENSIONS, SOURCE, PROFILE }
 
@@ -603,26 +604,31 @@ private fun prettyUrl(url: String) = url.removePrefix("https://").removeSuffix("
 
 @Composable
 private fun ProfileButton(session: BrowserSession, strings: BrowserStrings, selected: Boolean, onClick: () -> Unit) {
-    val p = session.profile
     HoverBox(selected = selected, onClick = onClick, modifier = Modifier.size(34.dp).semantics { contentDescription = strings.profile }.testTag("browser_profile")) {
-        ProfileAvatar(p, 22.dp)
+        AccountAvatar(session, 22.dp)
+        // Small sync status dot, like desktop browsers show on the profile button
+        val dot = when {
+            session.account == null -> null
+            session.syncState == BrowserSession.SyncState.ERROR || session.syncState == BrowserSession.SyncState.NEEDS_SIGN_IN -> Color(0xFFFFB454)
+            else -> null
+        }
+        if (dot != null) Box(Modifier.align(Alignment.BottomEnd).padding(5.dp).size(7.dp).clip(CircleShape).background(dot))
     }
 }
 
 @Composable
-private fun ProfileAvatar(p: BrowserProfile, size: Dp) {
-    if (p.isSet) {
-        Box(
-            Modifier.size(size).clip(CircleShape).background(ProfileColors[p.color.coerceIn(0, ProfileColors.lastIndex)]),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(p.initial, color = Color(0xFF111111), fontSize = (size.value * 0.48f).sp, fontWeight = FontWeight.SemiBold)
+private fun AccountAvatar(session: BrowserSession, size: Dp) {
+    val account = session.account
+    val photo = session.accountPhoto
+    when {
+        account != null && photo != null ->
+            Image(photo.asImageBitmap(), null, Modifier.size(size).clip(CircleShape))
+        account != null -> Box(Modifier.size(size).clip(CircleShape).background(Accent), contentAlignment = Alignment.Center) {
+            Text(account.initial, color = Color(0xFF111111), fontSize = (size.value * 0.48f).sp, fontWeight = FontWeight.SemiBold)
         }
-    } else {
-        Box(
-            Modifier.size(size).clip(CircleShape).border(1.dp, Muted, CircleShape),
-            contentAlignment = Alignment.Center
-        ) { Icon(Icons.Outlined.Person, null, tint = TextSecondary, modifier = Modifier.size(size * 0.7f)) }
+        else -> Box(Modifier.size(size).clip(CircleShape).border(1.dp, Muted, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(Icons.Outlined.Person, null, tint = TextSecondary, modifier = Modifier.size(size * 0.7f))
+        }
     }
 }
 
@@ -1085,15 +1091,32 @@ private fun SourcePanel(source: String) {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Profile (local) with backup / restore
+// Google account, sync, backup / restore
 // ---------------------------------------------------------------------------------------------
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ProfilePanel(session: BrowserSession, strings: BrowserStrings) {
     val context = LocalContext.current
-    var name by remember { mutableStateOf(session.profile.name) }
-    var color by remember { mutableIntStateOf(session.profile.color) }
+    val consent = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        when (val outcome = GoogleAuth.resultFromIntent(context, result.data)) {
+            is GoogleAuth.Outcome.Token -> session.onSignedIn(outcome.accessToken)
+            is GoogleAuth.Outcome.Failed ->
+                if (result.resultCode != android.app.Activity.RESULT_CANCELED) Toast.makeText(context, strings.signInFailed, Toast.LENGTH_SHORT).show()
+            else -> Unit
+        }
+    }
+    val signIn = {
+        GoogleAuth.authorize(context, session.account?.email) { outcome ->
+            when (outcome) {
+                is GoogleAuth.Outcome.Token -> session.onSignedIn(outcome.accessToken)
+                is GoogleAuth.Outcome.NeedsUser -> runCatching {
+                    consent.launch(IntentSenderRequest.Builder(outcome.intent.intentSender).build())
+                }
+                is GoogleAuth.Outcome.Failed ->
+                    Toast.makeText(context, strings.signInFailed + ": " + outcome.message, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
     val backup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         val ok = runCatching {
@@ -1105,48 +1128,77 @@ private fun ProfilePanel(session: BrowserSession, strings: BrowserStrings) {
         if (uri == null) return@rememberLauncherForActivityResult
         val text = runCatching { context.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() } }.getOrNull()
         val ok = text != null && session.importData(text)
-        if (ok) { name = session.profile.name; color = session.profile.color }
         Toast.makeText(context, if (ok) strings.restoreDone else strings.restoreFailed, Toast.LENGTH_SHORT).show()
     }
+
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+        val account = session.account
         Row(verticalAlignment = Alignment.CenterVertically) {
-            ProfileAvatar(BrowserProfile(name.ifBlank { session.profile.name }, color), 52.dp)
-            Column(Modifier.padding(start = 14.dp)) {
-                Text(session.profile.name.ifBlank { strings.profileGuest }, color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                Text(strings.profile, color = Muted, fontSize = 11.sp)
+            AccountAvatar(session, 52.dp)
+            Column(Modifier.padding(start = 14.dp).weight(1f)) {
+                Text(
+                    account?.name?.ifBlank { null } ?: account?.email ?: strings.profileGuest,
+                    color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis
+                )
+                if (account != null) Text(account.email, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        Spacer(Modifier.height(18.dp))
-        Box(
-            Modifier.fillMaxWidth().height(34.dp).clip(RoundedCornerShape(6.dp)).background(FieldBg)
-                .border(1.dp, FieldBorder, RoundedCornerShape(6.dp)).padding(horizontal = 10.dp),
-            contentAlignment = Alignment.CenterStart
-        ) {
-            if (name.isEmpty()) Text(strings.profileNameHint, color = Muted, fontSize = 13.sp)
-            BasicTextField(
-                value = name, onValueChange = { name = it.take(40) }, singleLine = true,
-                textStyle = TextStyle(color = TextPrimary, fontSize = 13.sp), cursorBrush = SolidColor(Accent),
-                modifier = Modifier.fillMaxWidth().testTag("profile_name")
-            )
+        Spacer(Modifier.height(16.dp))
+        if (account == null) {
+            Text(strings.signInPitch, color = TextSecondary, fontSize = 12.sp, lineHeight = 17.sp)
+            Spacer(Modifier.height(14.dp))
+            AccentButton(strings.signInWithGoogle, Modifier.fillMaxWidth().testTag("google_sign_in")) { signIn() }
+            Text(strings.syncScope, color = Muted, fontSize = 11.sp, lineHeight = 15.sp, modifier = Modifier.padding(top = 10.dp))
+        } else {
+            SyncStatusCard(session, strings, onSignInAgain = { signIn() })
+            Spacer(Modifier.height(8.dp))
+            ActionRow(Icons.AutoMirrored.Outlined.Logout, strings.signOut, "google_sign_out") { session.signOut() }
         }
-        FlowRow(Modifier.padding(vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ProfileColors.forEachIndexed { i, c ->
-                Box(
-                    Modifier.size(26.dp).clip(CircleShape).background(c)
-                        .border(2.dp, if (i == color) TextPrimary else Color.Transparent, CircleShape)
-                        .clickable { color = i },
-                    contentAlignment = Alignment.Center
-                ) { if (i == color) Icon(Icons.Outlined.Check, null, tint = Color(0xFF111111), modifier = Modifier.size(14.dp)) }
-            }
-        }
-        AccentButton(strings.profileSave, Modifier.testTag("profile_save")) {
-            session.updateProfile(BrowserProfile(name.trim(), color))
-        }
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(16.dp))
         HorizontalDivider(color = Line)
-        Text(strings.profileLocalNote, color = Muted, fontSize = 11.sp, lineHeight = 15.sp, modifier = Modifier.padding(vertical = 12.dp))
+        Text(strings.profileLocalNote, color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
         ActionRow(Icons.Outlined.FileUpload, strings.backupData, "profile_backup") { backup.launch("browser-backup.json") }
         ActionRow(Icons.Outlined.FileDownload, strings.restoreData, "profile_restore") { restore.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }
+    }
+}
+
+@Composable
+private fun SyncStatusCard(session: BrowserSession, strings: BrowserStrings, onSignInAgain: () -> Unit) {
+    val state = session.syncState
+    val last = session.account?.lastSync ?: 0L
+    val timeFormat = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(Color(0x0AFFFFFF)).border(1.dp, Line, RoundedCornerShape(6.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        val (icon, tint) = when (state) {
+            BrowserSession.SyncState.SYNCING -> Icons.Outlined.Sync to Accent
+            BrowserSession.SyncState.IDLE -> (if (last > 0) Icons.Outlined.CloudDone else Icons.Outlined.Cloud) to (if (last > 0) Color(0xFF6CCB5F) else Muted)
+            else -> Icons.Outlined.CloudOff to Color(0xFFFFB454)
+        }
+        Icon(icon, null, tint = tint, modifier = Modifier.size(20.dp))
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(
+                when (state) {
+                    BrowserSession.SyncState.SYNCING -> strings.syncing
+                    BrowserSession.SyncState.NEEDS_SIGN_IN -> strings.signInAgain
+                    BrowserSession.SyncState.ERROR -> strings.syncFailed
+                    BrowserSession.SyncState.IDLE -> if (last > 0) strings.syncedAt(timeFormat.format(Date(last))) else strings.notSyncedYet
+                },
+                color = TextPrimary, fontSize = 13.sp
+            )
+            if (state == BrowserSession.SyncState.ERROR && session.syncError.isNotBlank()) {
+                Text(session.syncError, color = Muted, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (state == BrowserSession.SyncState.NEEDS_SIGN_IN) {
+            AccentButton(strings.signInWithGoogle, onClick = onSignInAgain)
+        } else {
+            IconButtonSmall(Icons.Outlined.Sync, strings.syncNow, enabled = state != BrowserSession.SyncState.SYNCING, size = 30.dp, iconSize = 18.dp, tag = "sync_now") {
+                session.syncNow()
+            }
+        }
     }
 }
 
@@ -1285,7 +1337,7 @@ private fun HoverBox(
     modifier: Modifier = Modifier,
     selected: Boolean = false,
     enabled: Boolean = true,
-    content: @Composable () -> Unit,
+    content: @Composable BoxScope.() -> Unit,
 ) {
     val hover = remember { MutableInteractionSource() }
     val hovered by hover.collectIsHoveredAsState()

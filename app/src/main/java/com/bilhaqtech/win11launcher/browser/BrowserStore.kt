@@ -13,19 +13,49 @@ data class BrowserSettings(
     val enabledExtensions: Set<BuiltInExtension> = setOf(BuiltInExtension.AD_BLOCKER),
 )
 
-/** The local browser profile: a name and an avatar colour, like a browser profile on a PC. */
-data class BrowserProfile(val name: String = "", val color: Int = 0) {
-    val isSet: Boolean get() = name.isNotBlank()
-    val initial: String get() = name.trim().firstOrNull()?.uppercase() ?: ""
-}
-
 /** Favorites, history, extensions and settings, kept in SharedPreferences as JSON. */
 class BrowserStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("win11_browser", Context.MODE_PRIVATE)
 
-    fun loadBookmarks(): List<Bookmark> = readArray(KEY_BOOKMARKS) { Bookmark(it.getString("t"), it.getString("u")) }
+    fun loadBookmarks(): List<Bookmark> = readArray(KEY_BOOKMARKS) { Bookmark(it.getString("t"), it.getString("u"), it.optLong("a")) }
 
-    fun saveBookmarks(list: List<Bookmark>) = writeArray(KEY_BOOKMARKS, list) { JSONObject().put("t", it.title).put("u", it.url) }
+    fun saveBookmarks(list: List<Bookmark>) =
+        writeArray(KEY_BOOKMARKS, list) { JSONObject().put("t", it.title).put("u", it.url).put("a", it.added) }
+
+    // ---- Deletion markers, so a sync doesn't bring back what was removed on another device ----
+
+    private fun tombstones(): JSONObject =
+        prefs.getString(KEY_TOMBSTONES, null)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: JSONObject()
+
+    fun markBookmarkRemoved(url: String) = updateTombstones { it.put("bm", (it.optJSONObject("bm") ?: JSONObject()).put(url, now())) }
+
+    fun markScriptRemoved(id: String) = updateTombstones { it.put("us", (it.optJSONObject("us") ?: JSONObject()).put(id, now())) }
+
+    fun markHistoryCleared() = updateTombstones { it.put("hist", now()) }
+
+    private fun updateTombstones(change: (JSONObject) -> Unit) {
+        val t = tombstones()
+        change(t)
+        prefs.edit().putString(KEY_TOMBSTONES, t.toString()).apply()
+    }
+
+    private fun now() = System.currentTimeMillis()
+
+    // ---- Google account (this device only; never part of a backup) ----
+
+    fun loadAccount(): GoogleAccount? {
+        val o = prefs.getString(KEY_ACCOUNT, null)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return null
+        val email = o.optString("email").ifBlank { return null }
+        return GoogleAccount(email, o.optString("name"), o.optString("photo"), o.optLong("synced"))
+    }
+
+    fun saveAccount(a: GoogleAccount?) {
+        if (a == null) prefs.edit().remove(KEY_ACCOUNT).apply()
+        else prefs.edit().putString(
+            KEY_ACCOUNT,
+            JSONObject().put("email", a.email).put("name", a.name).put("photo", a.photoUrl).put("synced", a.lastSync).toString()
+        ).apply()
+    }
 
     fun loadHistory(): List<HistoryEntry> =
         readArray(KEY_HISTORY) { HistoryEntry(it.getString("t"), it.getString("u"), it.getLong("d")) }
@@ -58,16 +88,8 @@ class BrowserStore(context: Context) {
             .put("engine", s.searchEngine.name)
             .put("desktop", s.desktopMode)
             .put("ext", JSONArray(s.enabledExtensions.map { it.name }))
+            .put("mt", now())
         prefs.edit().putString(KEY_SETTINGS, o.toString()).apply()
-    }
-
-    fun loadProfile(): BrowserProfile {
-        val o = prefs.getString(KEY_PROFILE, null)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return BrowserProfile()
-        return BrowserProfile(o.optString("name"), o.optInt("color"))
-    }
-
-    fun saveProfile(p: BrowserProfile) {
-        prefs.edit().putString(KEY_PROFILE, JSONObject().put("name", p.name).put("color", p.color).toString()).apply()
     }
 
     /** Everything the profile holds, as one JSON document (backup / move to another device). */
@@ -106,9 +128,10 @@ class BrowserStore(context: Context) {
         private const val KEY_HISTORY = "history"
         private const val KEY_SCRIPTS = "scripts"
         private const val KEY_SETTINGS = "settings"
-        private const val KEY_PROFILE = "profile"
+        private const val KEY_TOMBSTONES = "tombstones"
+        private const val KEY_ACCOUNT = "account"
         private const val EXPORT_FORMAT = "bilhaqtech-browser-backup"
-        private val EXPORT_KEYS = listOf(KEY_PROFILE, KEY_SETTINGS, KEY_BOOKMARKS, KEY_HISTORY, KEY_SCRIPTS)
+        private val EXPORT_KEYS = listOf(KEY_SETTINGS, KEY_BOOKMARKS, KEY_HISTORY, KEY_SCRIPTS, KEY_TOMBSTONES)
         const val MAX_HISTORY = 500
     }
 }

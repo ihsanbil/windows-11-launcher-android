@@ -27,5 +27,20 @@ Some features need a one-time permission from Android settings: notification acc
 modify system settings (brightness). On Android 13+, a sideloaded APK must first allow
 *App info › ⋮ › Allow restricted settings*.
 
+## Browser sign-in (Google sync)
+
+The browser syncs favorites, history, extensions and settings to a hidden app folder in the
+user's Google Drive (`drive.appdata` scope only). Google only lets an app ask for this after the
+app is registered once:
+
+1. In Google Cloud Console create a project, enable the **Google Drive API**, and set up the
+   **OAuth consent screen** (External; add your Google account as a test user while testing).
+2. Create an **OAuth client ID** of type **Android**: package `com.bilhaqtech.win11launcher`,
+   and the **SHA-1** of the key that signs the APK you install. Get it with
+   `keytool -list -v -keystore <your.jks>` (or `./gradlew signingReport` for the debug key).
+3. No client ID goes into the code: Google Play services matches the package name and SHA-1.
+
+Without this registration, "Sign in with Google" shows an error and everything else keeps working.
+
 ## Licenses
 The bundled web inspector (Eruda) is MIT licensed, see `app/src/main/assets/browser/NOTICE.txt`.

@@ -84,25 +84,57 @@ class BrowserTest {
   }
 
   @Test
-  fun profile_panel_and_backup() {
+  fun account_panel_and_backup() {
     openBrowser()
     compose.onNodeWithTag("browser_profile").performClick()
-    compose.onNodeWithTag("profile_name").performTextInput("Ihsan")
-    compose.onNodeWithTag("profile_save").performClick()
-    compose.waitForIdle()
+    compose.onNodeWithTag("google_sign_in").assertExists()
+    compose.onNodeWithText("Sign in with Google").assertExists()
     compose.onRoot().captureRoboImage(filePath = "build/screenshots/browser_profile.png")
-    val store = BrowserStore(ApplicationProvider.getApplicationContext())
-    assertEquals("Ihsan", store.loadProfile().name)
 
-    // A backup restores into a fresh profile; foreign JSON is refused
-    store.saveBookmarks(listOf(Bookmark("Wiki", "https://www.wikipedia.org")))
+    // A backup restores; foreign JSON is refused
+    val store = BrowserStore(ApplicationProvider.getApplicationContext())
+    store.saveBookmarks(listOf(Bookmark("Wiki", "https://www.wikipedia.org", 5L)))
     val backup = store.exportAll()
     store.saveBookmarks(emptyList())
-    store.saveProfile(BrowserProfile())
     assertFalse(store.importAll("{\"hello\": 1}"))
     assertTrue(store.importAll(backup))
-    assertEquals("Ihsan", store.loadProfile().name)
     assertEquals("Wiki", store.loadBookmarks().single().title)
+  }
+
+  @Test
+  fun sync_merge_keeps_both_sides_and_respects_deletions() {
+    val ctx = ApplicationProvider.getApplicationContext<Context>()
+    val store = BrowserStore(ctx)
+    // Device A
+    store.saveBookmarks(listOf(Bookmark("A", "https://a.com", 100L), Bookmark("Gone", "https://gone.com", 100L)))
+    store.saveHistory(listOf(HistoryEntry("old", "https://old.com", 50L), HistoryEntry("new", "https://new.com", 300L)))
+    store.saveSettings(BrowserSettings(SearchEngine.BING))
+    val deviceA = store.exportAll()
+
+    // Device B removed "Gone", added "B", cleared history at t=200, changed settings later
+    store.saveBookmarks(listOf(Bookmark("B", "https://b.com", 150L)))
+    store.markBookmarkRemoved("https://gone.com")
+    store.saveHistory(listOf(HistoryEntry("b-visit", "https://b.com", 250L)))
+    store.markHistoryCleared()
+    Thread.sleep(5)
+    store.saveSettings(BrowserSettings(SearchEngine.DUCKDUCKGO))
+    val deviceB = store.exportAll()
+
+    val merged = SyncMerge.merge(deviceA, deviceB)
+    assertTrue(store.importAll(merged))
+    assertEquals(listOf("https://a.com", "https://b.com"), store.loadBookmarks().map { it.url })
+    assertEquals(SearchEngine.DUCKDUCKGO, store.loadSettings().searchEngine)
+    // History cleared on B (now) drops everything recorded before it
+    assertTrue(store.loadHistory().isEmpty())
+
+    // Re-adding a deleted favorite later beats the old deletion
+    val readded = org.json.JSONObject(merged).apply {
+      getJSONArray("bookmarks").put(org.json.JSONObject().put("t", "Gone").put("u", "https://gone.com").put("a", System.currentTimeMillis() + 1000))
+    }.toString()
+    val again = org.json.JSONObject(SyncMerge.merge(readded, merged)).getJSONArray("bookmarks")
+    assertTrue((0 until again.length()).any { again.getJSONObject(it).getString("u") == "https://gone.com" })
+    // Nothing in Drive yet: local data is uploaded as is
+    assertEquals(deviceA, SyncMerge.merge(deviceA, null))
   }
 
   @Test

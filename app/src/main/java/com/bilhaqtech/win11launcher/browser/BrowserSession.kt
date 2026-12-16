@@ -29,6 +29,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.concurrent.thread
@@ -75,24 +76,117 @@ class BrowserSession(context: Context) {
     val scripts = mutableStateListOf<UserScript>().apply { addAll(store.loadScripts()) }
     var settings by mutableStateOf(store.loadSettings())
         private set
-    var profile by mutableStateOf(store.loadProfile())
+    // ---- Google account and sync ----
+
+    enum class SyncState { IDLE, SYNCING, ERROR, NEEDS_SIGN_IN }
+
+    var account by mutableStateOf(store.loadAccount())
+        private set
+    var syncState by mutableStateOf(SyncState.IDLE)
+        private set
+    var syncError by mutableStateOf("")
+        private set
+    private val syncLater = Runnable { syncNow() }
+
+    /** After the consent screen: remember who signed in, then sync. */
+    fun onSignedIn(token: String) {
+        syncState = SyncState.SYNCING
+        thread(isDaemon = true) {
+            val info = runCatching { GoogleAuth.userInfo(token) }
+            main.post {
+                info.onSuccess { a ->
+                    account = a
+                    loadPhoto(a.photoUrl)
+                    store.saveAccount(a)
+                    runSync(token)
+                }.onFailure { failSync(it) }
+            }
+        }
+    }
+
+    var accountPhoto by mutableStateOf<Bitmap?>(null)
         private set
 
-    fun updateProfile(p: BrowserProfile) {
-        profile = p
-        store.saveProfile(p)
+    private fun loadPhoto(url: String) {
+        if (url.isBlank()) return
+        thread(isDaemon = true) {
+            val bmp = runCatching { URL(url).openStream().use { android.graphics.BitmapFactory.decodeStream(it) } }.getOrNull()
+            if (bmp != null) main.post { accountPhoto = bmp }
+        }
+    }
+
+    fun signOut() {
+        val a = account ?: return
+        GoogleAuth.revoke(app, a.email)
+        account = null
+        accountPhoto = null
+        store.saveAccount(null)
+        syncState = SyncState.IDLE
+    }
+
+    /** Pulls the copy in Drive, merges it with this device and pushes the result back. */
+    fun syncNow() {
+        val a = account ?: return
+        if (syncState == SyncState.SYNCING) return
+        syncState = SyncState.SYNCING
+        GoogleAuth.authorize(app, a.email) { outcome ->
+            when (outcome) {
+                is GoogleAuth.Outcome.Token -> runSync(outcome.accessToken)
+                is GoogleAuth.Outcome.NeedsUser -> syncState = SyncState.NEEDS_SIGN_IN
+                is GoogleAuth.Outcome.Failed -> failSync(IOException(outcome.message))
+            }
+        }
+    }
+
+    /** Syncs a little after a change, so a burst of edits becomes one upload. */
+    private fun requestSync() {
+        if (account == null) return
+        main.removeCallbacks(syncLater)
+        main.postDelayed(syncLater, 8_000)
+    }
+
+    private fun runSync(token: String) {
+        syncState = SyncState.SYNCING
+        val local = store.exportAll()
+        thread(isDaemon = true) {
+            val result = runCatching {
+                val id = DriveAppData.findFile(token)
+                val remote = id?.let { DriveAppData.download(token, it) }
+                val merged = SyncMerge.merge(local, remote)
+                if (merged != remote) DriveAppData.upload(token, id, merged)
+                merged
+            }
+            main.post {
+                result.onSuccess { merged ->
+                    applyData(merged)
+                    account = account?.copy(lastSync = System.currentTimeMillis())?.also { store.saveAccount(it) }
+                    syncState = SyncState.IDLE
+                    syncError = ""
+                }.onFailure { failSync(it) }
+            }
+        }
+    }
+
+    private fun failSync(e: Throwable) {
+        syncState = if (e is Http.Status && e.code == 401) SyncState.NEEDS_SIGN_IN else SyncState.ERROR
+        syncError = e.message.orEmpty().take(160)
     }
 
     fun exportData(): String = store.exportAll()
 
     /** Replaces favorites, history, extensions, settings and profile with a backup. */
     fun importData(json: String): Boolean {
+        if (!applyData(json)) return false
+        requestSync()
+        return true
+    }
+
+    private fun applyData(json: String): Boolean {
         if (!store.importAll(json)) return false
         bookmarks.clear(); bookmarks.addAll(store.loadBookmarks())
         history.clear(); history.addAll(store.loadHistory())
         scripts.clear(); scripts.addAll(store.loadScripts())
         settings = store.loadSettings()
-        profile = store.loadProfile()
         return true
     }
 
@@ -146,6 +240,7 @@ class BrowserSession(context: Context) {
     fun prefetchIcon(url: String) {
         val host = displayHost(url)
         if (host.isEmpty() || siteIcon(url) != null || !iconFetches.add(host)) return
+        if (android.os.Build.FINGERPRINT == "robolectric") return // unit tests stay offline
         val origin = url.substringBefore("://", "https") + "://" + url.substringAfter("://").substringBefore('/')
         thread(isDaemon = true) {
             val bitmap = runCatching {
@@ -186,7 +281,13 @@ class BrowserSession(context: Context) {
                 Bookmark(latest.title.takeIf { it.isNotBlank() && it.length <= 24 } ?: host.substringBefore('.').replaceFirstChar { it.uppercase() }, "https://$host")
             }
 
-    init { newTab() }
+    init {
+        newTab()
+        account?.let { a ->
+            loadPhoto(a.photoUrl)
+            main.post { syncNow() }
+        }
+    }
 
     // ---- Tabs ----
 
@@ -232,6 +333,8 @@ class BrowserSession(context: Context) {
     fun resume() = activeTab?.webView?.onResume()
 
     fun closeAll() {
+        // Send what changed before the window goes away
+        if (account != null) { main.removeCallbacks(syncLater); syncNow() }
         exitFullscreen()
         tabs.forEach { it.webView?.destroy() }
         tabs.clear()
@@ -275,6 +378,7 @@ class BrowserSession(context: Context) {
         val old = settings
         settings = transform(old)
         store.saveSettings(settings)
+        requestSync()
         if (BuiltInExtension.DARK_MODE in old.enabledExtensions != BuiltInExtension.DARK_MODE in settings.enabledExtensions) {
             val js = if (BuiltInExtension.DARK_MODE in settings.enabledExtensions) BrowserScripts.DARK_MODE else BrowserScripts.DARK_MODE_OFF
             tabs.forEach { it.webView?.evaluateJavascript(js, null) }
@@ -295,6 +399,7 @@ class BrowserSession(context: Context) {
         if (existing >= 0) scripts[existing] = script.copy(id = scripts[existing].id) else scripts.add(script)
         store.saveScripts(scripts)
         activeTab?.webView?.reload()
+        requestSync()
     }
 
     fun setScriptEnabled(script: UserScript, enabled: Boolean) {
@@ -304,7 +409,9 @@ class BrowserSession(context: Context) {
 
     fun removeScript(script: UserScript) {
         scripts.removeAll { it.id == script.id }
+        store.markScriptRemoved(script.id)
         store.saveScripts(scripts)
+        requestSync()
     }
 
     /** Downloads a .user.js and asks to install it. [onError] runs on the main thread. */
@@ -328,19 +435,26 @@ class BrowserSession(context: Context) {
 
     fun toggleBookmark(tab: BrowserTab) {
         if (tab.isNewTab) return
-        if (isBookmarked(tab.url)) bookmarks.removeAll { it.url == tab.url }
-        else bookmarks.add(Bookmark(tab.title.ifBlank { displayHost(tab.url) }, tab.url))
+        if (isBookmarked(tab.url)) {
+            bookmarks.removeAll { it.url == tab.url }
+            store.markBookmarkRemoved(tab.url)
+        } else bookmarks.add(Bookmark(tab.title.ifBlank { displayHost(tab.url) }, tab.url, System.currentTimeMillis()))
         store.saveBookmarks(bookmarks)
+        requestSync()
     }
 
     fun removeBookmark(bookmark: Bookmark) {
         bookmarks.remove(bookmark)
+        store.markBookmarkRemoved(bookmark.url)
         store.saveBookmarks(bookmarks)
+        requestSync()
     }
 
     fun clearHistory() {
         history.clear()
+        store.markHistoryCleared()
         store.saveHistory(history)
+        requestSync()
     }
 
     private fun recordHistory(tab: BrowserTab) {
