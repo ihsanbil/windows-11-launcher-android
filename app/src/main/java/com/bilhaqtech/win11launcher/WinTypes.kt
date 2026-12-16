@@ -9,11 +9,15 @@ data class DesktopFile(
     val name: String,
     val content: String,
     val isSystem: Boolean = false,
-    val type: DesktopFileType
+    val type: DesktopFileType,
+    /** When it was made or last saved (ms); "Sort by > Date modified" uses it. */
+    val modified: Long = 0L
 )
 
 enum class DesktopFileType {
-    THIS_PC, RECYCLE_BIN, NOTEPAD, FOLDER,
+    THIS_PC, RECYCLE_BIN, NOTEPAD,
+    /** A real folder in storage; `content` holds its absolute path. */
+    FOLDER,
     /** Shortcut to an installed Android app; `content` holds the app key ("package/activity"). */
     APP_SHORTCUT
 }

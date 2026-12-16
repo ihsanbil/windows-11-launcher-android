@@ -21,7 +21,8 @@ class DesktopStore(context: Context) {
         val pinnedStart: List<String> = emptyList(),
         val pinnedTaskbar: List<String> = emptyList(),
         /** False until default Start pins were chosen once, so unpinning everything is respected. */
-        val pinsInitialized: Boolean = false
+        val pinsInitialized: Boolean = false,
+        val showDesktopIcons: Boolean = true
     )
 
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -40,7 +41,8 @@ class DesktopStore(context: Context) {
                 language = enumOrDefault(json.optString("language"), AppLanguage.fromSystem()),
                 pinnedStart = json.optJSONArray("pinnedStart").toStrings(),
                 pinnedTaskbar = json.optJSONArray("pinnedTaskbar").toStrings(),
-                pinsInitialized = json.optBoolean("pinsInitialized", false)
+                pinsInitialized = json.optBoolean("pinsInitialized", false),
+                showDesktopIcons = json.optBoolean("showDesktopIcons", true)
             )
         } catch (e: Exception) {
             null
@@ -59,6 +61,7 @@ class DesktopStore(context: Context) {
             .put("pinnedStart", JSONArray(snapshot.pinnedStart))
             .put("pinnedTaskbar", JSONArray(snapshot.pinnedTaskbar))
             .put("pinsInitialized", snapshot.pinsInitialized)
+            .put("showDesktopIcons", snapshot.showDesktopIcons)
         prefs.edit().putString(KEY_STATE, json.toString()).apply()
     }
 
@@ -71,6 +74,7 @@ class DesktopStore(context: Context) {
                     .put("content", file.content)
                     .put("isSystem", file.isSystem)
                     .put("type", file.type.name)
+                    .put("modified", file.modified)
             )
         }
     }
@@ -87,7 +91,8 @@ class DesktopStore(context: Context) {
             name = o.optString("name"),
             content = o.optString("content"),
             isSystem = o.optBoolean("isSystem", false),
-            type = type
+            type = type,
+            modified = o.optLong("modified", 0L)
         )
     }
 

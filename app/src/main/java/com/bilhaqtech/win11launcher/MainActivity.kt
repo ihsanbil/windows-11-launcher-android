@@ -37,17 +37,14 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.HorizontalRule
 import androidx.compose.material.icons.outlined.Check
 import android.app.Activity
-import android.app.ActivityManager
 import android.content.BroadcastReceiver
 import android.content.Context
+import android.provider.Settings
 import android.content.Intent
 import android.content.IntentFilter
-import android.media.AudioManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
-import android.os.SystemClock
-import android.provider.MediaStore
 import android.view.View
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -69,14 +66,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Description
-import androidx.compose.material.icons.outlined.FileDownload
-import androidx.compose.material.icons.outlined.FolderOpen
-import androidx.compose.material.icons.outlined.Image
-import androidx.compose.material.icons.outlined.NoteAdd
-import androidx.compose.material.icons.outlined.PhotoSizeSelectLarge
 import androidx.compose.material.icons.outlined.Save
-import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Wallpaper
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material.icons.outlined.Refresh
@@ -84,7 +74,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
@@ -127,6 +116,7 @@ import com.bilhaqtech.win11launcher.terminal.terminalStringsFor
 import com.bilhaqtech.win11launcher.ui.theme.Win11Theme
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
+import java.io.File
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
@@ -377,6 +367,10 @@ fun Windows11SimulatorApp() {
 
     // Desktop interaction
     var showContextMenu by remember { mutableStateOf(false) }
+    var showDesktopIcons by remember { mutableStateOf(saved?.showDesktopIcons ?: true) }
+    // Refresh hides the icons for a moment, the way Windows redraws the desktop
+    var refreshingIcons by remember { mutableStateOf(false) }
+    var shortcutPickerOpen by remember { mutableStateOf(false) }
     var contextMenuOffset by remember { mutableStateOf(Offset.Zero) }
     var selectedIconId by remember { mutableStateOf<String?>(null) }
 
@@ -414,7 +408,8 @@ fun Windows11SimulatorApp() {
                 language = language,
                 pinnedStart = pinnedStart.toList(),
                 pinnedTaskbar = pinnedTaskbar.toList(),
-                pinsInitialized = pinsInitialized
+                pinsInitialized = pinsInitialized,
+                showDesktopIcons = showDesktopIcons
             )
         }
             .drop(1) // nothing changed yet on first emission
@@ -428,7 +423,7 @@ fun Windows11SimulatorApp() {
             store.save(
                 DesktopStore.Snapshot(
                     desktopFiles.toList(), recycleBinFiles.toList(), wallpaperTheme, iconSize, nightLightEnabled, language,
-                    pinnedStart.toList(), pinnedTaskbar.toList(), pinsInitialized
+                    pinnedStart.toList(), pinnedTaskbar.toList(), pinsInitialized, showDesktopIcons
                 )
             )
         }
@@ -751,7 +746,8 @@ fun Windows11SimulatorApp() {
                     id = "app_${app.key.hashCode()}_${System.currentTimeMillis()}",
                     name = app.label,
                     content = app.key,
-                    type = DesktopFileType.APP_SHORTCUT
+                    type = DesktopFileType.APP_SHORTCUT,
+                    modified = System.currentTimeMillis()
                 )
             )
         }
@@ -829,7 +825,7 @@ fun Windows11SimulatorApp() {
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                desktopFiles.toList().forEach { file ->
+                if (showDesktopIcons && !refreshingIcons) desktopFiles.toList().forEach { file ->
                     val isSelected = selectedIconId == file.id
                     val isRecycleNotEmpty = file.id == "recycle_bin" && recycleBinFiles.isNotEmpty()
                     val shortcutApp = if (file.type == DesktopFileType.APP_SHORTCUT) appsByKey[file.content] else null
@@ -840,7 +836,9 @@ fun Windows11SimulatorApp() {
                             DesktopFileType.THIS_PC -> openWindow(WindowType.THIS_PC, null, strings.thisPc)
                             DesktopFileType.RECYCLE_BIN -> openWindow(WindowType.RECYCLE_BIN, null, strings.recycleBin)
                             DesktopFileType.NOTEPAD -> openWindow(WindowType.NOTEPAD, file.id, file.name)
-                            DesktopFileType.FOLDER -> {}
+                            DesktopFileType.FOLDER ->
+                                if (File(file.content).isDirectory) openWindow(WindowType.THIS_PC, file.id, file.name)
+                                else Toast.makeText(context, strings.folderMissing, Toast.LENGTH_SHORT).show()
                             DesktopFileType.APP_SHORTCUT ->
                                 if (shortcutApp != null) launchApp(shortcutApp)
                                 else Toast.makeText(context, strings.appCouldNotOpen(file.name), Toast.LENGTH_SHORT).show()
@@ -939,6 +937,7 @@ fun Windows11SimulatorApp() {
                     browserSession = browserSessions[window.id],
                     onPickProfile = { profile, fresh -> pickProfile(window.id, profile, fresh) },
                     terminalSession = terminalSession,
+                    folderPath = desktopFiles.find { it.id == window.associatedFileId && it.type == DesktopFileType.FOLDER }?.content,
                     isFocused = focusedWindowId == window.id,
                     recycleBinSize = recycleBinFiles.size,
                     onFocus = { focusWindow(window.id) },
@@ -971,7 +970,7 @@ fun Windows11SimulatorApp() {
                         val index = desktopFiles.indexOfFirst { it.id == fileId }
                         if (index != -1) {
                             // The "unsaved" mark going away is the feedback, as in Windows Notepad
-                            desktopFiles[index] = desktopFiles[index].copy(content = contentText)
+                            desktopFiles[index] = desktopFiles[index].copy(content = contentText, modified = System.currentTimeMillis())
                         }
                     },
                     onDeleteNotepad = { fileId ->
@@ -1214,35 +1213,89 @@ fun Windows11SimulatorApp() {
         if (showContextMenu) {
             DesktopContextMenu(
                 offset = contextMenuOffset,
-                wallpaperTheme = wallpaperTheme,
-                onWallpaperChange = { wallpaperTheme = it },
-                iconSize = iconSize,
-                onIconSizeChange = { iconSize = it },
-                onNewNotepadFile = {
-                    // Pick the first free number so names never collide (even after deletes)
-                    var number = 1
-                    while (desktopFiles.any { it.name == "${strings.newTextFilePrefix}_$number.txt" }) number++
-                    val newId = "new_txt_${System.currentTimeMillis()}"
-                    val newName = "${strings.newTextFilePrefix}_$number.txt"
-                    desktopFiles.add(
-                        DesktopFile(
-                            id = newId,
-                            name = newName,
-                            content = strings.newTextFileContent,
-                            type = DesktopFileType.NOTEPAD
+                actions = DesktopMenuActions(
+                    iconSize = iconSize,
+                    onIconSize = { iconSize = it },
+                    showIcons = showDesktopIcons,
+                    onShowIcons = { showDesktopIcons = it },
+                    onSort = { by ->
+                        val sorted = DesktopArrange.sorted(desktopFiles.toList(), by)
+                        desktopFiles.clear()
+                        desktopFiles.addAll(sorted)
+                    },
+                    onRefresh = {
+                        selectedIconId = null
+                        // Folders deleted elsewhere (File Explorer, another app) leave the desktop
+                        desktopFiles.removeAll { it.type == DesktopFileType.FOLDER && !File(it.content).isDirectory }
+                        refreshingIcons = true
+                    },
+                    onNewFolder = {
+                        if (!StorageAccess.granted(context)) {
+                            Toast.makeText(context, strings.folderNeedsAccess, Toast.LENGTH_LONG).show()
+                            StorageAccess.request(context)
+                        } else {
+                            // Desktop folders are real folders in storage, under "Desktop", so every app sees them
+                            val home = File(StorageAccess.root, "Desktop").apply { mkdirs() }
+                            val dir = ExplorerFs.createFolder(home, strings.newFolderName)
+                            if (dir == null) Toast.makeText(context, strings.folderMissing, Toast.LENGTH_SHORT).show()
+                            else desktopFiles.add(
+                                DesktopFile(
+                                    id = "folder_${System.currentTimeMillis()}",
+                                    name = dir.name,
+                                    content = dir.absolutePath,
+                                    type = DesktopFileType.FOLDER,
+                                    modified = System.currentTimeMillis()
+                                )
+                            )
+                        }
+                    },
+                    onNewShortcut = { shortcutPickerOpen = true },
+                    onNewText = {
+                        // Pick the first free number so names never collide (even after deletes)
+                        var number = 1
+                        while (desktopFiles.any { it.name == "${strings.newTextFilePrefix}_$number.txt" }) number++
+                        val newName = "${strings.newTextFilePrefix}_$number.txt"
+                        desktopFiles.add(
+                            DesktopFile(
+                                id = "new_txt_${System.currentTimeMillis()}",
+                                name = newName,
+                                content = strings.newTextFileContent,
+                                type = DesktopFileType.NOTEPAD,
+                                modified = System.currentTimeMillis()
+                            )
                         )
-                    )
-                    showContextMenu = false
-                    Toast.makeText(context, strings.fileAddedToast(newName), Toast.LENGTH_SHORT).show()
-                },
-                onRefreshDesktop = {
-                    // Quick flicker effect to represent refresh
-                    selectedIconId = null
-                    showContextMenu = false
-                    Toast.makeText(context, strings.desktopRefreshedToast, Toast.LENGTH_SHORT).show()
-                },
+                        Toast.makeText(context, strings.fileAddedToast(newName), Toast.LENGTH_SHORT).show()
+                    },
+                    onDisplaySettings = {
+                        runCatching {
+                            context.startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        }
+                    },
+                    onPersonalize = { openWindow(WindowType.SETTINGS, null, strings.settings) },
+                    onTerminal = { openWindow(WindowType.TERMINAL, null, strings.terminal) },
+                    onNextBackground = {
+                        val all = WallpaperTheme.entries
+                        wallpaperTheme = all[(all.indexOf(wallpaperTheme) + 1) % all.size]
+                    },
+                ),
                 onDismiss = { showContextMenu = false }
             )
+        }
+        if (shortcutPickerOpen) {
+            ShortcutPickerDialog(
+                apps = installedApps,
+                onPick = { app ->
+                    shortcutPickerOpen = false
+                    addAppToDesktop(app)
+                },
+                onDismiss = { shortcutPickerOpen = false }
+            )
+        }
+        LaunchedEffect(refreshingIcons) {
+            if (refreshingIcons) {
+                delay(150)
+                refreshingIcons = false
+            }
         }
 
         if (!isDefaultHome && !homeBannerHidden && !isShuttingDown) {
@@ -1432,6 +1485,8 @@ fun DesktopWindowLayer(
     browserSession: BrowserSession?,
     onPickProfile: (BrowserProfile, Boolean) -> Unit,
     terminalSession: TerminalSession?,
+    /** File Explorer windows opened from a desktop folder start there. */
+    folderPath: String?,
     isFocused: Boolean,
     recycleBinSize: Int,
     onFocus: () -> Unit,
@@ -1591,7 +1646,7 @@ fun DesktopWindowLayer(
                     .background(Color(0xFF1E263E))
             ) {
                 when (window.type) {
-                    WindowType.THIS_PC -> FileExplorerWindow()
+                    WindowType.THIS_PC -> FileExplorerWindow(remember(window.id) { ExplorerState(folderPath?.let(::File)) })
                     WindowType.RECYCLE_BIN -> RecycleBinWindowContent(
                         deletedFiles = recycleBinFiles,
                         onEmpty = onEmptyRecycleBin,
@@ -2287,152 +2342,6 @@ private fun SettingsInfoRow(label: String, value: String) {
     }
 }
 
-@Composable
-fun DesktopContextMenu(
-    offset: Offset,
-    wallpaperTheme: WallpaperTheme,
-    onWallpaperChange: (WallpaperTheme) -> Unit,
-    iconSize: IconSize,
-    onIconSizeChange: (IconSize) -> Unit,
-    onNewNotepadFile: () -> Unit,
-    onRefreshDesktop: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    val strings = LocalStrings.current
-    var showWallpaperSubMenu by remember { mutableStateOf(false) }
-    var showSizesSubMenu by remember { mutableStateOf(false) }
-
-    // Convert the touch position (px) to dp with the real screen density, and keep the menu on screen.
-    val density = LocalDensity.current
-    val configuration = LocalConfiguration.current
-    val menuWidth = 180.dp
-    val menuMaxHeight = 360.dp
-    val touchX = with(density) { offset.x.toDp() }
-    val touchY = with(density) { offset.y.toDp() }
-    val menuX = touchX.coerceAtMost(configuration.screenWidthDp.dp - menuWidth - 8.dp).coerceAtLeast(0.dp)
-    val menuY = touchY.coerceAtMost(configuration.screenHeightDp.dp - menuMaxHeight - TaskbarHeight).coerceAtLeast(0.dp)
-
-    Box(
-        modifier = Modifier.offset(x = menuX, y = menuY)
-    ) {
-        Card(
-            modifier = Modifier
-                .width(180.dp)
-                .border(width = 0.5.dp, color = Color(0x33FFFFFF), shape = RoundedCornerShape(8.dp))
-                .shadow(12.dp, shape = RoundedCornerShape(8.dp)),
-            shape = RoundedCornerShape(8.dp),
-            colors = CardDefaults.cardColors(containerColor = Color(0xEC121824))
-        ) {
-            Column(modifier = Modifier.padding(6.dp)) {
-                // Refresh
-                ContextMenuItem(strings.refresh, Icons.Outlined.Refresh, onClick = onRefreshDesktop)
-
-                HorizontalDivider(color = Color(0x1AFFFFFF), modifier = Modifier.padding(vertical = 4.dp))
-
-                // New text document
-                ContextMenuItem(strings.newTextDocument, Icons.Outlined.NoteAdd, onClick = onNewNotepadFile)
-
-                HorizontalDivider(color = Color(0x1AFFFFFF), modifier = Modifier.padding(vertical = 4.dp))
-
-                // Wallpaper
-                ContextMenuItem(strings.chooseWallpaper, Icons.Outlined.Wallpaper, onClick = { showWallpaperSubMenu = !showWallpaperSubMenu })
-                if (showWallpaperSubMenu) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(Color(0xFF0F1524))
-                            .padding(horizontal = 12.dp, vertical = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        WallpaperSubItem(strings.wallpaperBloomDark, WallpaperTheme.BLOOM_DARK, wallpaperTheme, onWallpaperChange, onDismiss)
-                        WallpaperSubItem(strings.wallpaperBloomLight, WallpaperTheme.BLOOM_LIGHT, wallpaperTheme, onWallpaperChange, onDismiss)
-                        WallpaperSubItem(strings.wallpaperAuraPurple, WallpaperTheme.GLOW_PURPLE, wallpaperTheme, onWallpaperChange, onDismiss)
-                        WallpaperSubItem(strings.wallpaperEmerald, WallpaperTheme.WAVES_EMERALD, wallpaperTheme, onWallpaperChange, onDismiss)
-                    }
-                }
-
-                // Icon size
-                ContextMenuItem(strings.iconSizeMenu, Icons.Outlined.PhotoSizeSelectLarge, onClick = { showSizesSubMenu = !showSizesSubMenu })
-                if (showSizesSubMenu) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(Color(0xFF0F1524))
-                            .padding(horizontal = 12.dp, vertical = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        SizeSubItem(strings.small, IconSize.SMALL, iconSize, onIconSizeChange, onDismiss)
-                        SizeSubItem(strings.medium, IconSize.MEDIUM, iconSize, onIconSizeChange, onDismiss)
-                        SizeSubItem(strings.large, IconSize.LARGE, iconSize, onIconSizeChange, onDismiss)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun ContextMenuItem(label: String, icon: ImageVector, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(4.dp))
-            .clickable { onClick() }
-            .padding(vertical = 8.dp, horizontal = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-        Text(text = label, color = Color.White, fontSize = 11.sp, modifier = Modifier.padding(start = 10.dp))
-    }
-}
-
-@Composable
-fun WallpaperSubItem(
-    label: String,
-    theme: WallpaperTheme,
-    activeTheme: WallpaperTheme,
-    onChange: (WallpaperTheme) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val isAct = theme == activeTheme
-    Text(
-        text = if (isAct) "• $label" else "  $label",
-        color = if (isAct) Color(0xFF00ADEF) else Color.LightGray,
-        fontSize = 10.sp,
-        fontWeight = if (isAct) FontWeight.Bold else FontWeight.Normal,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable {
-                onChange(theme)
-                onDismiss()
-            }
-            .padding(vertical = 4.dp)
-    )
-}
-
-@Composable
-fun SizeSubItem(
-    label: String,
-    size: IconSize,
-    activeSize: IconSize,
-    onChange: (IconSize) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val isAct = size == activeSize
-    Text(
-        text = if (isAct) "• $label" else "  $label",
-        color = if (isAct) Color(0xFF00ADEF) else Color.LightGray,
-        fontSize = 10.sp,
-        fontWeight = if (isAct) FontWeight.Bold else FontWeight.Normal,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable {
-                onChange(size)
-                onDismiss()
-            }
-            .padding(vertical = 4.dp)
-    )
-}
 
 // --- Windows 11 Shutdown Animating Sequence Screen Overlay ---
 @Composable
