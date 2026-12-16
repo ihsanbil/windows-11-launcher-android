@@ -230,6 +230,88 @@ class BrowserTest {
   }
 
   @Test
+  fun translate_addresses_round_trip() {
+    assertEquals("en", PageTranslate.primaryLanguage("\"en-US\""))
+    assertEquals("", PageTranslate.primaryLanguage("\"\""))
+    assertTrue(PageTranslate.shouldOffer("https://example.com/", "en", "id"))
+    assertFalse(PageTranslate.shouldOffer("https://example.com/", "id", "id"))
+    assertFalse(PageTranslate.shouldOffer("https://example.com/", "", "id"))
+
+    val url = "https://my-site.example.com/a/b?q=1"
+    assertTrue(PageTranslate.translateUrl(url, "id").startsWith("https://translate.google.com/translate?sl=auto&tl=id"))
+    val proxied = "https://my--site-example-com.translate.goog/a/b?q=1&_x_tr_sl=auto&_x_tr_tl=id&_x_tr_hl=id"
+    assertTrue(PageTranslate.isTranslated(proxied))
+    assertFalse(PageTranslate.canTranslate(proxied))
+    assertEquals(url, PageTranslate.originalUrl(proxied))
+    assertEquals(null, PageTranslate.originalUrl(url))
+  }
+
+  @Test
+  fun memory_saver_sleeps_idle_background_tabs() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val session = BrowserSession(context)
+    val a = session.activeTab!!
+    session.navigate(a, "https://a.example/")
+    session.webViewFor(a, context)
+    val b = session.newTab("https://b.example/")
+    session.webViewFor(b, context)
+    assertEquals(b, session.activeTab)
+
+    // The tab in front, and background tabs that were used recently, keep running
+    assertEquals(0, session.sleepIdleTabs())
+    val later = System.currentTimeMillis() + 11 * 60_000L
+    assertEquals(1, session.sleepIdleTabs(later))
+    assertTrue(a.sleeping)
+    assertEquals(null, a.webView)
+    assertFalse(b.sleeping)
+
+    // Opening the tab again wakes it
+    session.select(a)
+    session.webViewFor(a, context)
+    assertFalse(a.sleeping)
+
+    // Off means never
+    session.updateSettings { it.copy(memorySaverMinutes = 0) }
+    assertEquals(0, session.sleepIdleTabs(later + 60 * 60_000L))
+    assertEquals("1.5 MB", formatBytes(1_572_864))
+    assertEquals("–", formatBytes(-1))
+  }
+
+  @Test
+  fun cast_and_task_manager_dialogs() {
+    openBrowser()
+    compose.onNodeWithTag("ntp_search").performTextInput("example.com")
+    compose.onNodeWithTag("ntp_search").performImeAction()
+    compose.waitForIdle()
+
+    compose.onNodeWithTag("browser_menu").performClick()
+    compose.onNodeWithText("Cast…").performClick()
+    compose.onNodeWithTag("cast_dialog").assertExists()
+    compose.onNodeWithTag("cast_screen").assertExists()
+    compose.onNodeWithTag("cast_media").assertExists()
+    compose.onNodeWithTag("cast_dialog").captureRoboImage(filePath = "build/screenshots/browser_cast.png")
+  }
+
+  @Test
+  fun task_manager_lists_tabs_and_sets_memory_saver() {
+    openBrowser()
+    compose.onNodeWithTag("ntp_search").performTextInput("example.com")
+    compose.onNodeWithTag("ntp_search").performImeAction()
+    compose.waitForIdle()
+
+    compose.onNodeWithTag("browser_menu").performClick()
+    compose.onNodeWithText("Task Manager").performClick()
+    compose.onNodeWithTag("task_manager").assertExists()
+    compose.onNodeWithTag("task_row_app").assertExists()
+    compose.onAllNodesWithTag("task_row").assertCountEquals(1)
+    compose.onNodeWithTag("memory_saver_30").performClick()
+    compose.waitForIdle()
+    val prefs = ApplicationProvider.getApplicationContext<Context>().getSharedPreferences("win11_browser", Context.MODE_PRIVATE)
+    assertTrue(prefs.getString("settings", "")!!.contains("\"ms\":30"))
+    compose.onNodeWithTag("task_manager").captureRoboImage(filePath = "build/screenshots/browser_task_manager.png")
+  }
+
+  @Test
   fun menu_lists_developer_tools() {
     openBrowser()
     compose.onNodeWithTag("browser_menu").performClick()

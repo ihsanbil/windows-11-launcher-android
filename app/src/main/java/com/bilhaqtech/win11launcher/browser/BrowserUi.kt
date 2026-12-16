@@ -123,6 +123,12 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.Translate
+import androidx.compose.material.icons.outlined.Cast
+import androidx.compose.material.icons.outlined.Memory
+import androidx.compose.material.icons.outlined.Bedtime
+import androidx.compose.material.icons.outlined.ScreenShare
+import androidx.compose.material.icons.outlined.OndemandVideo
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -180,6 +186,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.text.style.TextAlign
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.window.DialogProperties
 import java.text.DateFormat
 import java.util.Calendar
@@ -323,7 +334,8 @@ private fun BrowserTabItem(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = if (tab.pinned) Arrangement.Center else Arrangement.Start
         ) {
-            Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+            // Tabs asleep under Memory Saver look faded until they are opened again
+            Box(Modifier.size(16.dp).alpha(if (tab.sleeping) 0.4f else 1f), contentAlignment = Alignment.Center) {
                 when {
                     tab.isLoading && !tab.isNewTab ->
                         CircularProgressIndicator(color = Accent, strokeWidth = 1.6.dp, modifier = Modifier.size(13.dp))
@@ -534,6 +546,7 @@ fun BrowserContent(session: BrowserSession, strings: BrowserStrings) {
             ctrl && e.keyCode == KeyEvent.KEYCODE_MINUS -> { session.setZoom(active, active.zoom - 10); true }
             ctrl && e.keyCode == KeyEvent.KEYCODE_0 -> { session.setZoom(active, 100); true }
             e.keyCode == KeyEvent.KEYCODE_F12 || (ctrl && shift && e.keyCode == KeyEvent.KEYCODE_I) -> { session.toggleInspect(active); true }
+            shift && e.keyCode == KeyEvent.KEYCODE_ESCAPE -> { session.showTaskManager = true; true }
             e.keyCode == KeyEvent.KEYCODE_ESCAPE && (findOpen || panel != null) -> {
                 if (findOpen) { findOpen = false; session.clearFind(active) } else panel = null
                 true
@@ -623,6 +636,8 @@ fun BrowserContent(session: BrowserSession, strings: BrowserStrings) {
     }
 
     BrowserPrompts(session, strings)
+    if (session.showCast) CastDialog(session, tab, strings) { session.showCast = false }
+    if (session.showTaskManager) TaskManagerDialog(session, strings) { session.showTaskManager = false }
 
     session.fullscreenView?.let { view ->
         Dialog(
@@ -709,12 +724,19 @@ private fun Toolbar(
                     }
                     MenuRow(Icons.Outlined.Print, strings.print, "Ctrl+P", enabled = !tab.isNewTab) { menu = false; session.print(tab, context) }
                     MenuRow(Icons.Outlined.FindInPage, strings.findOnPage, "Ctrl+F", enabled = !tab.isNewTab) { menu = false; onFind() }
+                    if (PageTranslate.isTranslated(tab.url)) {
+                        MenuRow(Icons.Outlined.Translate, strings.showOriginal, "") { menu = false; session.showOriginal(tab) }
+                    } else {
+                        MenuRow(Icons.Outlined.Translate, strings.translate, "", enabled = PageTranslate.canTranslate(tab.url)) { menu = false; session.translate(tab) }
+                    }
+                    MenuRow(Icons.Outlined.Cast, strings.cast, "") { menu = false; session.showCast = true }
                     MenuRow(Icons.Outlined.DesktopWindows, strings.desktopSite, "", checked = tab.desktopMode) {
                         menu = false
                         session.setDesktopMode(tab, !tab.desktopMode)
                     }
                     MenuDivider()
                     MenuLabel(strings.developerTools)
+                    MenuRow(Icons.Outlined.Memory, strings.taskManager, "Shift+Esc") { menu = false; session.showTaskManager = true }
                     MenuRow(Icons.Outlined.BugReport, strings.inspect, "F12", enabled = !tab.isNewTab) { menu = false; session.toggleInspect(tab) }
                     MenuRow(Icons.Outlined.Code, strings.viewSource, "Ctrl+U", enabled = !tab.isNewTab) { menu = false; onViewSource() }
                     MenuDivider()
@@ -881,6 +903,18 @@ private fun AddressBar(session: BrowserSession, tab: BrowserTab, strings: Browse
             }
             if (!tab.isNewTab && tab.zoom != 100 && !focused) {
                 Text("${tab.zoom}%", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 4.dp))
+            }
+            val translated = PageTranslate.isTranslated(tab.url)
+            if (!focused && (translated || PageTranslate.shouldOffer(tab.url, tab.pageLanguage, strings.langCode))) {
+                IconButtonSmall(
+                    icon = Icons.Outlined.Translate,
+                    description = if (translated) strings.showOriginal
+                        else strings.translatePage(PageTranslate.displayName(strings.langCode, strings.langCode)),
+                    tint = if (translated) Accent else TextSecondary,
+                    size = 28.dp,
+                    iconSize = 17.dp,
+                    tag = "browser_translate"
+                ) { if (translated) session.showOriginal(tab) else session.translate(tab) }
             }
             if (tab.isNewTab || focused) {
                 IconButtonSmall(Icons.Outlined.Mic, strings.voiceSearch, size = 28.dp, iconSize = 17.dp, tag = "browser_voice", onClick = startVoice)
@@ -2026,5 +2060,196 @@ private fun IconButtonSmall(
             .then(if (tag != null) Modifier.testTag(tag) else Modifier)
     ) {
         Icon(icon, null, tint = if (enabled) tint else Color(0x4DFFFFFF), modifier = Modifier.size(iconSize))
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Cast and task manager
+// ---------------------------------------------------------------------------------------------
+
+@Composable
+private fun BrowserDialogFrame(
+    title: String,
+    icon: ImageVector,
+    width: Dp,
+    tag: String,
+    onDismiss: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        ProvideTextStyle(LocalTextStyle.current.copy(lineHeight = TextUnit.Unspecified)) {
+        Column(
+            Modifier
+                .width(width)
+                .clip(RoundedCornerShape(8.dp))
+                .background(Surface)
+                .border(1.dp, SurfaceBorder, RoundedCornerShape(8.dp))
+                .testTag(tag)
+                .padding(bottom = 12.dp)
+        ) {
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(icon, null, tint = Accent, modifier = Modifier.size(18.dp))
+                Text(title, color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).padding(start = 10.dp))
+                IconButtonSmall(Icons.Outlined.Close, title, size = 32.dp, iconSize = 15.dp, onClick = onDismiss)
+            }
+            content()
+        }
+        }
+    }
+}
+
+@Composable
+private fun CastDialog(session: BrowserSession, tab: BrowserTab, strings: BrowserStrings, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    BrowserDialogFrame(strings.cast.trimEnd('…'), Icons.Outlined.Cast, 400.dp, "cast_dialog", onDismiss) {
+        Spacer(Modifier.height(6.dp))
+        CastOption(Icons.Outlined.ScreenShare, strings.castScreen, strings.castScreenHint, "cast_screen") {
+            onDismiss(); session.castScreen(context)
+        }
+        CastOption(Icons.Outlined.OndemandVideo, strings.castMedia, strings.castMediaHint, "cast_media", enabled = !tab.isNewTab) {
+            onDismiss(); session.castMedia(tab, context)
+        }
+    }
+}
+
+@Composable
+private fun CastOption(icon: ImageVector, title: String, hint: String, tag: String, enabled: Boolean = true, onClick: () -> Unit) {
+    val hover = remember { MutableInteractionSource() }
+    val hovered by hover.collectIsHoveredAsState()
+    Row(
+        Modifier
+            .padding(horizontal = 8.dp, vertical = 2.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (hovered && enabled) Hover else Color.Transparent)
+            .clickable(enabled = enabled, interactionSource = hover, indication = null, onClick = onClick)
+            .alpha(if (enabled) 1f else 0.4f)
+            .testTag(tag)
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, null, tint = TextSecondary, modifier = Modifier.size(22.dp))
+        Column(Modifier.padding(start = 14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, color = TextPrimary, fontSize = 13.sp)
+            Text(hint, color = Muted, fontSize = 11.sp)
+        }
+    }
+}
+
+internal fun formatBytes(bytes: Long): String = when {
+    bytes < 0 -> "–"
+    bytes < 1024 * 1024 -> "${(bytes + 1023) / 1024} KB"
+    else -> String.format(java.util.Locale.ROOT, "%.1f MB", bytes / (1024.0 * 1024.0))
+}
+
+@Composable
+private fun TaskManagerDialog(session: BrowserSession, strings: BrowserStrings, onDismiss: () -> Unit) {
+    var appMemory by remember { mutableStateOf(-1L) }
+    var selectedId by remember { mutableStateOf<Long?>(null) }
+    // Live figures while the window is open, like a desktop task manager
+    LaunchedEffect(Unit) {
+        while (true) {
+            session.sampleMemory()
+            appMemory = withContext(Dispatchers.Default) { runCatching { session.appMemory() }.getOrDefault(-1L) }
+            delay(2000)
+        }
+    }
+    BrowserDialogFrame(strings.taskManager, Icons.Outlined.Memory, 560.dp, "task_manager", onDismiss) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+            Text(strings.taskColumn, color = Muted, fontSize = 11.sp, modifier = Modifier.weight(1f))
+            Text(strings.statusColumn, color = Muted, fontSize = 11.sp, modifier = Modifier.width(96.dp))
+            Text(strings.memoryColumn, color = Muted, fontSize = 11.sp, modifier = Modifier.width(80.dp), textAlign = TextAlign.End)
+        }
+        HorizontalDivider(color = Line)
+        TaskRow(Icons.Outlined.Public, strings.browserProcess, "", formatBytes(appMemory), selected = false, tag = "task_row_app") {}
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 300.dp)) {
+            items(session.tabs.filter { !it.isNewTab }, key = { it.id }) { t ->
+                val status = when {
+                    t === session.activeTab -> strings.tabActive
+                    t.sleeping -> strings.tabSleeping
+                    else -> strings.tabBackground
+                }
+                TaskRow(
+                    icon = null,
+                    title = t.title.ifBlank { displayHost(t.url) },
+                    status = status,
+                    memory = if (t.sleeping) "0 KB" else formatBytes(t.jsMemory),
+                    selected = selectedId == t.id,
+                    tag = "task_row",
+                    leading = { SiteIcon(session, t.url, 16.dp, t.favicon) },
+                ) { selectedId = t.id }
+            }
+        }
+        HorizontalDivider(color = Line)
+        // Memory Saver: how long a background tab may stay idle before it sleeps
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Bedtime, null, tint = TextSecondary, modifier = Modifier.size(16.dp))
+                Text(strings.memorySaver, color = TextPrimary, fontSize = 13.sp, modifier = Modifier.padding(start = 8.dp))
+            }
+            Text(strings.memorySaverHint, color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 2.dp, bottom = 8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(0, 5, 10, 30, 60).forEach { m ->
+                    val on = session.settings.memorySaverMinutes == m
+                    Box(
+                        Modifier
+                            .height(28.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (on) Accent else FieldBg)
+                            .border(1.dp, if (on) Accent else FieldBorder, RoundedCornerShape(14.dp))
+                            .clickable { session.updateSettings { it.copy(memorySaverMinutes = m) } }
+                            .testTag("memory_saver_$m")
+                            .padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(if (m == 0) strings.off else strings.minutes(m), color = if (on) Color.Black else TextSecondary, fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+        val selected = session.tabs.firstOrNull { it.id == selectedId }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TextButton(
+                onClick = { selected?.let { session.sleep(it) } },
+                enabled = selected != null && session.canSleep(selected),
+                modifier = Modifier.testTag("task_sleep")
+            ) { Text(strings.sleepTab, color = if (selected != null && session.canSleep(selected)) TextSecondary else Muted) }
+            AccentButton(strings.endProcess, Modifier.testTag("task_end").alpha(if (selected != null) 1f else 0.4f)) {
+                selected?.let { session.closeTab(it); selectedId = null }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TaskRow(
+    icon: ImageVector?,
+    title: String,
+    status: String,
+    memory: String,
+    selected: Boolean,
+    tag: String,
+    leading: (@Composable () -> Unit)? = null,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(if (selected) Color(0x264CC2FF) else Color.Transparent)
+            .clickable(onClick = onClick)
+            .testTag(tag)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.size(16.dp), contentAlignment = Alignment.Center) {
+            if (leading != null) leading() else if (icon != null) Icon(icon, null, tint = Accent, modifier = Modifier.size(16.dp))
+        }
+        Text(title, color = TextPrimary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 10.dp, end = 8.dp))
+        Text(status, color = TextSecondary, fontSize = 12.sp, modifier = Modifier.width(96.dp))
+        Text(memory, color = TextSecondary, fontSize = 12.sp, modifier = Modifier.width(80.dp), textAlign = TextAlign.End)
     }
 }

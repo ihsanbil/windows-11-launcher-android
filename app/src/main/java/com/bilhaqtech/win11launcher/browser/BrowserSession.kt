@@ -2,10 +2,14 @@ package com.bilhaqtech.win11launcher.browser
 
 import android.annotation.SuppressLint
 import android.app.DownloadManager
+import android.content.ComponentCallbacks2
 import android.content.Context
+import android.content.res.Configuration
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Bundle
+import android.os.Debug
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
@@ -16,6 +20,7 @@ import android.view.DragEvent
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.CookieManager
 import android.webkit.URLUtil
@@ -28,6 +33,7 @@ import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -57,6 +63,15 @@ class BrowserTab(val id: Long, initialUrl: String) {
     /** The page is playing sound (reported by the page's media elements). */
     var audible by mutableStateOf(false)
     var muted by mutableStateOf(false)
+    /** Primary language the page declares (`<html lang>`), e.g. "en"; blank when unknown. */
+    var pageLanguage by mutableStateOf("")
+    /** Memory Saver freed this tab's page; it loads again when the tab is opened. */
+    var sleeping by mutableStateOf(false)
+    /** JavaScript heap of the page in bytes, as last sampled by the task manager; -1 = unknown. */
+    var jsMemory by mutableLongStateOf(-1L)
+    /** When the tab was last in front, for Memory Saver. */
+    internal var lastActive = System.currentTimeMillis()
+    internal var savedState: Bundle? = null
     internal var webView: WebView? = null
 
     /** The new-tab page is drawn natively, not as a web page. */
@@ -92,6 +107,8 @@ class BrowserSession(context: Context, val profile: BrowserProfile = BrowserProf
     /** Set when a new profile's window opens, so it starts on the sign-in panel. */
     var showProfilePanel by mutableStateOf(false)
     val isIncognito: Boolean get() = profile.kind == ProfileKind.INCOGNITO
+    var showCast by mutableStateOf(false)
+    var showTaskManager by mutableStateOf(false)
 
     val tabs = mutableStateListOf<BrowserTab>()
     var activeIndex by mutableIntStateOf(0)
@@ -347,7 +364,9 @@ class BrowserSession(context: Context, val profile: BrowserProfile = BrowserProf
 
     fun select(index: Int) {
         if (index !in tabs.indices) return
-        tabs.getOrNull(activeIndex)?.webView?.onPause()
+        val now = System.currentTimeMillis()
+        tabs.getOrNull(activeIndex)?.let { it.webView?.onPause(); it.lastActive = now }
+        tabs[index].lastActive = now
         activeIndex = index
         val tab = tabs[index]
         groupOf(tab)?.collapsed = false
@@ -568,6 +587,8 @@ class BrowserSession(context: Context, val profile: BrowserProfile = BrowserProf
     fun resume() = activeTab?.webView?.onResume()
 
     fun closeAll() {
+        main.removeCallbacks(memoryCheck)
+        runCatching { app.unregisterComponentCallbacks(trimCallback) }
         // Send what changed before the window goes away
         if (account != null) { main.removeCallbacks(syncLater); syncNow() }
         exitFullscreen()
@@ -820,7 +841,13 @@ class BrowserSession(context: Context, val profile: BrowserProfile = BrowserProf
         wv.webViewClient = Client(tab)
         wv.webChromeClient = Chrome(tab)
         tab.webView = wv
-        if (!tab.isNewTab) wv.loadUrl(tab.url)
+        val saved = tab.savedState
+        tab.savedState = null
+        tab.sleeping = false
+        tab.lastActive = System.currentTimeMillis()
+        // A tab woken from Memory Saver keeps its back/forward history
+        val restored = saved != null && wv.restoreState(saved) != null
+        if (!restored && !tab.isNewTab) wv.loadUrl(tab.url)
         return wv
     }
 
@@ -922,6 +949,7 @@ class BrowserSession(context: Context, val profile: BrowserProfile = BrowserProf
             updateNav(tab, view)
             injectExtensions(view, url, documentStart = false)
             recordHistory(tab)
+            detectLanguage(tab, view, url)
         }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
@@ -972,8 +1000,130 @@ class BrowserSession(context: Context, val profile: BrowserProfile = BrowserProf
         }
     }
 
+    // ---- Translate ----
+
+    private fun detectLanguage(tab: BrowserTab, view: WebView, url: String) {
+        if (!PageTranslate.canTranslate(url)) { tab.pageLanguage = ""; return }
+        view.evaluateJavascript("(document.documentElement.lang||'')") { tab.pageLanguage = PageTranslate.primaryLanguage(it) }
+    }
+
+    fun translate(tab: BrowserTab, target: String = strings.langCode) {
+        if (!PageTranslate.canTranslate(tab.url)) return
+        navigate(tab, PageTranslate.translateUrl(tab.url, target))
+    }
+
+    fun showOriginal(tab: BrowserTab) {
+        PageTranslate.originalUrl(tab.url)?.let { navigate(tab, it) }
+    }
+
+    // ---- Cast ----
+
+    /** Screen mirroring to a TV or display, through the system's cast settings. */
+    fun castScreen(context: Context): Boolean {
+        val actions = listOf("android.settings.CAST_SETTINGS", "android.settings.WIFI_DISPLAY_SETTINGS")
+        for (action in actions) {
+            val ok = runCatching {
+                context.startActivity(Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true
+            }.getOrDefault(false)
+            if (ok) return true
+        }
+        Toast.makeText(app, strings.castUnavailable, Toast.LENGTH_SHORT).show()
+        return false
+    }
+
+    /**
+     * Hands the page's video to another app (a player, or the site's own app) that can cast it.
+     * Videos streamed through `blob:` URLs cannot leave the page, so the page itself is handed over.
+     */
+    fun castMedia(tab: BrowserTab, context: Context) {
+        val wv = tab.webView ?: return
+        wv.evaluateJavascript(FIND_VIDEO) { raw ->
+            val src = raw?.trim('"').orEmpty().takeUnless { it == "null" }.orEmpty()
+            val intent = when {
+                src.startsWith("http://") || src.startsWith("https://") ->
+                    Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(src), "video/*")
+                src.isNotEmpty() || tab.audible -> Intent(Intent.ACTION_VIEW, Uri.parse(tab.url))
+                else -> null
+            }
+            if (intent == null) {
+                Toast.makeText(app, strings.castNoMedia, Toast.LENGTH_SHORT).show()
+                return@evaluateJavascript
+            }
+            val chooser = Intent.createChooser(intent, strings.castMedia).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching { context.startActivity(chooser) }
+                .onFailure { Toast.makeText(app, strings.castUnavailable, Toast.LENGTH_SHORT).show() }
+        }
+    }
+
+    // ---- Memory Saver & task manager ----
+
+    private val memoryCheck = object : Runnable {
+        override fun run() {
+            sleepIdleTabs()
+            main.postDelayed(this, MEMORY_CHECK_MS)
+        }
+    }
+
+    private val trimCallback = object : ComponentCallbacks2 {
+        override fun onTrimMemory(level: Int) {
+            // The system is short of memory: free every page that is not in front
+            if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW && settings.memorySaverMinutes > 0) {
+                main.post { tabs.toList().forEach { sleep(it) } }
+            }
+        }
+        override fun onConfigurationChanged(newConfig: Configuration) = Unit
+        @Deprecated("Deprecated in Java")
+        override fun onLowMemory() = Unit
+    }
+
+    init {
+        main.postDelayed(memoryCheck, MEMORY_CHECK_MS)
+        app.registerComponentCallbacks(trimCallback)
+    }
+
+    fun canSleep(tab: BrowserTab): Boolean =
+        tab !== activeTab && tab.webView != null && !tab.audible && !tab.isNewTab && !tab.inspecting
+
+    /** Puts tabs left in the background longer than the Memory Saver time to sleep. */
+    fun sleepIdleTabs(now: Long = System.currentTimeMillis()): Int {
+        val minutes = settings.memorySaverMinutes
+        if (minutes <= 0) return 0
+        return tabs.toList().count { now - it.lastActive >= minutes * 60_000L && sleep(it) }
+    }
+
+    /** Frees the tab's page but keeps its history; it loads again when the tab is opened. */
+    fun sleep(tab: BrowserTab): Boolean {
+        if (!canSleep(tab)) return false
+        val wv = tab.webView ?: return false
+        tab.savedState = Bundle().takeIf { wv.saveState(it) != null }
+        (wv.parent as? ViewGroup)?.removeView(wv)
+        wv.destroy()
+        tab.webView = null
+        tab.sleeping = true
+        tab.jsMemory = -1
+        tab.progress = 100
+        return true
+    }
+
+    /** Samples each page's JavaScript heap (Chromium reports it through performance.memory). */
+    fun sampleMemory() {
+        tabs.forEach { tab ->
+            val wv = tab.webView
+            if (wv == null || tab.isNewTab) { tab.jsMemory = -1; return@forEach }
+            wv.evaluateJavascript("(window.performance&&performance.memory)?performance.memory.usedJSHeapSize:-1") {
+                tab.jsMemory = it?.toDoubleOrNull()?.toLong() ?: -1
+            }
+        }
+    }
+
+    /** The whole browser process (all pages share the app's renderer budget), in bytes. */
+    fun appMemory(): Long = Debug.getPss().takeIf { it > 0 }?.times(1024) ?: -1L
+
     private companion object {
         const val MAX_CLOSED = 25
+        const val MEMORY_CHECK_MS = 30_000L
+        const val FIND_VIDEO =
+            "(function(){var v=document.querySelector('video');return v?(v.currentSrc||v.src||'blob:'):null})()"
     }
 }
 

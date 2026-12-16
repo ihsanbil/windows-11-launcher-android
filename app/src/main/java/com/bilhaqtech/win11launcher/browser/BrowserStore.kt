@@ -13,6 +13,8 @@ data class BrowserSettings(
     val enabledExtensions: Set<BuiltInExtension> = setOf(BuiltInExtension.AD_BLOCKER),
     /** Send what is typed in the address bar to the search engine for suggestions. */
     val searchSuggestions: Boolean = true,
+    /** Memory Saver: background tabs idle this long are put to sleep; 0 turns it off. */
+    val memorySaverMinutes: Int = 10,
 )
 
 /** Favorites, history, extensions and settings, kept in SharedPreferences as JSON. */
@@ -98,6 +100,7 @@ class BrowserStore(context: Context, profile: BrowserProfile = BrowserProfile(Br
             searchEngine = runCatching { SearchEngine.valueOf(o.getString("engine")) }.getOrDefault(SearchEngine.GOOGLE),
             desktopMode = o.optBoolean("desktop", false),
             searchSuggestions = o.optBoolean("suggest", true),
+            memorySaverMinutes = o.optInt("ms", 10).coerceAtLeast(0),
             enabledExtensions = if (ext == null) BrowserSettings().enabledExtensions else
                 (0 until ext.length()).mapNotNull { runCatching { BuiltInExtension.valueOf(ext.getString(it)) }.getOrNull() }.toSet(),
         )
@@ -108,6 +111,7 @@ class BrowserStore(context: Context, profile: BrowserProfile = BrowserProfile(Br
             .put("engine", s.searchEngine.name)
             .put("desktop", s.desktopMode)
             .put("suggest", s.searchSuggestions)
+            .put("ms", s.memorySaverMinutes)
             .put("ext", JSONArray(s.enabledExtensions.map { it.name }))
             .put("mt", now())
         prefs.edit().putString(KEY_SETTINGS, o.toString()).apply()
