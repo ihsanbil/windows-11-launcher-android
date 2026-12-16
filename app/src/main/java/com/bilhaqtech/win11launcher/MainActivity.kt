@@ -69,6 +69,9 @@ import com.bilhaqtech.win11launcher.browser.BrowserContent
 import com.bilhaqtech.win11launcher.browser.BrowserSession
 import com.bilhaqtech.win11launcher.browser.BrowserTabStrip
 import com.bilhaqtech.win11launcher.browser.browserStringsFor
+import com.bilhaqtech.win11launcher.terminal.TerminalContent
+import com.bilhaqtech.win11launcher.terminal.TerminalSession
+import com.bilhaqtech.win11launcher.terminal.terminalStringsFor
 import com.bilhaqtech.win11launcher.ui.theme.Win11Theme
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.delay
@@ -151,6 +154,12 @@ val TaskbarHeight = 48.dp
 // Default (non-maximized) window size, scaled to the screen: compact on phones,
 // roomy on tablets such as an 11" 2000x1200 panel (~1333x800 dp in landscape).
 fun defaultWindowSize(screenWidth: Dp, screenHeight: Dp, type: WindowType? = null): DpSize {
+    if (type == WindowType.TERMINAL) {
+        return DpSize(
+            (screenWidth * 0.6f).coerceIn(360.dp, 900.dp).coerceAtMost(screenWidth - 16.dp),
+            (screenHeight * 0.68f).coerceIn(320.dp, 600.dp).coerceAtMost(screenHeight - TaskbarHeight - 16.dp)
+        )
+    }
     if (type == WindowType.BROWSER) {
         return DpSize(
             (screenWidth * 0.75f).coerceIn(360.dp, 1100.dp).coerceAtMost(screenWidth - 16.dp),
@@ -220,6 +229,7 @@ fun Windows11SimulatorApp() {
     val openWindows = remember { mutableStateListOf<OpenWindow>() }
     // Built-in browser: created when its window opens, freed when it closes
     var browserSession by remember { mutableStateOf<BrowserSession?>(null) }
+    var terminalSession by remember { mutableStateOf<TerminalSession?>(null) }
     var focusedWindowId by remember { mutableStateOf<String?>(null) }
 
     // Overlay indicators
@@ -347,6 +357,7 @@ fun Windows11SimulatorApp() {
     // Functions to interact with windows
     val openWindow: (WindowType, String?, String) -> Unit = { type, associatedId, defaultName ->
         if (type == WindowType.BROWSER && browserSession == null) browserSession = BrowserSession(context)
+        if (type == WindowType.TERMINAL && terminalSession == null) terminalSession = TerminalSession(context)
         val windowId = associatedId ?: type.name
         val existingIndex = openWindows.indexOfFirst { win -> win.id == windowId }
         
@@ -386,6 +397,10 @@ fun Windows11SimulatorApp() {
         if (openWindows.any { it.id == id && it.type == WindowType.BROWSER }) {
             browserSession?.closeAll()
             browserSession = null
+        }
+        if (openWindows.any { it.id == id && it.type == WindowType.TERMINAL }) {
+            terminalSession?.close()
+            terminalSession = null
         }
         openWindows.removeAll { it.id == id }
         if (focusedWindowId == id) {
@@ -462,6 +477,20 @@ fun Windows11SimulatorApp() {
         isStartMenuOpen = false
         if (!AppsRepository.launch(context, app)) {
             Toast.makeText(context, strings.appCouldNotOpen(app.label), Toast.LENGTH_SHORT).show()
+        }
+    }
+    // Terminal `start <link | app>` and `exit`
+    terminalSession?.let { term ->
+        term.onExit = { closeWindow(WindowType.TERMINAL.name) }
+        term.onStart = { target ->
+            val app = installedApps.firstOrNull { it.packageName == target }
+                ?: installedApps.firstOrNull { it.label.equals(target, ignoreCase = true) }
+            when {
+                app != null -> launchApp(app)
+                target.contains("://") || target.contains('.') && !target.contains(' ') ->
+                    HomeEvents.openUrl.tryEmit(if (target.contains("://")) target else "https://$target")
+                else -> Toast.makeText(context, strings.appCouldNotOpen(target), Toast.LENGTH_SHORT).show()
+            }
         }
     }
     val togglePin: (androidx.compose.runtime.snapshots.SnapshotStateList<String>, InstalledApp) -> Unit = { list, app ->
@@ -628,6 +657,7 @@ fun Windows11SimulatorApp() {
                 DesktopWindowLayer(
                     window = window,
                     browserSession = browserSession,
+                    terminalSession = terminalSession,
                     isFocused = focusedWindowId == window.id,
                     recycleBinSize = recycleBinFiles.size,
                     onFocus = { focusWindow(window.id) },
@@ -1046,6 +1076,7 @@ fun DesktopWallpaper(theme: WallpaperTheme) {
 fun DesktopWindowLayer(
     window: OpenWindow,
     browserSession: BrowserSession?,
+    terminalSession: TerminalSession?,
     isFocused: Boolean,
     recycleBinSize: Int,
     onFocus: () -> Unit,
@@ -1140,6 +1171,7 @@ fun DesktopWindowLayer(
                             WindowType.CALCULATOR -> WinIconCalculator(sizeDp = 16.dp)
                             WindowType.SETTINGS -> WinIconSettings(sizeDp = 16.dp)
                             WindowType.BROWSER -> WinIconBrowser(sizeDp = 16.dp)
+                            WindowType.TERMINAL -> WinIconTerminal(sizeDp = 16.dp)
                         }
                     }
                     Text(
@@ -1151,6 +1183,7 @@ fun DesktopWindowLayer(
                             WindowType.SETTINGS -> strings.settings
                             WindowType.NOTEPAD -> window.title
                             WindowType.BROWSER -> strings.browser
+                            WindowType.TERMINAL -> strings.terminal
                         },
                         color = Color.White,
                         fontSize = 12.sp,
@@ -1211,6 +1244,7 @@ fun DesktopWindowLayer(
                         language, onLanguageChange, wallpaperTheme, onWallpaperChange, iconSize, onIconSizeChange
                     )
                     WindowType.BROWSER -> browserSession?.let { BrowserContent(it, browserStringsFor(language)) }
+                    WindowType.TERMINAL -> terminalSession?.let { TerminalContent(it, terminalStringsFor(language)) }
                 }
             }
         }

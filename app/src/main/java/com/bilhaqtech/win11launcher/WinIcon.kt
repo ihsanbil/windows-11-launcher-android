@@ -389,3 +389,26 @@ fun WinIconBrowser(sizeDp: Dp = 24.dp) {
         drawLine(line, Offset(c.x - r * 0.74f, c.y + r * 0.5f), Offset(c.x + r * 0.74f, c.y + r * 0.5f), s * 0.8f)
     }
 }
+
+/** Terminal: a dark console with a prompt chevron and cursor (own design). */
+@Composable
+fun WinIconTerminal(sizeDp: Dp = 24.dp) {
+    Canvas(modifier = Modifier.size(sizeDp)) {
+        val w = size.width
+        val h = size.height
+        drawRoundRect(
+            brush = Brush.linearGradient(listOf(Color(0xFF3A3F4B), Color(0xFF16181D)), Offset(0f, 0f), Offset(w, h)),
+            topLeft = Offset(w * 0.04f, h * 0.12f),
+            size = Size(w * 0.92f, h * 0.76f),
+            cornerRadius = CornerRadius(w * 0.12f)
+        )
+        val s = (w * 0.08f).coerceAtLeast(1.2f)
+        val chevron = Path().apply {
+            moveTo(w * 0.22f, h * 0.36f)
+            lineTo(w * 0.40f, h * 0.50f)
+            lineTo(w * 0.22f, h * 0.64f)
+        }
+        drawPath(chevron, Color(0xFF4CC2FF), style = Stroke(width = s, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
+        drawLine(Color(0xFFF2F2F2), Offset(w * 0.48f, h * 0.66f), Offset(w * 0.76f, h * 0.66f), s, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+    }
+}

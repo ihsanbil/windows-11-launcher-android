@@ -93,6 +93,7 @@ data class Strings(
     val pinned: String,
     val allApps: String,
     val browser: String,
+    val terminal: String,
     val user: String,
     // Quick settings
     val nightLight: String,
@@ -279,6 +280,7 @@ val EnglishStrings = Strings(
     pinned = "Pinned",
     allApps = "All apps  >",
     browser = "Browser",
+    terminal = "Terminal",
     user = "User",
     nightLight = "Night light",
     wallpaper = "Wallpaper",
@@ -459,6 +461,7 @@ val IndonesianStrings = Strings(
     pinned = "Disematkan",
     allApps = "Semua aplikasi >",
     browser = "Browser",
+    terminal = "Terminal",
     user = "Pengguna",
     nightLight = "Lampu malam",
     wallpaper = "Wallpaper",
