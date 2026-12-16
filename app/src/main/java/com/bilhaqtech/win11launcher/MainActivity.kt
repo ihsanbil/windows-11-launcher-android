@@ -230,6 +230,12 @@ fun defaultWindowSize(screenWidth: Dp, screenHeight: Dp, type: WindowType? = nul
             (screenHeight * 0.68f).coerceIn(320.dp, 600.dp).coerceAtMost(screenHeight - TaskbarHeight - 16.dp)
         )
     }
+    if (type == WindowType.THIS_PC) {
+        return DpSize(
+            (screenWidth * 0.62f).coerceIn(360.dp, 960.dp).coerceAtMost(screenWidth - 16.dp),
+            (screenHeight * 0.78f).coerceAtMost(screenHeight - TaskbarHeight - 16.dp)
+        )
+    }
     if (type == WindowType.BROWSER) {
         return DpSize(
             (screenWidth * 0.75f).coerceIn(360.dp, 1100.dp).coerceAtMost(screenWidth - 16.dp),
@@ -1507,7 +1513,7 @@ fun DesktopWindowLayer(
                     .background(Color(0xFF1E263E))
             ) {
                 when (window.type) {
-                    WindowType.THIS_PC -> RealHardwareSpecsWindow()
+                    WindowType.THIS_PC -> FileExplorerWindow()
                     WindowType.RECYCLE_BIN -> RecycleBinWindowContent(
                         deletedFiles = recycleBinFiles,
                         onEmpty = onEmptyRecycleBin,
@@ -1528,162 +1534,6 @@ fun DesktopWindowLayer(
                         if (browserSession != null) BrowserContent(browserSession, browserStringsFor(language))
                         else BrowserProfilePicker(browserStringsFor(language), onPickProfile)
                     WindowType.TERMINAL -> terminalSession?.let { TerminalContent(it, terminalStringsFor(language)) }
-                }
-            }
-        }
-    }
-}
-
-// 1. This PC Windows Content - Reads ACTUAL real device statistics!
-@Composable
-fun RealHardwareSpecsWindow() {
-    val strings = LocalStrings.current
-    val context = LocalContext.current
-    var selectedCategory by remember { mutableStateOf("Specs") }
-
-    Row(modifier = Modifier.fillMaxSize()) {
-        // Sidebar Navigation of files window
-        Column(
-            modifier = Modifier
-                .width(95.dp)
-                .fillMaxHeight()
-                .background(Color(0xFF0F1524))
-                .padding(vertical = 12.dp, horizontal = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            val items = listOf("Specs" to strings.tabHardware, "Drives" to strings.tabDrives, "Folders" to strings.tabFolders)
-            items.forEach { (catId, label) ->
-                val isSelected = selectedCategory == catId
-                Text(
-                    text = label,
-                    color = if (isSelected) Color(0xFF00ADEF) else Color(0xFF8FA0B2),
-                    fontSize = 12.sp,
-                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(if (isSelected) Color(0x1A00ADEF) else Color.Transparent)
-                        .clickable { selectedCategory = catId }
-                        .padding(vertical = 8.dp, horizontal = 6.dp),
-                    textAlign = TextAlign.Start
-                )
-            }
-        }
-
-        // Main Viewer panel
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
-                .verticalScroll(rememberScrollState())
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            when (selectedCategory) {
-                "Specs" -> { // READS ACCURATE DEVICE DIAGNOSTICS USING SECURE NATIVE APIs!
-                    // Read total system RAM securely
-                    val actManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-                    val memInfo = ActivityManager.MemoryInfo()
-                    actManager?.getMemoryInfo(memInfo)
-                    val totalRamGb = memInfo.totalMem / (1024 * 1024 * 1024.0)
-                    val displayRam = if (totalRamGb > 0) String.format(Locale.US, "%.2f GB", totalRamGb) else "-"
-
-                    // Read virtual uptime
-                    val rawUptimeMin = SystemClock.elapsedRealtime() / 60000
-                    val uptimeFormatted = strings.uptimeValue(rawUptimeMin / 60, rawUptimeMin % 60)
-
-                    Text(strings.deviceSpecs, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    HorizontalDivider(color = Color(0x228FA0B2))
-
-                    SpecItemRow(strings.deviceName, deviceDisplayName(context))
-                    SpecItemRow(strings.model, "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}")
-                    SpecItemRow(strings.processor, "${socName()} (Architecture: ${Build.SUPPORTED_ABIS.firstOrNull() ?: "?"})")
-                    SpecItemRow(strings.installedRam, displayRam)
-                    SpecItemRow(strings.systemType, systemTypeLabel(strings))
-                    SpecItemRow(strings.version, "Windows 11 Home (Android OS ${Build.VERSION.RELEASE})")
-                    SpecItemRow(strings.build, strings.apiLevel(Build.VERSION.SDK_INT))
-                    SpecItemRow(strings.uptime, uptimeFormatted)
-                    SpecItemRow(strings.manufacturer, Build.MANUFACTURER.uppercase())
-                }
-
-                "Drives" -> {
-                    Text(strings.devicesAndDrives, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    HorizontalDivider(color = Color(0x228FA0B2))
-
-                    // Real internal storage usage of this device
-                    val storage = remember { readInternalStorage() }
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFF131824))
-                            .padding(12.dp)
-                    ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(Icons.Outlined.Storage, contentDescription = null, tint = Color(0xFF4CC2FF), modifier = Modifier.size(28.dp))
-                            Column {
-                                Text(strings.localDisk, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                                Spacer(modifier = Modifier.height(6.dp))
-                                // Styled storage progress indicator
-                                LinearProgressIndicator(
-                                    progress = { storage.usedFraction },
-                                    color = Color(0xFF00ADEF),
-                                    trackColor = Color(0xFF223650),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(8.dp)
-                                        .clip(RoundedCornerShape(4.dp))
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    strings.diskFree(String.format(Locale.US, "%.1f", storage.freeGb), String.format(Locale.US, "%.1f", storage.totalGb)),
-                                    color = Color(0xFF8FA0B2),
-                                    fontSize = 11.sp
-                                )
-                            }
-                        }
-                    }
-                }
-
-                "Folders" -> {
-                    Text(strings.systemFolders, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                    HorizontalDivider(color = Color(0x228FA0B2))
-
-                    val folders = listOf(
-                        Triple(strings.folderDocuments, Icons.Outlined.Description, DeviceFolder.DOCUMENTS),
-                        Triple(strings.folderDownloads, Icons.Outlined.FileDownload, DeviceFolder.DOWNLOADS),
-                        Triple(strings.folderPictures, Icons.Outlined.Image, DeviceFolder.PICTURES),
-                        Triple(strings.folderSystem, Icons.Outlined.FolderOpen, DeviceFolder.STORAGE),
-                    )
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(2),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.height(200.dp)
-                    ) {
-                        items(folders) { (name, iconSymbol, folder) ->
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(Color(0xFF131824))
-                                    .clickable {
-                                        if (!DeviceFolders.open(context, folder)) {
-                                            Toast.makeText(context, strings.folderOpenFailed, Toast.LENGTH_SHORT).show()
-                                        }
-                                    }
-                                    .testTag("folder_${folder.name.lowercase()}")
-                                    .padding(10.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(iconSymbol, contentDescription = null, tint = Color(0xFFFFC83D), modifier = Modifier.size(20.dp))
-                                Text(name, color = Color.White, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
                 }
             }
         }
