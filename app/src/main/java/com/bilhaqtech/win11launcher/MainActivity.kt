@@ -76,6 +76,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -390,6 +392,8 @@ fun Windows11SimulatorApp() {
     // Desktop interaction
     var showContextMenu by remember { mutableStateOf(false) }
     var showDesktopIcons by remember { mutableStateOf(saved?.showDesktopIcons ?: true) }
+    val iconPositions = remember { mutableStateMapOf<String, GridCell>().apply { putAll(saved?.iconPositions.orEmpty()) } }
+    var autoArrange by remember { mutableStateOf(saved?.autoArrange ?: false) }
     // Refresh hides the icons for a moment, the way Windows redraws the desktop
     var refreshingIcons by remember { mutableStateOf(false) }
     var shortcutPickerOpen by remember { mutableStateOf(false) }
@@ -431,7 +435,9 @@ fun Windows11SimulatorApp() {
                 pinnedStart = pinnedStart.toList(),
                 pinnedTaskbar = pinnedTaskbar.toList(),
                 pinsInitialized = pinsInitialized,
-                showDesktopIcons = showDesktopIcons
+                showDesktopIcons = showDesktopIcons,
+                iconPositions = iconPositions.toMap(),
+                autoArrange = autoArrange
             )
         }
             .drop(1) // nothing changed yet on first emission
@@ -445,7 +451,8 @@ fun Windows11SimulatorApp() {
             store.save(
                 DesktopStore.Snapshot(
                     desktopFiles.toList(), recycleBinFiles.toList(), wallpaperTheme, iconSize, nightLightEnabled, language,
-                    pinnedStart.toList(), pinnedTaskbar.toList(), pinsInitialized, showDesktopIcons
+                    pinnedStart.toList(), pinnedTaskbar.toList(), pinsInitialized, showDesktopIcons,
+                    iconPositions.toMap(), autoArrange
                 )
             )
         }
@@ -877,16 +884,27 @@ fun Windows11SimulatorApp() {
                     }
                 }
         ) {
-            // Icons fill top-to-bottom, then wrap into the next column (like Windows),
-            // so many files never run off the bottom of a landscape tablet screen.
-            FlowColumn(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .padding(horizontal = 4.dp, vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                if (showDesktopIcons && !refreshingIcons) desktopFiles.toList().forEach { file ->
+            // Icons sit on a grid, filling each column top to bottom (like Windows); drag one to move it
+            BoxWithConstraints(Modifier.fillMaxSize().padding(4.dp)) {
+                val cell = DesktopGrid.cellSize(iconSize)
+                val rows = DesktopGrid.rows(maxHeight, cell)
+                val cols = DesktopGrid.cols(maxWidth, cell)
+                val gridLayout = DesktopGrid.layout(desktopFiles.map { it.id }, iconPositions, rows, cols, autoArrange)
+                val dropIcon: (String, GridCell) -> Unit = { id, target ->
+                    if (autoArrange) {
+                        val from = desktopFiles.indexOfFirst { it.id == id }
+                        val reordered = DesktopGrid.reorder(desktopFiles.toList(), from, DesktopGrid.indexOf(target, rows))
+                        desktopFiles.clear()
+                        desktopFiles.addAll(reordered)
+                    } else {
+                        iconPositions.putAll(DesktopGrid.drop(gridLayout, id, target, rows, cols))
+                    }
+                }
+                if (showDesktopIcons && !refreshingIcons) desktopFiles.toList().forEach { file -> key(file.id) {
+                    val place = gridLayout[file.id] ?: GridCell(0, 0)
+                    var dragOffset by remember { mutableStateOf(Offset.Zero) }
+                    val currentPlace by rememberUpdatedState(place)
+                    val currentDrop by rememberUpdatedState(dropIcon)
                     val isSelected = selectedIconId == file.id
                     val isRecycleNotEmpty = file.id == "recycle_bin" && recycleBinFiles.isNotEmpty()
                     val shortcutApp = if (file.type == DesktopFileType.APP_SHORTCUT) appsByKey[file.content] else null
@@ -906,11 +924,40 @@ fun Windows11SimulatorApp() {
                         }
                     }
 
-                    Box {
+                    Box(
+                        Modifier
+                            .offset(cell.width * place.col, cell.height * place.row)
+                            .zIndex(if (dragOffset != Offset.Zero) 1f else 0f)
+                            .graphicsLayer {
+                                translationX = dragOffset.x
+                                translationY = dragOffset.y
+                                alpha = if (dragOffset != Offset.Zero) 0.75f else 1f
+                            }
+                    ) {
                     Column(
                         modifier = Modifier
                             .width(iconSize.dp + 32.dp) // room for the icon + padding at every icon size
                             .testTag("file_shortcut_${file.id}")
+                            .pointerInput(Unit) {
+                                detectDragGestures(
+                                    onDragStart = { selectedIconId = file.id },
+                                    onDragEnd = {
+                                        val p = currentPlace
+                                        val target = DesktopGrid.cellAt(
+                                            cell.width * p.col + cell.width / 2 + dragOffset.x.toDp(),
+                                            cell.height * p.row + cell.height / 2 + dragOffset.y.toDp(),
+                                            cell, rows, cols
+                                        )
+                                        dragOffset = Offset.Zero
+                                        currentDrop(file.id, target)
+                                    },
+                                    onDragCancel = { dragOffset = Offset.Zero },
+                                    onDrag = { change, amount ->
+                                        change.consume()
+                                        dragOffset += amount
+                                    }
+                                )
+                            }
                             .clip(RoundedCornerShape(8.dp))
                             .background(if (isSelected) Color(0x33FFFFFF) else Color.Transparent)
                             .border(
@@ -996,7 +1043,7 @@ fun Windows11SimulatorApp() {
                         }
                     }
                     }
-                }
+                } }
             }
         }
 
@@ -1399,10 +1446,17 @@ fun Windows11SimulatorApp() {
                     onIconSize = { iconSize = it },
                     showIcons = showDesktopIcons,
                     onShowIcons = { showDesktopIcons = it },
+                    autoArrange = autoArrange,
+                    onAutoArrange = { on ->
+                        autoArrange = on
+                        // Turning it on lines every icon up in order again, as on Windows
+                        if (on) iconPositions.clear()
+                    },
                     onSort = { by ->
                         val sorted = DesktopArrange.sorted(desktopFiles.toList(), by)
                         desktopFiles.clear()
                         desktopFiles.addAll(sorted)
+                        iconPositions.clear()
                     },
                     onRefresh = {
                         selectedIconId = null

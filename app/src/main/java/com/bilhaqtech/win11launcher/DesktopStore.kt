@@ -22,7 +22,10 @@ class DesktopStore(context: Context) {
         val pinnedTaskbar: List<String> = emptyList(),
         /** False until default Start pins were chosen once, so unpinning everything is respected. */
         val pinsInitialized: Boolean = false,
-        val showDesktopIcons: Boolean = true
+        val showDesktopIcons: Boolean = true,
+        /** Where the user dragged desktop icons, by file id. */
+        val iconPositions: Map<String, GridCell> = emptyMap(),
+        val autoArrange: Boolean = false
     )
 
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -42,7 +45,9 @@ class DesktopStore(context: Context) {
                 pinnedStart = json.optJSONArray("pinnedStart").toStrings(),
                 pinnedTaskbar = json.optJSONArray("pinnedTaskbar").toStrings(),
                 pinsInitialized = json.optBoolean("pinsInitialized", false),
-                showDesktopIcons = json.optBoolean("showDesktopIcons", true)
+                showDesktopIcons = json.optBoolean("showDesktopIcons", true),
+                iconPositions = json.optJSONObject("iconPositions").toCells(),
+                autoArrange = json.optBoolean("autoArrange", false)
             )
         } catch (e: Exception) {
             null
@@ -62,6 +67,8 @@ class DesktopStore(context: Context) {
             .put("pinnedTaskbar", JSONArray(snapshot.pinnedTaskbar))
             .put("pinsInitialized", snapshot.pinsInitialized)
             .put("showDesktopIcons", snapshot.showDesktopIcons)
+            .put("iconPositions", JSONObject().also { o -> snapshot.iconPositions.forEach { (id, c) -> o.put(id, "${c.col},${c.row}") } })
+            .put("autoArrange", snapshot.autoArrange)
         prefs.edit().putString(KEY_STATE, json.toString()).apply()
     }
 
@@ -77,6 +84,14 @@ class DesktopStore(context: Context) {
                     .put("modified", file.modified)
             )
         }
+    }
+
+    private fun JSONObject?.toCells(): Map<String, GridCell> {
+        if (this == null) return emptyMap()
+        return keys().asSequence().mapNotNull { id ->
+            val parts = optString(id).split(',').mapNotNull { it.toIntOrNull() }
+            if (parts.size == 2) id to GridCell(parts[0], parts[1]) else null
+        }.toMap()
     }
 
     private fun JSONArray?.toStrings(): List<String> =

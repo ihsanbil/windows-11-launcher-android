@@ -92,6 +92,8 @@ class DesktopMenuActions(
     val onIconSize: (IconSize) -> Unit,
     val showIcons: Boolean,
     val onShowIcons: (Boolean) -> Unit,
+    val autoArrange: Boolean,
+    val onAutoArrange: (Boolean) -> Unit,
     val onSort: (DesktopSort) -> Unit,
     val onRefresh: () -> Unit,
     val onNewFolder: () -> Unit,
@@ -189,6 +191,7 @@ fun DesktopContextMenu(offset: Offset, actions: DesktopMenuActions, onDismiss: (
                             ChoiceRow(label, selected = actions.iconSize == size, tag = "view_${size.name.lowercase()}") { run { actions.onIconSize(size) } }
                         }
                         Divider()
+                        CheckRow(strings.autoArrange, actions.autoArrange, "view_auto_arrange") { run { actions.onAutoArrange(!actions.autoArrange) } }
                         CheckRow(strings.showDesktopIcons, actions.showIcons, "view_show_icons") { run { actions.onShowIcons(!actions.showIcons) } }
                     }
                     SubMenu.SORT -> listOf(
