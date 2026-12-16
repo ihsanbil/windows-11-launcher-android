@@ -164,24 +164,26 @@ class WindowCaptionController(private val service: AccessibilityService) {
         if (pkg == service.packageName || pkg == "com.android.systemui") return null
         val bounds = Rect().also { w.getBoundsInScreen(it) }
         if (bounds.width() < 120 * density || bounds.height() < 120 * density) return null
-        val title = (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) w.title?.toString() else null)
-            ?: appLabel(pkg)
-        return AppWindowInfo(w.id, pkg, title, bounds, w.isFocused || w.isActive, AppWindows.isFullscreen(bounds, dw, dh))
+        // The app's own name, not Android's window title (often an activity class name)
+        return AppWindowInfo(w.id, pkg, appIdentity(pkg).label, bounds, w.isFocused || w.isActive, AppWindows.isFullscreen(bounds, dw, dh))
     }
 
-    private val labelCache = mutableMapOf<String, Pair<String, Bitmap?>>()
+    private class AppIdentity(val label: String, val icon: Bitmap?, val accent: Int?)
 
-    private fun appInfo(pkg: String): Pair<String, Bitmap?> = labelCache.getOrPut(pkg) {
+    private val identities = mutableMapOf<String, AppIdentity>()
+
+    /** Name, launcher icon and icon colour of an app, as the user sees it in the Start menu. */
+    private fun appIdentity(pkg: String): AppIdentity = identities.getOrPut(pkg) {
         val pm = service.packageManager
         runCatching {
-            val ai = pm.getApplicationInfo(pkg, 0)
-            val icon: Drawable = pm.getApplicationIcon(ai)
+            val launcher = pm.getLaunchIntentForPackage(pkg)?.let { pm.resolveActivity(it, 0) }
+            val label = launcher?.loadLabel(pm)?.toString() ?: pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+            val drawable: Drawable = launcher?.loadIcon(pm) ?: pm.getApplicationIcon(pkg)
             val px = (16 * density).toInt()
-            pm.getApplicationLabel(ai).toString() to icon.toBitmap(px, px)
-        }.getOrDefault(pkg to null)
+            val icon = drawable.toBitmap(px, px)
+            AppIdentity(label, icon, iconAccent(drawable.toBitmap(48, 48)))
+        }.getOrDefault(AppIdentity(pkg, null, null))
     }
-
-    private fun appLabel(pkg: String) = appInfo(pkg).first
 
     private fun overlayParams(x: Int, y: Int, w: Int, h: Int) = WindowManager.LayoutParams(
         w, h,
@@ -213,10 +215,11 @@ class WindowCaptionController(private val service: AccessibilityService) {
 
     private fun layoutCaption(c: CaptionWindow) {
         val info = c.info
-        val (label, icon) = appInfo(info.packageName)
+        val app = appIdentity(info.packageName)
         c.view.bind(
-            title = info.title.ifBlank { label },
-            icon = icon,
+            title = app.label,
+            icon = app.icon,
+            accent = app.accent,
             maximized = info.fullscreen,
             focused = info.focused,
             listener = captionListener(c)
@@ -410,6 +413,44 @@ class WindowCaptionController(private val service: AccessibilityService) {
     }
 }
 
+private val CaptionBase = Color.rgb(0x20, 0x24, 0x2E)
+
+/**
+ * Main colour of an app icon: the most common saturated hue, ignoring transparent, grey, black and
+ * white pixels. Null for monochrome icons (they keep the neutral bar).
+ */
+internal fun iconAccent(icon: Bitmap): Int? {
+    val sums = Array(12) { FloatArray(4) } // per 30° hue bucket: weight, r, g, b
+    val hsv = FloatArray(3)
+    for (y in 0 until icon.height step 2) for (x in 0 until icon.width step 2) {
+        val c = icon.getPixel(x, y)
+        if (Color.alpha(c) < 200) continue
+        Color.colorToHSV(c, hsv)
+        if (hsv[1] < 0.3f || hsv[2] < 0.25f) continue
+        val bucket = (hsv[0] / 30f).toInt().coerceIn(0, 11)
+        val wgt = hsv[1] * hsv[2]
+        sums[bucket][0] += wgt
+        sums[bucket][1] += Color.red(c) * wgt
+        sums[bucket][2] += Color.green(c) * wgt
+        sums[bucket][3] += Color.blue(c) * wgt
+    }
+    val best = sums.maxBy { it[0] }
+    if (best[0] < 1.5f) return null
+    return Color.rgb((best[1] / best[0]).toInt(), (best[2] / best[0]).toInt(), (best[3] / best[0]).toInt())
+}
+
+/** Dark title bar with a hint of the app's colour (stronger on the focused window), white text stays readable. */
+internal fun captionBackground(accent: Int?, focused: Boolean): Int {
+    if (accent == null) return CaptionBase
+    val t = if (focused) 0.14f else 0.06f
+    fun mix(a: Int, b: Int) = (a + (b - a) * t).toInt()
+    return Color.rgb(
+        mix(Color.red(CaptionBase), Color.red(accent)),
+        mix(Color.green(CaptionBase), Color.green(accent)),
+        mix(Color.blue(CaptionBase), Color.blue(accent)),
+    )
+}
+
 /** The Windows 11 title bar itself: icon, title and the three caption buttons. Plain View: light and fast. */
 @SuppressLint("ViewConstructor")
 class Win11CaptionView(context: Context) : View(context) {
@@ -431,7 +472,7 @@ class Win11CaptionView(context: Context) : View(context) {
     private var hoverButton = -1
     private var pressedButton = -1
 
-    private val bg = Paint().apply { color = Color.rgb(0x20, 0x24, 0x2E) }
+    private val bg = Paint().apply { color = CaptionBase }
     private val glyph = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         style = Paint.Style.STROKE
@@ -444,9 +485,10 @@ class Win11CaptionView(context: Context) : View(context) {
         textSize = 12 * d
     }
 
-    fun bind(title: String, icon: Bitmap?, maximized: Boolean, focused: Boolean, listener: Listener) {
+    fun bind(title: String, icon: Bitmap?, accent: Int?, maximized: Boolean, focused: Boolean, listener: Listener) {
         this.title = title
         this.icon = icon
+        bg.color = captionBackground(accent, focused)
         this.maximized = maximized
         this.focused = focused
         this.listener = listener

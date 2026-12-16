@@ -63,10 +63,36 @@ class AppWindowsTest {
     assertFalse(AppWindows.isFullscreen(Rect(400, 100, 1600, 900), 2000, 1200))
   }
 
+  /** Stand-in for a real app icon: red rounded square with a white play triangle. */
+  private fun fakeIcon(size: Int, color: Int): Bitmap {
+    val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val c = Canvas(bmp)
+    val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { this.color = color }
+    c.drawRoundRect(0f, size * 0.15f, size.toFloat(), size * 0.85f, size * 0.2f, size * 0.2f, p)
+    p.color = android.graphics.Color.WHITE
+    c.drawPath(android.graphics.Path().apply {
+      moveTo(size * 0.4f, size * 0.33f); lineTo(size * 0.68f, size * 0.5f); lineTo(size * 0.4f, size * 0.67f); close()
+    }, p)
+    return bmp
+  }
+
+  @Test
+  fun icon_colour_tints_the_title_bar() {
+    val red = iconAccent(fakeIcon(48, android.graphics.Color.rgb(0xFF, 0x00, 0x33)))!!
+    assertTrue(android.graphics.Color.red(red) > 200 && android.graphics.Color.green(red) < 60)
+    val mono = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.WHITE) }
+    assertEquals(null, iconAccent(mono))
+    val bg = captionBackground(red, focused = true)
+    // Stays dark enough for white text
+    assertTrue(androidx.core.graphics.ColorUtils.calculateLuminance(bg) < 0.12)
+  }
+
   private fun captionView(maximized: Boolean, calls: MutableList<String>): Win11CaptionView {
     val context = ApplicationProvider.getApplicationContext<android.content.Context>()
     val view = Win11CaptionView(context)
-    view.bind("YouTube – Home", null, maximized, true, object : Win11CaptionView.Listener {
+    val d = context.resources.displayMetrics.density
+    val accent = android.graphics.Color.rgb(0xFF, 0x00, 0x33)
+    view.bind("YouTube", fakeIcon((16 * d).toInt(), accent), iconAccent(fakeIcon(48, accent)), maximized, true, object : Win11CaptionView.Listener {
       override fun onMinimize() { calls += "min" }
       override fun onMaximize() { calls += "max" }
       override fun onClose() { calls += "close" }
