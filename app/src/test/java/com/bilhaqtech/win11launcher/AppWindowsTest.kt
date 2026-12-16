@@ -130,4 +130,20 @@ class AppWindowsTest {
       }
     }
   }
+
+  @Test
+  fun two_pane_app_gets_one_title_bar_across_both_panes() {
+    // Settings on a tablet: the list and the page are separate windows side by side
+    val detail = AppWindowInfo(7, "com.android.settings", "Settings", Rect(698, 0, 1920, 1130), focused = true, fullscreen = false)
+    val list = AppWindowInfo(5, "com.android.settings", "Settings", Rect(0, 0, 698, 1130), focused = false, fullscreen = false)
+    val other = AppWindowInfo(9, "com.example.notes", "Notes", Rect(100, 100, 600, 600), focused = false, fullscreen = false)
+    val merged = mergeAppPanes(listOf(detail, list, other), 1920, 1200)
+    assertEquals(2, merged.size)
+    val settings = merged.first()
+    assertEquals(Rect(0, 0, 1920, 1130), settings.bounds)
+    assertEquals(5, settings.windowId)
+    assertTrue(settings.focused)
+    assertTrue(settings.fullscreen)
+    assertEquals(other, merged[1])
+  }
 }

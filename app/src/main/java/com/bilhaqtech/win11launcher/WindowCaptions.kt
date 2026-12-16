@@ -123,6 +123,23 @@ object AppWindows {
         bounds.width() >= displayWidth * 0.97f && bounds.height() >= displayHeight * 0.85f
 }
 
+/**
+ * One entry per app, spanning all its windows: two-pane apps (Settings on tablets, mail, chat)
+ * report each pane as its own window, and the title bar has to cover the whole app, not one pane.
+ * Keeps the topmost-first order; the id stays the same whichever pane has focus.
+ */
+internal fun mergeAppPanes(apps: List<AppWindowInfo>, displayWidth: Int, displayHeight: Int): List<AppWindowInfo> =
+    apps.groupBy { it.packageName }.values.map { group ->
+        if (group.size == 1) return@map group.first()
+        val bounds = Rect(group.first().bounds).apply { group.forEach { union(it.bounds) } }
+        group.first().copy(
+            windowId = group.minOf { it.windowId },
+            bounds = bounds,
+            focused = group.any { it.focused },
+            fullscreen = AppWindows.isFullscreen(bounds, displayWidth, displayHeight),
+        )
+    }
+
 /** Buttons on Android's own freeform caption we drive from our Windows-style one. */
 internal enum class SystemCaptionButton(val idSuffixes: List<String>, val labels: List<String>) {
     MINIMIZE(listOf("/minimize_window", "/minimize_button"), listOf("minimize", "minimise", "perkecil", "minimalkan")),
@@ -189,12 +206,12 @@ class WindowCaptionController(private val service: AccessibilityService) {
             val b = Rect().also { w.getBoundsInScreen(it) }
             if (AppWindows.isFullscreen(b, dw, dh)) break
         }
-        AppWindows.update(apps)
+        val merged = mergeAppPanes(apps, dw, dh)
+        AppWindows.update(merged)
         AppWindows.pruneExited(service)
-        val ids = apps.map { it.windowId }.toSet()
+        val ids = merged.map { it.windowId }.toSet()
         captions.keys.filter { it !in ids }.forEach { id -> captions.remove(id)?.let { removeCaption(it) } }
-        // Only the topmost window per app gets a bar (dialogs of the same app share it)
-        apps.distinctBy { it.packageName }.forEach { info ->
+        merged.forEach { info ->
             val caption = captions.getOrPut(info.windowId) { CaptionWindow(info) }
             caption.info = info
             layoutCaption(caption)
