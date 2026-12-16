@@ -83,7 +83,6 @@ data class Strings(
     val error: String,
     // Settings window
     val personalization: String,
-    val personalizationHint: String,
     val language: String,
     val aboutSystem: String,
     val productVersion: String,
@@ -103,7 +102,6 @@ data class Strings(
     val quickSettings: String,
     val nightLight: String,
     val wallpaper: String,
-    val dimScreen: String,
     val iconSizeTitle: String,
     val small: String,
     val medium: String,
@@ -145,6 +143,22 @@ data class Strings(
     val appCouldNotOpen: (String) -> String,
     val open: String,
     val delete: String,
+    // Notification center & quick settings
+    val notifications: String,
+    val clearAll: String,
+    val noNotifications: String,
+    val notificationAccessHint: String,
+    val restrictedSettingsHint: String,
+    val allow: String,
+    val wifi: String,
+    val connected: String,
+    val bluetooth: String,
+    val airplaneMode: String,
+    val flashlight: String,
+    val doNotDisturb: String,
+    val rotationLock: String,
+    val allowBrightnessHint: String,
+    val timeAgo: (Long) -> String,
 )
 
 val EnglishStrings = Strings(
@@ -234,7 +248,6 @@ val EnglishStrings = Strings(
     startTyping = "Start typing here...",
     error = "Error",
     personalization = "Personalization",
-    personalizationHint = "To change the wallpaper and icon size, long-press the desktop to open the desktop menu, or use Quick Settings.",
     language = "Language",
     aboutSystem = "About",
     productVersion = "Product version",
@@ -252,7 +265,6 @@ val EnglishStrings = Strings(
     quickSettings = "Quick Settings",
     nightLight = "Night light",
     wallpaper = "Wallpaper",
-    dimScreen = "Dim screen",
     iconSizeTitle = "Icon size",
     small = "Small",
     medium = "Medium",
@@ -291,6 +303,21 @@ val EnglishStrings = Strings(
     appCouldNotOpen = { "$it could not be opened." },
     open = "Open",
     delete = "Delete",
+    notifications = "Notifications",
+    clearAll = "Clear all",
+    noNotifications = "No new notifications",
+    notificationAccessHint = "Allow notification access so your phone's notifications appear here.",
+    restrictedSettingsHint = "Switch greyed out? Android 13+: open App info › ⋮ › Allow restricted settings, then try again.",
+    allow = "Allow",
+    wifi = "Wi-Fi",
+    connected = "Connected",
+    bluetooth = "Bluetooth",
+    airplaneMode = "Airplane mode",
+    flashlight = "Flashlight",
+    doNotDisturb = "Do not disturb",
+    rotationLock = "Rotation lock",
+    allowBrightnessHint = "Tap to allow changing system brightness",
+    timeAgo = { relativeTime(it, "now", "min", "h") },
 )
 
 val IndonesianStrings = Strings(
@@ -380,7 +407,6 @@ val IndonesianStrings = Strings(
     startTyping = "Mulai mengetik di sini...",
     error = "Galat",
     personalization = "Personalisasi",
-    personalizationHint = "Untuk mengganti wallpaper dan ukuran ikon, tekan lama desktop untuk membuka menu desktop, atau gunakan Pengaturan Cepat.",
     language = "Bahasa",
     aboutSystem = "Tentang",
     productVersion = "Versi produk",
@@ -398,7 +424,6 @@ val IndonesianStrings = Strings(
     quickSettings = "Pengaturan Cepat",
     nightLight = "Lampu malam",
     wallpaper = "Wallpaper",
-    dimScreen = "Redupkan layar",
     iconSizeTitle = "Ukuran ikon",
     small = "Kecil",
     medium = "Sedang",
@@ -437,6 +462,21 @@ val IndonesianStrings = Strings(
     appCouldNotOpen = { "$it tidak dapat dibuka." },
     open = "Buka",
     delete = "Hapus",
+    notifications = "Notifikasi",
+    clearAll = "Hapus semua",
+    noNotifications = "Tidak ada notifikasi baru",
+    notificationAccessHint = "Izinkan akses notifikasi agar notifikasi HP Anda tampil di sini.",
+    restrictedSettingsHint = "Tombol tidak bisa diaktifkan? Android 13+: buka Info aplikasi › ⋮ › Izinkan setelan terbatas, lalu coba lagi.",
+    allow = "Izinkan",
+    wifi = "Wi-Fi",
+    connected = "Terhubung",
+    bluetooth = "Bluetooth",
+    airplaneMode = "Mode pesawat",
+    flashlight = "Senter",
+    doNotDisturb = "Jangan ganggu",
+    rotationLock = "Kunci rotasi",
+    allowBrightnessHint = "Ketuk untuk mengizinkan pengaturan kecerahan sistem",
+    timeAgo = { relativeTime(it, "baru saja", "mnt", "j") },
 )
 
 fun stringsFor(language: AppLanguage): Strings = when (language) {
@@ -445,3 +485,14 @@ fun stringsFor(language: AppLanguage): Strings = when (language) {
 }
 
 val LocalStrings = staticCompositionLocalOf { EnglishStrings }
+
+/** Short relative time like Windows notifications: "now", "5 min", "2 h", then the clock time. */
+fun relativeTime(time: Long, now: String, minutes: String, hours: String, current: Long = System.currentTimeMillis()): String {
+    val diffMin = (current - time) / 60_000
+    return when {
+        diffMin < 1 -> now
+        diffMin < 60 -> "$diffMin $minutes"
+        diffMin < 24 * 60 -> "${diffMin / 60} $hours"
+        else -> java.text.DateFormat.getDateInstance(java.text.DateFormat.SHORT).format(java.util.Date(time))
+    }
+}

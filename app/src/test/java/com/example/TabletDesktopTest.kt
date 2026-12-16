@@ -151,4 +151,42 @@ class TabletDesktopTest {
     composeTestRule.onNodeWithText("Chrome").assertExists()
     composeTestRule.onRoot().captureRoboImage(filePath = "build/screenshots/megapad11_start_allapps.png")
   }
+
+  private fun grantNotificationAccess() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    android.provider.Settings.Secure.putString(
+      context.contentResolver,
+      "enabled_notification_listeners",
+      android.content.ComponentName(context, WinNotificationListener::class.java).flattenToString(),
+    )
+  }
+
+  private fun fakeNotification(key: String, app: String, title: String, text: String, minutesAgo: Long) =
+    WinNotification(key, "com.fake.$app", app, title, text, System.currentTimeMillis() - minutesAgo * 60_000, null, true, null)
+
+  @Test
+  fun action_center_with_notifications() {
+    grantNotificationAccess()
+    NotificationHub.replaceAll(
+      listOf(
+        fakeNotification("1", "WhatsApp", "Budi", "Nanti malam jadi main futsal?", 2),
+        fakeNotification("2", "Gmail", "Tagihan internet", "Tagihan bulan Desember sudah tersedia.", 45),
+      )
+    )
+    composeTestRule.setContent { MyApplicationTheme { Windows11SimulatorApp() } }
+    composeTestRule.onNodeWithTag("taskbar_tray").performClick()
+    composeTestRule.onNodeWithText("Budi").assertIsDisplayed()
+    composeTestRule.onRoot().captureRoboImage(filePath = "build/screenshots/megapad11_action_center.png")
+    NotificationHub.replaceAll(emptyList())
+  }
+
+  @Test
+  fun new_notification_shows_toast() {
+    composeTestRule.setContent { MyApplicationTheme { Windows11SimulatorApp() } }
+    composeTestRule.waitForIdle()
+    NotificationHub.upsert(fakeNotification("t1", "Telegram", "Sinta", "Sudah sampai?", 0), isNew = true)
+    composeTestRule.waitUntil(3_000) { composeTestRule.onAllNodesWithTag("notification_toast").fetchSemanticsNodes().isNotEmpty() }
+    composeTestRule.onNodeWithText("Sinta").assertIsDisplayed()
+    NotificationHub.replaceAll(emptyList())
+  }
 }

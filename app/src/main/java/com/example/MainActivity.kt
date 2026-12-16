@@ -192,8 +192,22 @@ fun Windows11SimulatorApp() {
     var contextMenuOffset by remember { mutableStateOf(Offset.Zero) }
     var selectedIconId by remember { mutableStateOf<String?>(null) }
 
-    // Screen brightness dimension layer alpha
-    var screenBrightnessOverlayAlpha by remember { mutableStateOf(0f) }
+    // Device notifications (needs notification access) and the toast banner for new ones
+    val deviceNotifications by NotificationHub.notifications.collectAsState()
+    var notificationToast by remember { mutableStateOf<WinNotification?>(null) }
+    var lastToast by remember { mutableStateOf<WinNotification?>(null) } // kept during the exit animation
+    LaunchedEffect(Unit) {
+        NotificationHub.posted.collect {
+            notificationToast = it
+            lastToast = it
+        }
+    }
+    LaunchedEffect(notificationToast) {
+        if (notificationToast != null) {
+            delay(6000)
+            notificationToast = null
+        }
+    }
 
     // Persist desktop changes (debounced) so files and settings survive closing the app
     LaunchedEffect(store) {
@@ -592,6 +606,10 @@ fun Windows11SimulatorApp() {
                     },
                     language = language,
                     onLanguageChange = changeLanguage,
+                    wallpaperTheme = wallpaperTheme,
+                    onWallpaperChange = { wallpaperTheme = it },
+                    iconSize = iconSize,
+                    onIconSizeChange = { iconSize = it },
                     onRestoreRecycleBin = {
                         desktopFiles.addAll(recycleBinFiles)
                         recycleBinFiles.clear()
@@ -612,7 +630,7 @@ fun Windows11SimulatorApp() {
             isCharging = isCharging,
             time = currentSystemTime,
             date = currentSystemDate,
-            notificationCount = 0,
+            notificationCount = deviceNotifications.size,
             onStart = {
                 startMenuFocusSearch = false
                 isStartMenuOpen = !isStartMenuOpen
@@ -678,21 +696,37 @@ fun Windows11SimulatorApp() {
             exit = slideOutVertically { it } + fadeOut(),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(bottom = 60.dp, end = 12.dp)
+                .padding(bottom = TaskbarHeight + 12.dp, end = 12.dp)
         ) {
-            ActionCenterTray(
+            ActionCenter(
                 nightLightEnabled = nightLightEnabled,
                 onNightLightToggle = { nightLightEnabled = it },
-                screenBrightness = screenBrightnessOverlayAlpha,
-                onBrightnessChange = { screenBrightnessOverlayAlpha = it },
-                wallpaperTheme = wallpaperTheme,
-                onWallpaperChange = { wallpaperTheme = it },
-                iconSize = iconSize,
-                onIconSizeChange = { iconSize = it },
                 batteryPercent = batteryLevel,
                 isCharging = isCharging,
-                onClose = { isActionCenterOpen = false }
+                maxHeight = screenHeight - TaskbarHeight - 24.dp
             )
+        }
+
+        // 6b. Toast banner for new notifications (hidden while the panel itself is open)
+        val toast = notificationToast
+        AnimatedVisibility(
+            visible = toast != null && !isActionCenterOpen,
+            enter = slideInHorizontally { it } + fadeIn(),
+            exit = slideOutHorizontally { it } + fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(bottom = TaskbarHeight + 12.dp, end = 12.dp)
+        ) {
+            lastToast?.let { n ->
+                NotificationToast(
+                    n,
+                    onOpen = {
+                        notificationToast = null
+                        NotificationHub.open(context, n)
+                    },
+                    onClose = { notificationToast = null }
+                )
+            }
         }
 
         // 7. Desktop Context Menu Popup (Masaüstü Sağ tık/Basılı Tutma)
@@ -736,15 +770,6 @@ fun Windows11SimulatorApp() {
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Color(0x35E0A124)) // translucent amber filter (purely visual, touches pass through)
-            )
-        }
-
-        // 9. Virtual Screen Brightness Dim Overlay
-        if (screenBrightnessOverlayAlpha > 0f) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = screenBrightnessOverlayAlpha * 0.75f)) // visual only
             )
         }
 
@@ -906,7 +931,11 @@ fun DesktopWindowLayer(
     onEmptyRecycleBin: () -> Unit,
     onRestoreRecycleBin: () -> Unit,
     language: AppLanguage,
-    onLanguageChange: (AppLanguage) -> Unit
+    onLanguageChange: (AppLanguage) -> Unit,
+    wallpaperTheme: WallpaperTheme,
+    onWallpaperChange: (WallpaperTheme) -> Unit,
+    iconSize: IconSize,
+    onIconSizeChange: (IconSize) -> Unit,
 ) {
     val strings = LocalStrings.current
     val density = LocalDensity.current
@@ -1042,7 +1071,9 @@ fun DesktopWindowLayer(
                         onDelete = onDeleteNotepad
                     )
                     WindowType.CALCULATOR -> CalculationWindowContent()
-                    WindowType.SETTINGS -> SettingsWindowContent(language, onLanguageChange)
+                    WindowType.SETTINGS -> SettingsWindowContent(
+                        language, onLanguageChange, wallpaperTheme, onWallpaperChange, iconSize, onIconSizeChange
+                    )
                 }
             }
         }
@@ -1570,7 +1601,14 @@ internal fun formatCalculatorResult(value: Double): String =
 
 // 5. Windows 11 Fluent Settings Content - Dynamic Personalization
 @Composable
-fun SettingsWindowContent(language: AppLanguage, onLanguageChange: (AppLanguage) -> Unit) {
+fun SettingsWindowContent(
+    language: AppLanguage,
+    onLanguageChange: (AppLanguage) -> Unit,
+    wallpaperTheme: WallpaperTheme,
+    onWallpaperChange: (WallpaperTheme) -> Unit,
+    iconSize: IconSize,
+    onIconSizeChange: (IconSize) -> Unit,
+) {
     val strings = LocalStrings.current
     Column(
         modifier = Modifier
@@ -1644,7 +1682,22 @@ fun SettingsWindowContent(language: AppLanguage, onLanguageChange: (AppLanguage)
 
         // Personalization info
         Text(strings.personalization, color = Color(0xFF00ADEF), fontSize = 13.sp, fontWeight = FontWeight.Bold)
-        Text(strings.personalizationHint, color = Color(0xFF8FA0B2), fontSize = 11.sp)
+        Text(strings.wallpaper, color = Color(0xFF8FA0B2), fontSize = 11.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(
+                WallpaperTheme.BLOOM_DARK to strings.wallpaperBloomDark,
+                WallpaperTheme.BLOOM_LIGHT to strings.wallpaperBloomLight,
+                WallpaperTheme.GLOW_PURPLE to strings.wallpaperAuraPurple,
+                WallpaperTheme.WAVES_EMERALD to strings.wallpaperEmerald,
+            ).forEach { (theme, label) ->
+                SettingsChoiceChip(label, theme == wallpaperTheme) { onWallpaperChange(theme) }
+            }
+        }
+        Text(strings.iconSizeTitle, color = Color(0xFF8FA0B2), fontSize = 11.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(IconSize.SMALL to strings.small, IconSize.MEDIUM to strings.medium, IconSize.LARGE to strings.large)
+                .forEach { (size, label) -> SettingsChoiceChip(label, size == iconSize) { onIconSizeChange(size) } }
+        }
 
         // Core system info inside settings
         Text(strings.aboutSystem, color = Color(0xFF00ADEF), fontSize = 13.sp, fontWeight = FontWeight.Bold)
@@ -1664,6 +1717,21 @@ fun SettingsWindowContent(language: AppLanguage, onLanguageChange: (AppLanguage)
 }
 
 @Composable
+private fun SettingsChoiceChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    Text(
+        label,
+        color = if (selected) Color(0xFF0B1220) else Color.White,
+        fontSize = 11.sp,
+        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+        modifier = Modifier
+            .clip(RoundedCornerShape(4.dp))
+            .background(if (selected) Color(0xFF4CC2FF) else Color(0xFF2D3850))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+    )
+}
+
+@Composable
 private fun SettingsInfoRow(label: String, value: String) {
     Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
         Text(label, color = Color(0xFF8FA0B2), fontSize = 11.sp)
@@ -1671,169 +1739,6 @@ private fun SettingsInfoRow(label: String, value: String) {
     }
 }
 
-@Composable
-fun ActionCenterTray(
-    nightLightEnabled: Boolean,
-    onNightLightToggle: (Boolean) -> Unit,
-    screenBrightness: Float,
-    onBrightnessChange: (Float) -> Unit,
-    wallpaperTheme: WallpaperTheme,
-    onWallpaperChange: (WallpaperTheme) -> Unit,
-    iconSize: IconSize,
-    onIconSizeChange: (IconSize) -> Unit,
-    batteryPercent: Int,
-    isCharging: Boolean,
-    onClose: () -> Unit
-) {
-    val strings = LocalStrings.current
-    Card(
-        modifier = Modifier
-            .width(300.dp)
-            .wrapContentHeight()
-            .border(width = 1.dp, color = Color(0x22FFFFFF), shape = RoundedCornerShape(12.dp))
-            .shadow(16.dp, shape = RoundedCornerShape(12.dp)),
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFA151B2E))
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            // Action Panel Title
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(strings.quickSettings, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                IconButton(onClick = onClose, modifier = Modifier.size(20.dp)) {
-                    Icon(Icons.Default.Close, contentDescription = null, tint = Color.LightGray, modifier = Modifier.size(12.dp))
-                }
-            }
-
-            // Quick Toggle Grid (Wi-Fi, Bluetooth, Nightlight, Personalize)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                // Toggle 1: Gece Işığı (Night light)
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (nightLightEnabled) Color(0xFF00ADEF) else Color(0xFF1E263E))
-                        .clickable { onNightLightToggle(!nightLightEnabled) }
-                        .padding(10.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(if (nightLightEnabled) "☀️" else "🌙", fontSize = 18.sp)
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(strings.nightLight, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                }
-
-                // Toggle 2: Wallpaper theme cycle switcher
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xFF1E263E))
-                        .clickable {
-                            val nextTheme = when (wallpaperTheme) {
-                                WallpaperTheme.BLOOM_DARK -> WallpaperTheme.BLOOM_LIGHT
-                                WallpaperTheme.BLOOM_LIGHT -> WallpaperTheme.GLOW_PURPLE
-                                WallpaperTheme.GLOW_PURPLE -> WallpaperTheme.WAVES_EMERALD
-                                WallpaperTheme.WAVES_EMERALD -> WallpaperTheme.BLOOM_DARK
-                            }
-                            onWallpaperChange(nextTheme)
-                        }
-                        .padding(10.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text("🎨", fontSize = 18.sp)
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(strings.wallpaper, color = Color.White, fontSize = 10.sp)
-                }
-            }
-
-            // Sliders for Brightness (Injected overlay controller)
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(strings.dimScreen, color = Color(0xFF8FA0B2), fontSize = 11.sp)
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text("🌘", fontSize = 14.sp)
-                    Slider(
-                        value = screenBrightness,
-                        onValueChange = onBrightnessChange,
-                        modifier = Modifier.weight(1f),
-                        colors = SliderDefaults.colors(
-                            thumbColor = Color(0xFF00ADEF),
-                            activeTrackColor = Color(0xFF00ADEF)
-                        )
-                    )
-                    Text("🌒", fontSize = 14.sp)
-                }
-            }
-
-            // Desktop Icon sizes selector
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(strings.iconSizeTitle, color = Color(0xFF8FA0B2), fontSize = 11.sp)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    IconSize.values().forEach { sizeVal ->
-                        val isSel = iconSize == sizeVal
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(if (isSel) Color(0xFF00ADEF) else Color(0xFF1E263E))
-                                .clickable { onIconSizeChange(sizeVal) }
-                                .padding(vertical = 6.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = when(sizeVal) {
-                                    IconSize.SMALL -> strings.small
-                                    IconSize.MEDIUM -> strings.medium
-                                    IconSize.LARGE -> strings.large
-                                },
-                                color = Color.White,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                }
-            }
-
-            Divider(color = Color(0x1BFFFFFF))
-
-            // Footer - Real Battery Info Diagnostic
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = if (isCharging) strings.charging else strings.onBattery,
-                    color = Color.White,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "$batteryPercent%",
-                    color = Color(0xFF8FA0B2),
-                    fontSize = 11.sp
-                )
-            }
-        }
-    }
-}
-
-// --- Desktop Long Press Context Menu ---
 @Composable
 fun DesktopContextMenu(
     offset: Offset,
