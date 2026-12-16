@@ -351,6 +351,12 @@ fun Windows11SimulatorApp() {
         }
     }
     var focusedWindowId by remember { mutableStateOf<String?>(null) }
+    // Virtual desktops (Task View, Win+Ctrl+D): each window belongs to one; only the current one's show
+    val desktops = remember { mutableStateListOf(FIRST_DESKTOP) }
+    var currentDesktop by remember { mutableStateOf(FIRST_DESKTOP) }
+    var nextDesktopNumber by remember { mutableIntStateOf(2) }
+    /** "Desktop N" flashes in the middle of the screen after a switch; the time makes each one new. */
+    var desktopToast by remember { mutableStateOf<Pair<Int, Long>?>(null) }
     // Snap layouts: where a dragged window would land, Snap assist, and the desktop area on screen (px)
     var snapPreview by remember { mutableStateOf<WindowPlace?>(null) }
     var snapAssist by remember { mutableStateOf<SnapAssistState?>(null) }
@@ -538,6 +544,11 @@ fun Windows11SimulatorApp() {
             if (existing.isMinimized) {
                 openWindows[existingIndex] = existing.copy(isMinimized = false)
             }
+            // Already open on another desktop: go there
+            if (existing.desktopId != currentDesktop) {
+                currentDesktop = existing.desktopId
+                desktopToast = desktops.indexOf(existing.desktopId) + 1 to System.currentTimeMillis()
+            }
             focusedWindowId = windowId
         } else {
             // Open new window
@@ -556,7 +567,8 @@ fun Windows11SimulatorApp() {
                     isMaximized = type == WindowType.BROWSER,
                     // Start right of the desktop icon column so icons stay reachable; cascade new windows
                     xDp = iconSize.dp + 72.dp + (openWindows.size * 28).dp,
-                    yDp = (48 + openWindows.size * 28).dp
+                    yDp = (48 + openWindows.size * 28).dp,
+                    desktopId = currentDesktop
                 )
             )
             focusedWindowId = windowId
@@ -572,7 +584,7 @@ fun Windows11SimulatorApp() {
         }
         openWindows.removeAll { it.id == id }
         if (focusedWindowId == id) {
-            focusedWindowId = openWindows.lastOrNull()?.id
+            focusedWindowId = openWindows.lastOrNull { it.desktopId == currentDesktop }?.id
         }
     }
 
@@ -612,11 +624,49 @@ fun Windows11SimulatorApp() {
     }
 
     val focusWindow: (String) -> Unit = { id ->
+        // A window on another desktop takes you there, as on Windows
+        openWindows.firstOrNull { it.id == id }?.let { w ->
+            if (w.desktopId != currentDesktop) {
+                currentDesktop = w.desktopId
+                desktopToast = desktops.indexOf(w.desktopId) + 1 to System.currentTimeMillis()
+            }
+        }
         focusedWindowId = id
         val index = openWindows.indexOfFirst { it.id == id }
         if (index != -1 && index != openWindows.size - 1) {
             val win = openWindows.removeAt(index)
             openWindows.add(win)
+        }
+    }
+
+    val switchDesktop: (String) -> Unit = { id ->
+        if (id in desktops && id != currentDesktop) {
+            currentDesktop = id
+            focusedWindowId = openWindows.lastOrNull { it.desktopId == id && !it.isMinimized }?.id
+            snapAssist = null
+            desktopToast = desktops.indexOf(id) + 1 to System.currentTimeMillis()
+        }
+    }
+    val newDesktop: () -> Unit = {
+        val id = "d${nextDesktopNumber++}"
+        desktops.add(id)
+        switchDesktop(id)
+    }
+    // Closing a desktop moves its windows to the one on its left (the right one for the first)
+    val closeDesktop: (String) -> Unit = { id ->
+        val i = desktops.indexOf(id)
+        if (i != -1 && desktops.size > 1) {
+            val target = desktops[if (i > 0) i - 1 else 1]
+            openWindows.replaceAll { if (it.desktopId == id) it.copy(desktopId = target) else it }
+            if (currentDesktop == id) switchDesktop(target)
+            desktops.remove(id)
+        }
+    }
+    val moveWindowToDesktop: (String, String) -> Unit = { windowId, desktopId ->
+        val i = openWindows.indexOfFirst { it.id == windowId }
+        if (i != -1) {
+            openWindows[i] = openWindows[i].copy(desktopId = desktopId)
+            if (focusedWindowId == windowId) focusedWindowId = openWindows.lastOrNull { it.desktopId == currentDesktop && !it.isMinimized }?.id
         }
     }
 
@@ -627,7 +677,7 @@ fun Windows11SimulatorApp() {
                 snap = place.snap, isMaximized = place.maximized, isMinimized = place.minimized
             )
             if (place.minimized) {
-                if (focusedWindowId == id) focusedWindowId = openWindows.lastOrNull { !it.isMinimized }?.id
+                if (focusedWindowId == id) focusedWindowId = openWindows.lastOrNull { it.desktopId == currentDesktop && !it.isMinimized }?.id
             } else focusWindow(id)
         }
     }
@@ -660,7 +710,7 @@ fun Windows11SimulatorApp() {
                 if (session != null && tab != null && !tab.isNewTab) session.back(tab)
                 else if (index != -1) {
                     openWindows[index] = openWindows[index].copy(isMinimized = true)
-                    focusedWindowId = openWindows.lastOrNull { !it.isMinimized && it.id != id }?.id
+                    focusedWindowId = openWindows.lastOrNull { it.desktopId == currentDesktop && !it.isMinimized && it.id != id }?.id
                 }
             }
         }
@@ -699,14 +749,14 @@ fun Windows11SimulatorApp() {
                 DesktopShortcut.SHOW_DESKTOP -> {
                     // Like Windows: a second Win+D brings the windows back
                     closeMenus()
-                    val anyShown = openWindows.any { !it.isMinimized }
+                    val anyShown = openWindows.any { it.desktopId == currentDesktop && !it.isMinimized }
                     if (anyShown) {
-                        restoreAfterShowDesktop = openWindows.filter { !it.isMinimized }.map { it.id }
-                        openWindows.replaceAll { it.copy(isMinimized = true) }
+                        restoreAfterShowDesktop = openWindows.filter { it.desktopId == currentDesktop && !it.isMinimized }.map { it.id }
+                        openWindows.replaceAll { if (it.desktopId == currentDesktop) it.copy(isMinimized = true) else it }
                         focusedWindowId = null
                     } else {
                         openWindows.replaceAll { if (it.id in restoreAfterShowDesktop) it.copy(isMinimized = false) else it }
-                        focusedWindowId = openWindows.lastOrNull { !it.isMinimized }?.id
+                        focusedWindowId = openWindows.lastOrNull { it.desktopId == currentDesktop && !it.isMinimized }?.id
                         restoreAfterShowDesktop = emptyList()
                     }
                 }
@@ -728,6 +778,12 @@ fun Windows11SimulatorApp() {
                     else focusedWindowId?.let(requestClose)
                 }
                 DesktopShortcut.LOCK -> Unit // handled by the accessibility service; nothing to show without it
+                DesktopShortcut.NEW_DESKTOP -> { closeMenus(); newDesktop() }
+                DesktopShortcut.PREVIOUS_DESKTOP, DesktopShortcut.NEXT_DESKTOP -> {
+                    val i = desktops.indexOf(currentDesktop) + if (shortcut == DesktopShortcut.NEXT_DESKTOP) 1 else -1
+                    desktops.getOrNull(i)?.let { closeMenus(); switchDesktop(it) }
+                }
+                DesktopShortcut.CLOSE_DESKTOP -> { closeMenus(); closeDesktop(currentDesktop) }
                 DesktopShortcut.SNAP_LEFT, DesktopShortcut.SNAP_RIGHT, DesktopShortcut.SNAP_UP, DesktopShortcut.SNAP_DOWN -> {
                     val win = openWindows.firstOrNull { it.id == focusedWindowId && !it.isMinimized }
                     if (win != null) {
@@ -782,7 +838,7 @@ fun Windows11SimulatorApp() {
                 }
                 focusedWindowId == id -> {
                     openWindows[index] = w.copy(isMinimized = true)
-                    focusedWindowId = openWindows.lastOrNull { !it.isMinimized && it.id != id }?.id
+                    focusedWindowId = openWindows.lastOrNull { it.desktopId == currentDesktop && !it.isMinimized && it.id != id }?.id
                 }
                 else -> focusWindow(id)
             }
@@ -1067,7 +1123,7 @@ fun Windows11SimulatorApp() {
                 .onGloballyPositioned { desktopAreaBounds = it.boundsInRoot() }
         )
         openWindows.forEach { window ->
-            if (!window.isMinimized) {
+            if (!window.isMinimized && window.desktopId == currentDesktop) {
                 DesktopWindowLayer(
                     window = window,
                     browserSession = browserSessions[window.id],
@@ -1186,7 +1242,7 @@ fun Windows11SimulatorApp() {
 
         snapPreview?.let { SnapPreview(it) }
         snapAssist?.let { assist ->
-            val candidates = openWindows.filter { it.id !in assist.placed }.reversed().map { w ->
+            val candidates = openWindows.filter { it.id !in assist.placed && it.desktopId == currentDesktop }.reversed().map { w ->
                 SnapCandidate(w.id, windowTitle(w, strings)) { WindowTypeIcon(w.type, recycleBinFiles.isEmpty(), 18.dp) }
             }
             val zone = assist.zones.firstOrNull()
@@ -1206,7 +1262,8 @@ fun Windows11SimulatorApp() {
         // Task View (replaces Android's Recents on the desktop); the taskbar stays on top of it
         if (isTaskViewOpen) {
             val runningApps = runningAppPackages.mapNotNull { pkg -> installedApps.firstOrNull { it.packageName == pkg } }
-            val items = openWindows.map { TaskViewItem.Desktop(it) } + runningApps.map { TaskViewItem.App(it) }
+            val items = openWindows.filter { it.desktopId == currentDesktop }.map { TaskViewItem.Desktop(it) } +
+                runningApps.map { TaskViewItem.App(it) }
             val focusedKey = visibleAppWindows.firstOrNull { it.focused }?.let { "a:" + it.packageName }
                 ?: focusedWindowId?.let { "w:$it" }
             TaskView(
@@ -1234,13 +1291,40 @@ fun Windows11SimulatorApp() {
                     }
                 },
                 onDismiss = { isTaskViewOpen = false },
+                desktops = desktops.toList(),
+                currentDesktop = currentDesktop,
+                desktopWindows = desktops.associateWith { d -> openWindows.filter { it.desktopId == d }.map { it.type } },
+                onSwitchDesktop = switchDesktop,
+                onNewDesktop = newDesktop,
+                onCloseDesktop = closeDesktop,
+                onMoveWindow = moveWindowToDesktop,
                 modifier = Modifier.padding(bottom = TaskbarHeight)
+            )
+        }
+
+        // "Desktop 2" after switching desktops
+        if (!isTaskViewOpen) desktopToast?.let { (number, time) ->
+            LaunchedEffect(time) {
+                delay(1100)
+                desktopToast = null
+            }
+            Text(
+                strings.desktopName(number),
+                color = Color.White,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xE6202638))
+                    .testTag("desktop_toast")
+                    .padding(horizontal = 28.dp, vertical = 16.dp)
             )
         }
 
         // 4. Taskbar (centered buttons, running windows, system tray)
         Taskbar(
-            openWindows = openWindows,
+            openWindows = openWindows.filter { it.desktopId == currentDesktop },
             focusedWindowId = focusedWindowId,
             pinnedApps = pinnedTaskbar.mapNotNull { appsByKey[it] },
             runningApps = runningAppPackages.mapNotNull { pkg -> installedApps.firstOrNull { it.packageName == pkg } },

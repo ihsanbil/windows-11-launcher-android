@@ -37,6 +37,11 @@ enum class DesktopShortcut {
     SNAP_RIGHT,
     SNAP_UP,
     SNAP_DOWN,
+    /** Win+Ctrl+D, Win+Ctrl+Left/Right, Win+Ctrl+F4: virtual desktops */
+    NEW_DESKTOP,
+    PREVIOUS_DESKTOP,
+    NEXT_DESKTOP,
+    CLOSE_DESKTOP,
 }
 
 /**
@@ -68,10 +73,11 @@ class ShortcutDetector {
 
         val win = winDown || metaState and KeyEvent.META_META_ON != 0
         val alt = metaState and KeyEvent.META_ALT_ON != 0
+        val ctrl = metaState and KeyEvent.META_CTRL_ON != 0
         val shortcut = when {
             win -> {
                 winUsed = true
-                winShortcut(keyCode)
+                if (ctrl) desktopShortcut(keyCode) else winShortcut(keyCode)
             }
             alt && keyCode == KeyEvent.KEYCODE_F4 -> DesktopShortcut.CLOSE_WINDOW
             alt && keyCode == KeyEvent.KEYCODE_TAB -> DesktopShortcut.TASK_VIEW
@@ -80,6 +86,14 @@ class ShortcutDetector {
         swallowedUps += keyCode
         // Holding the keys down fires once, like Windows
         return Result(consume = true, shortcut = shortcut.takeIf { repeatCount == 0 })
+    }
+
+    private fun desktopShortcut(keyCode: Int): DesktopShortcut? = when (keyCode) {
+        KeyEvent.KEYCODE_D -> DesktopShortcut.NEW_DESKTOP
+        KeyEvent.KEYCODE_DPAD_LEFT -> DesktopShortcut.PREVIOUS_DESKTOP
+        KeyEvent.KEYCODE_DPAD_RIGHT -> DesktopShortcut.NEXT_DESKTOP
+        KeyEvent.KEYCODE_F4 -> DesktopShortcut.CLOSE_DESKTOP
+        else -> null
     }
 
     private fun winShortcut(keyCode: Int): DesktopShortcut? = when (keyCode) {

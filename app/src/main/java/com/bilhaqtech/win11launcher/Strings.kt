@@ -232,6 +232,9 @@ data class Strings(
     val shadeTitle: String,
     val taskView: String,
     val noOpenWindows: String,
+    val desktopName: (Int) -> String,
+    val newDesktop: String,
+    val moveTo: String,
     val recentsEnable: String,
     val recentsHint: String,
     val shadeEnable: String,
@@ -283,7 +286,7 @@ val EnglishStrings = Strings(
 
         KEYBOARD SHORTCUTS
         - Win: Start. Win+S: search. Win+D: show desktop. Win+E: File Explorer.
-        - Win+Tab or Alt+Tab: Task View. Win+A: quick settings. Win+N: notifications and calendar. Win+W: widgets. Win+V: clipboard history.
+        - Win+Tab or Alt+Tab: Task View. Win+A: quick settings. Win+N: notifications and calendar. Win+W: widgets. Win+V: clipboard history. Win+Ctrl+D: new desktop, Win+Ctrl+Left/Right: switch desktops, Win+Ctrl+F4: close the desktop.
         - Win+Left/Right/Up/Down: snap the window. Hold or hover the maximize button for Snap layouts, or drag a window to a screen edge.
         - Win+I: Settings. Win+R: Terminal. Win+L: lock. Alt+F4: close the window.
         - In other apps too once the title bar service (accessibility) is on.
@@ -494,6 +497,9 @@ val EnglishStrings = Strings(
     shadeTitle = "Notifications and Task View",
     taskView = "Task View",
     noOpenWindows = "No open windows",
+    desktopName = { "Desktop $it" },
+    newDesktop = "New desktop",
+    moveTo = "Move to",
     recentsEnable = "Use Task View instead of Android's Recents",
     recentsHint = "On the desktop, swiping up and holding (or the Recents button) shows Task View. In full-screen apps Android's Recents still works.",
     shadeEnable = "Use the Windows notification center",
@@ -545,7 +551,7 @@ val IndonesianStrings = Strings(
 
         SHORTCUT KEYBOARD
         - Win: Start. Win+S: cari. Win+D: tampilkan desktop. Win+E: File Explorer.
-        - Win+Tab atau Alt+Tab: Tampilan Tugas. Win+A: pengaturan cepat. Win+N: notifikasi dan kalender. Win+W: widget. Win+V: riwayat papan klip.
+        - Win+Tab atau Alt+Tab: Tampilan Tugas. Win+A: pengaturan cepat. Win+N: notifikasi dan kalender. Win+W: widget. Win+V: riwayat papan klip. Win+Ctrl+D: desktop baru, Win+Ctrl+Kiri/Kanan: pindah desktop, Win+Ctrl+F4: tutup desktop.
         - Win+Kiri/Kanan/Atas/Bawah: atur posisi jendela. Tahan atau arahkan kursor ke tombol maximize untuk Tata Letak Snap, atau seret jendela ke tepi layar.
         - Win+I: Pengaturan. Win+R: Terminal. Win+L: kunci. Alt+F4: tutup jendela.
         - Juga di aplikasi lain setelah layanan title bar (aksesibilitas) aktif.
@@ -756,6 +762,9 @@ val IndonesianStrings = Strings(
     shadeTitle = "Notifikasi dan Tampilan Tugas",
     taskView = "Tampilan Tugas",
     noOpenWindows = "Tidak ada jendela yang terbuka",
+    desktopName = { "Desktop $it" },
+    newDesktop = "Desktop baru",
+    moveTo = "Pindahkan ke",
     recentsEnable = "Pakai Tampilan Tugas, bukan Terbaru Android",
     recentsHint = "Di desktop, geser ke atas lalu tahan (atau tombol Terbaru) membuka Tampilan Tugas. Di aplikasi layar penuh, layar Terbaru Android tetap berfungsi.",
     shadeEnable = "Pakai pusat notifikasi Windows",

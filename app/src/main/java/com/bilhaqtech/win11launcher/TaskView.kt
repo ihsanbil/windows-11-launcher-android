@@ -3,7 +3,9 @@ package com.bilhaqtech.win11launcher
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -23,12 +25,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -69,6 +75,14 @@ fun TaskView(
     onOpen: (TaskViewItem) -> Unit,
     onClose: (TaskViewItem) -> Unit,
     onDismiss: () -> Unit,
+    desktops: List<String> = listOf(FIRST_DESKTOP),
+    currentDesktop: String = FIRST_DESKTOP,
+    /** The kinds of windows on each desktop, shown small on its card. */
+    desktopWindows: Map<String, List<WindowType>> = emptyMap(),
+    onSwitchDesktop: (String) -> Unit = {},
+    onNewDesktop: () -> Unit = {},
+    onCloseDesktop: (String) -> Unit = {},
+    onMoveWindow: (String, String) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val strings = LocalStrings.current
@@ -86,18 +100,104 @@ fun TaskView(
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterHorizontally),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
-                modifier = Modifier.widthIn(max = 1100.dp).verticalScroll(rememberScrollState()).padding(32.dp)
+                modifier = Modifier.widthIn(max = 1100.dp).verticalScroll(rememberScrollState()).padding(start = 32.dp, end = 32.dp, top = 32.dp, bottom = 140.dp)
             ) {
                 items.forEach { item ->
-                    TaskCard(item, focused = item.key == focusedKey, onOpen = { onOpen(item) }, onClose = { onClose(item) })
+                    val others = desktops.filter { it != currentDesktop }
+                    TaskCard(
+                        item, focused = item.key == focusedKey, onOpen = { onOpen(item) }, onClose = { onClose(item) },
+                        moveTargets = if (item is TaskViewItem.Desktop) others.map { it to strings.desktopName(desktops.indexOf(it) + 1) } else emptyList(),
+                        onMove = { target -> (item as? TaskViewItem.Desktop)?.let { onMoveWindow(it.window.id, target) } }
+                    )
                 }
             }
+        }
+        DesktopStrip(
+            desktops, currentDesktop, desktopWindows, onSwitchDesktop, onNewDesktop, onCloseDesktop,
+            Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp)
+        )
+    }
+}
+
+/** The row of desktops at the bottom of Task View, with "New desktop" at its end. */
+@Composable
+private fun DesktopStrip(
+    desktops: List<String>,
+    current: String,
+    desktopWindows: Map<String, List<WindowType>>,
+    onSwitch: (String) -> Unit,
+    onNew: () -> Unit,
+    onClose: (String) -> Unit,
+    modifier: Modifier,
+) {
+    val strings = LocalStrings.current
+    Row(
+        modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0xCC202638))
+            .padding(10.dp)
+            .testTag("desktop_strip"),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        desktops.forEachIndexed { index, id ->
+            val selected = id == current
+            Column(
+                Modifier
+                    .width(150.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (selected) Color(0xFF2E3650) else Color(0xFF232836))
+                    .border(if (selected) 2.dp else 1.dp, if (selected) Color(0xFF4CC2FF) else Color(0x22FFFFFF), RoundedCornerShape(8.dp))
+                    .clickable { onSwitch(id) }
+                    .testTag("desktop_${index + 1}")
+            ) {
+                Row(Modifier.fillMaxWidth().height(30.dp).padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(strings.desktopName(index + 1), color = Color.White, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                    if (desktops.size > 1) {
+                        Box(
+                            Modifier.size(30.dp).clickable { onClose(id) }
+                                .semantics { contentDescription = strings.close }.testTag("desktop_close_${index + 1}"),
+                            contentAlignment = Alignment.Center
+                        ) { Icon(Icons.Filled.Close, null, tint = Color(0xFFDDE3EE), modifier = Modifier.size(13.dp)) }
+                    }
+                }
+                Row(
+                    Modifier.fillMaxWidth().height(56.dp).background(Color(0xFF1A1E29)),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    desktopWindows[id].orEmpty().take(5).forEach { BuiltInAppIcon(it, 22.dp) }
+                }
+            }
+        }
+        Column(
+            Modifier
+                .width(110.dp)
+                .height(86.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(8.dp))
+                .clickable(onClick = onNew)
+                .testTag("desktop_new"),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Icon(Icons.Filled.Add, null, tint = Color.White, modifier = Modifier.size(22.dp))
+            Text(strings.newDesktop, color = Color.White, fontSize = 12.sp)
         }
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TaskCard(item: TaskViewItem, focused: Boolean, onOpen: () -> Unit, onClose: () -> Unit) {
+private fun TaskCard(
+    item: TaskViewItem,
+    focused: Boolean,
+    onOpen: () -> Unit,
+    onClose: () -> Unit,
+    /** Other desktops a desktop window can move to (long-press or right-click the card). */
+    moveTargets: List<Pair<String, String>>,
+    onMove: (String) -> Unit,
+) {
+    var menu by remember { mutableStateOf(false) }
     val strings = LocalStrings.current
     val hover = remember { MutableInteractionSource() }
     val hovered by hover.collectIsHoveredAsState()
@@ -115,7 +215,10 @@ private fun TaskCard(item: TaskViewItem, focused: Boolean, onOpen: () -> Unit, o
                 if (focused || hovered) Color(0xFF4CC2FF) else Color(0x22FFFFFF),
                 RoundedCornerShape(8.dp)
             )
-            .clickable(interactionSource = hover, indication = null, onClick = onOpen)
+            .combinedClickable(
+                interactionSource = hover, indication = null, onClick = onOpen,
+                onLongClick = if (moveTargets.isNotEmpty()) ({ menu = true }) else null
+            )
             .semantics { contentDescription = title }
             .testTag("task_card")
     ) {
@@ -129,6 +232,11 @@ private fun TaskCard(item: TaskViewItem, focused: Boolean, onOpen: () -> Unit, o
                 Modifier.size(36.dp).clickable(onClick = onClose).semantics { contentDescription = strings.close }.testTag("task_card_close"),
                 contentAlignment = Alignment.Center
             ) { Icon(Icons.Filled.Close, null, tint = Color(0xFFDDE3EE), modifier = Modifier.size(15.dp)) }
+        }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, modifier = Modifier.background(Color(0xFF263048))) {
+            moveTargets.forEach { (id, name) ->
+                MenuEntry("${strings.moveTo} $name", { menu = false }, tag = "move_to_$id") { onMove(id) }
+            }
         }
         Box(
             Modifier.fillMaxWidth().height(150.dp).background(Color(0xFF1A1E29)),

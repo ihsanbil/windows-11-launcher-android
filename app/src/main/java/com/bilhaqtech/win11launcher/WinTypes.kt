@@ -23,6 +23,9 @@ enum class DesktopFileType {
 }
 
 // Window state
+/** Id of the desktop that always exists at start. */
+const val FIRST_DESKTOP = "d1"
+
 data class OpenWindow(
     val id: String,
     val title: String,
@@ -34,6 +37,8 @@ data class OpenWindow(
     /** Size the user gave it by dragging an edge; null keeps the default for its type. */
     val widthDp: Dp? = null,
     val heightDp: Dp? = null,
+    /** The virtual desktop the window is on. */
+    val desktopId: String = FIRST_DESKTOP,
     val xDp: Dp = 40.dp,
     val yDp: Dp = 100.dp,
     val associatedFileId: String? = null,
