@@ -19,3 +19,4 @@ debug.keystore
 
 # Build outputs must not be committed
 .build-outputs/
+/Windows11-Launcher-*.apk
