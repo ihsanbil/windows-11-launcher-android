@@ -3,12 +3,22 @@ package com.bilhaqtech.win11launcher
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
+import androidx.compose.ui.unit.dp
 
 /**
  * Persists the simulated desktop (files, recycle bin, personalization) between app launches.
  * Uses SharedPreferences + JSON: the data set is tiny, so a database would be overkill.
  */
 class DesktopStore(context: Context) {
+
+    /** An open window to bring back; a browser window also keeps its profile and tabs. */
+    data class SavedWindow(
+        val window: OpenWindow,
+        val profileId: String? = null,
+        val tabs: List<String> = emptyList(),
+        val pinnedTabs: Int = 0,
+        val activeTab: Int = 0
+    )
 
     data class Snapshot(
         val desktopFiles: List<DesktopFile>,
@@ -25,7 +35,11 @@ class DesktopStore(context: Context) {
         val showDesktopIcons: Boolean = true,
         /** Where the user dragged desktop icons, by file id. */
         val iconPositions: Map<String, GridCell> = emptyMap(),
-        val autoArrange: Boolean = false
+        val autoArrange: Boolean = false,
+        /** Open windows and virtual desktops, so they come back after the launcher was closed. */
+        val windows: List<SavedWindow> = emptyList(),
+        val desktops: List<String> = listOf(FIRST_DESKTOP),
+        val currentDesktop: String = FIRST_DESKTOP
     )
 
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -47,7 +61,10 @@ class DesktopStore(context: Context) {
                 pinsInitialized = json.optBoolean("pinsInitialized", false),
                 showDesktopIcons = json.optBoolean("showDesktopIcons", true),
                 iconPositions = json.optJSONObject("iconPositions").toCells(),
-                autoArrange = json.optBoolean("autoArrange", false)
+                autoArrange = json.optBoolean("autoArrange", false),
+                windows = json.optJSONArray("windows").toWindows(),
+                desktops = json.optJSONArray("desktops").toStrings().ifEmpty { listOf(FIRST_DESKTOP) },
+                currentDesktop = json.optString("currentDesktop", FIRST_DESKTOP)
             )
         } catch (e: Exception) {
             null
@@ -69,6 +86,9 @@ class DesktopStore(context: Context) {
             .put("showDesktopIcons", snapshot.showDesktopIcons)
             .put("iconPositions", JSONObject().also { o -> snapshot.iconPositions.forEach { (id, c) -> o.put(id, "${c.col},${c.row}") } })
             .put("autoArrange", snapshot.autoArrange)
+            .put("windows", JSONArray().also { a -> snapshot.windows.forEach { a.put(it.toJson()) } })
+            .put("desktops", JSONArray(snapshot.desktops))
+            .put("currentDesktop", snapshot.currentDesktop)
         prefs.edit().putString(KEY_STATE, json.toString()).apply()
     }
 
@@ -86,6 +106,55 @@ class DesktopStore(context: Context) {
         }
     }
 
+    private fun SavedWindow.toJson(): JSONObject {
+        val w = window
+        return JSONObject()
+            .put("id", w.id).put("title", w.title).put("type", w.type.name)
+            .put("max", w.isMaximized).put("min", w.isMinimized)
+            .put("x", w.xDp.value.toDouble()).put("y", w.yDp.value.toDouble())
+            .putOpt("w", w.widthDp?.value?.toDouble()).putOpt("h", w.heightDp?.value?.toDouble())
+            .putOpt("snap", w.snap?.let { JSONArray(listOf(it.left, it.top, it.right, it.bottom).map(Float::toDouble)) })
+            .putOpt("file", w.associatedFileId)
+            .put("draft", w.draftContent)
+            .put("desk", w.desktopId)
+            .putOpt("profile", profileId)
+            .put("tabs", JSONArray(tabs))
+            .put("pinned", pinnedTabs)
+            .put("active", activeTab)
+    }
+
+    private fun JSONArray?.toWindows(): List<SavedWindow> {
+        if (this == null) return emptyList()
+        return (0 until length()).mapNotNull { i ->
+            val o = optJSONObject(i) ?: return@mapNotNull null
+            val type = runCatching { WindowType.valueOf(o.getString("type")) }.getOrNull() ?: return@mapNotNull null
+            val snap = o.optJSONArray("snap")?.takeIf { it.length() == 4 }?.let {
+                SnapRect(it.getDouble(0).toFloat(), it.getDouble(1).toFloat(), it.getDouble(2).toFloat(), it.getDouble(3).toFloat())
+            }
+            SavedWindow(
+                window = OpenWindow(
+                    id = o.getString("id"),
+                    title = o.optString("title"),
+                    type = type,
+                    isMaximized = o.optBoolean("max"),
+                    isMinimized = o.optBoolean("min"),
+                    xDp = o.optDouble("x", 40.0).toFloat().dp,
+                    yDp = o.optDouble("y", 100.0).toFloat().dp,
+                    widthDp = o.optDouble("w").takeUnless { it.isNaN() }?.toFloat()?.dp,
+                    heightDp = o.optDouble("h").takeUnless { it.isNaN() }?.toFloat()?.dp,
+                    snap = snap,
+                    associatedFileId = o.optString("file").ifEmpty { null },
+                    draftContent = o.optString("draft"),
+                    desktopId = o.optString("desk", FIRST_DESKTOP)
+                ),
+                profileId = o.optString("profile").ifEmpty { null },
+                tabs = o.optJSONArray("tabs").toStrings(keepEmpty = true),
+                pinnedTabs = o.optInt("pinned"),
+                activeTab = o.optInt("active")
+            )
+        }
+    }
+
     private fun JSONObject?.toCells(): Map<String, GridCell> {
         if (this == null) return emptyMap()
         return keys().asSequence().mapNotNull { id ->
@@ -94,8 +163,8 @@ class DesktopStore(context: Context) {
         }.toMap()
     }
 
-    private fun JSONArray?.toStrings(): List<String> =
-        if (this == null) emptyList() else (0 until length()).mapNotNull { optString(it).takeIf(String::isNotEmpty) }
+    private fun JSONArray?.toStrings(keepEmpty: Boolean = false): List<String> =
+        if (this == null) emptyList() else (0 until length()).mapNotNull { optString(it).takeIf { s -> keepEmpty || s.isNotEmpty() } }
 
     private fun JSONArray.toFiles(): List<DesktopFile> = (0 until length()).mapNotNull { i ->
         val o = optJSONObject(i) ?: return@mapNotNull null

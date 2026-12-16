@@ -422,6 +422,21 @@ class BrowserSession(context: Context, val profile: BrowserProfile = BrowserProf
 
     fun select(tab: BrowserTab) = select(tabs.indexOf(tab))
 
+    /**
+     * Brings back the tabs a window had before the launcher was closed, in place of the empty one a
+     * session starts with. The first [pinned] are pinned again.
+     */
+    fun restoreTabs(urls: List<String>, pinned: Int, active: Int) {
+        if (urls.isEmpty()) return
+        val blank = tabs.singleOrNull()?.takeIf { it.isNewTab }
+        var last = tabs.lastOrNull()
+        urls.forEachIndexed { i, url ->
+            last = newTab(url, select = false, after = last).also { it.pinned = i < pinned }
+        }
+        blank?.let { tabs.remove(it) }
+        select(active.coerceIn(0, tabs.size - 1))
+    }
+
     fun closeTab(tab: BrowserTab) {
         val index = tabs.indexOf(tab)
         if (index == -1) return

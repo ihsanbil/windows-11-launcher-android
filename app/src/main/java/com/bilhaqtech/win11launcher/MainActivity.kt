@@ -329,7 +329,8 @@ fun Windows11SimulatorApp() {
     }
 
     // Active opened window state
-    val openWindows = remember { mutableStateListOf<OpenWindow>() }
+    // Windows left open last time come back, so HiOS killing the launcher in the background loses nothing
+    val openWindows = remember { (saved?.windows ?: emptyList()).map { it.window }.toMutableStateList() }
     // Built-in browser: created when its window opens, freed when it closes
     // One browser session per window (each profile, Incognito and Guest has its own window)
     val browserSessions = remember { mutableStateMapOf<String, BrowserSession>() }
@@ -352,9 +353,39 @@ fun Windows11SimulatorApp() {
     }
     var focusedWindowId by remember { mutableStateOf<String?>(null) }
     // Virtual desktops (Task View, Win+Ctrl+D): each window belongs to one; only the current one's show
-    val desktops = remember { mutableStateListOf(FIRST_DESKTOP) }
-    var currentDesktop by remember { mutableStateOf(FIRST_DESKTOP) }
-    var nextDesktopNumber by remember { mutableIntStateOf(2) }
+    val desktops = remember { (saved?.desktops ?: listOf(FIRST_DESKTOP)).toMutableStateList() }
+    var currentDesktop by remember { mutableStateOf(saved?.currentDesktop?.takeIf { it in desktops } ?: desktops.first()) }
+    var nextDesktopNumber by remember {
+        mutableIntStateOf((desktops.maxOfOrNull { it.drop(1).toIntOrNull() ?: 1 } ?: 1) + 1)
+    }
+    // Restored windows need their browser tabs and shell back; a browser whose profile is gone closes
+    LaunchedEffect(Unit) {
+        saved?.windows?.forEach { w ->
+            when (w.window.type) {
+                WindowType.BROWSER -> {
+                    val profile = w.profileId?.let(browserProfiles::find)?.takeUnless { it.ephemeral }
+                    if (profile == null) openWindows.removeAll { it.id == w.window.id }
+                    else browserSessions[w.window.id] = newBrowserSession(profile, false)
+                        .also { it.restoreTabs(w.tabs, w.pinnedTabs, w.activeTab) }
+                }
+                WindowType.TERMINAL -> if (terminalSession == null) terminalSession = TerminalSession(context)
+                else -> Unit
+            }
+        }
+        openWindows.forEach { if (it.desktopId !in desktops) desktops.add(it.desktopId) }
+    }
+    /** What to write down about the open windows; private browser windows are left out on purpose. */
+    fun savedWindows(): List<DesktopStore.SavedWindow> = openWindows.mapNotNull { w ->
+        if (w.type != WindowType.BROWSER) return@mapNotNull DesktopStore.SavedWindow(w)
+        val session = browserSessions[w.id]?.takeUnless { it.profile.ephemeral } ?: return@mapNotNull null
+        DesktopStore.SavedWindow(
+            window = w,
+            profileId = session.profile.id,
+            tabs = session.tabs.map { it.url },
+            pinnedTabs = session.tabs.count { it.pinned },
+            activeTab = session.activeIndex
+        )
+    }
     /** "Desktop N" flashes in the middle of the screen after a switch; the time makes each one new. */
     var desktopToast by remember { mutableStateOf<Pair<Int, Long>?>(null) }
     // Snap layouts: where a dragged window would land, Snap assist, and the desktop area on screen (px)
@@ -452,7 +483,10 @@ fun Windows11SimulatorApp() {
                 pinsInitialized = pinsInitialized,
                 showDesktopIcons = showDesktopIcons,
                 iconPositions = iconPositions.toMap(),
-                autoArrange = autoArrange
+                autoArrange = autoArrange,
+                windows = savedWindows(),
+                desktops = desktops.toList(),
+                currentDesktop = currentDesktop
             )
         }
             .drop(1) // nothing changed yet on first emission
@@ -467,7 +501,7 @@ fun Windows11SimulatorApp() {
                 DesktopStore.Snapshot(
                     desktopFiles.toList(), recycleBinFiles.toList(), wallpaperTheme, iconSize, nightLightEnabled, language,
                     pinnedStart.toList(), pinnedTaskbar.toList(), pinsInitialized, showDesktopIcons,
-                    iconPositions.toMap(), autoArrange
+                    iconPositions.toMap(), autoArrange, savedWindows(), desktops.toList(), currentDesktop
                 )
             )
         }
