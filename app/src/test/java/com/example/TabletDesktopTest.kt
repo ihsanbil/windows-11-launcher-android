@@ -2,11 +2,17 @@ package com.example
 
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import com.example.ui.theme.MyApplicationTheme
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -70,7 +76,9 @@ class TabletDesktopTest {
   fun indonesian_maximized_settings_on_megapad11() {
     composeTestRule.setContent { MyApplicationTheme { Windows11SimulatorApp() } }
     composeTestRule.onNodeWithTag("taskbar_start_button").performClick()
-    composeTestRule.onNodeWithText("Personalize").performClick()
+    composeTestRule
+      .onNode(hasText("Settings") and hasAnyAncestor(hasTestTag("start_menu")))
+      .performClick()
     composeTestRule.onNodeWithTag("language_indonesian").performClick()
     composeTestRule.waitForIdle()
     // UI switched instantly, including the window title and the desktop icons
@@ -84,5 +92,63 @@ class TabletDesktopTest {
     composeTestRule.onNodeWithTag("caption_close").performClick()
     composeTestRule.waitForIdle()
     composeTestRule.onNodeWithText("Bahasa").assertDoesNotExist()
+  }
+
+  @Test
+  fun taskbar_minimizes_and_restores_windows() {
+    composeTestRule.setContent { MyApplicationTheme { Windows11SimulatorApp() } }
+    val explorer = composeTestRule.onNodeWithTag("taskbar_this_pc")
+    explorer.performClick() // open
+    composeTestRule.onNodeWithText("Device specifications").assertIsDisplayed()
+    explorer.performClick() // focused -> minimize
+    composeTestRule.onNodeWithText("Device specifications").assertDoesNotExist()
+    explorer.performClick() // minimized -> restore
+    composeTestRule.onNodeWithText("Device specifications").assertIsDisplayed()
+  }
+
+  @Test
+  fun start_menu_search_and_all_apps() {
+    composeTestRule.setContent { MyApplicationTheme { Windows11SimulatorApp() } }
+    composeTestRule.onNodeWithTag("taskbar_search_button").performClick()
+    composeTestRule.onNodeWithTag("start_search").performTextInput("calc")
+    composeTestRule.onNodeWithText("Best match").assertIsDisplayed()
+    composeTestRule.onRoot().captureRoboImage(filePath = "build/screenshots/megapad11_start_search.png")
+    composeTestRule.onNodeWithText("Calculator", useUnmergedTree = true).assertExists()
+  }
+
+  private fun installFakeApps(vararg labels: String) {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val pm = org.robolectric.Shadows.shadowOf(context.packageManager)
+    val launcherIntent = android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_LAUNCHER)
+    labels.forEach { label ->
+      val pkg = "com.fake." + label.lowercase().replace(" ", "")
+      val info = android.content.pm.ResolveInfo().apply {
+        activityInfo = android.content.pm.ActivityInfo().apply {
+          packageName = pkg
+          name = "$pkg.MainActivity"
+          nonLocalizedLabel = label
+          applicationInfo = android.content.pm.ApplicationInfo().apply { packageName = pkg }
+        }
+        nonLocalizedLabel = label
+      }
+      pm.addResolveInfoForIntent(launcherIntent, info)
+    }
+  }
+
+  @Test
+  fun start_menu_with_installed_apps() {
+    installFakeApps("Chrome", "Play Store", "YouTube", "WhatsApp", "Kamera", "Galeri", "Files", "Gmail", "Spotify", "Zoom")
+    composeTestRule.setContent { MyApplicationTheme { Windows11SimulatorApp() } }
+    composeTestRule.waitUntil(5_000) {
+      composeTestRule.onAllNodesWithTag("taskbar_start_button").fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule.onNodeWithTag("taskbar_start_button").performClick()
+    composeTestRule.waitUntil(5_000) {
+      composeTestRule.onAllNodesWithText("YouTube").fetchSemanticsNodes().isNotEmpty()
+    }
+    composeTestRule.onRoot().captureRoboImage(filePath = "build/screenshots/megapad11_start_pinned.png")
+    composeTestRule.onNodeWithTag("start_all_apps").performClick()
+    composeTestRule.onNodeWithText("Chrome").assertExists()
+    composeTestRule.onRoot().captureRoboImage(filePath = "build/screenshots/megapad11_start_allapps.png")
   }
 }

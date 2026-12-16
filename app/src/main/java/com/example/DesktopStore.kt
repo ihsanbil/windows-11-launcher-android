@@ -16,7 +16,12 @@ class DesktopStore(context: Context) {
         val wallpaperTheme: WallpaperTheme,
         val iconSize: IconSize,
         val nightLightEnabled: Boolean,
-        val language: AppLanguage
+        val language: AppLanguage,
+        /** Apps pinned to the Start menu / taskbar, as "package/activity" keys (see InstalledApp.key). */
+        val pinnedStart: List<String> = emptyList(),
+        val pinnedTaskbar: List<String> = emptyList(),
+        /** False until default Start pins were chosen once, so unpinning everything is respected. */
+        val pinsInitialized: Boolean = false
     )
 
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -32,7 +37,10 @@ class DesktopStore(context: Context) {
                 wallpaperTheme = enumOrDefault(json.optString("wallpaperTheme"), WallpaperTheme.BLOOM_DARK),
                 iconSize = enumOrDefault(json.optString("iconSize"), IconSize.MEDIUM),
                 nightLightEnabled = json.optBoolean("nightLightEnabled", false),
-                language = enumOrDefault(json.optString("language"), AppLanguage.fromSystem())
+                language = enumOrDefault(json.optString("language"), AppLanguage.fromSystem()),
+                pinnedStart = json.optJSONArray("pinnedStart").toStrings(),
+                pinnedTaskbar = json.optJSONArray("pinnedTaskbar").toStrings(),
+                pinsInitialized = json.optBoolean("pinsInitialized", false)
             )
         } catch (e: Exception) {
             null
@@ -48,6 +56,9 @@ class DesktopStore(context: Context) {
             .put("iconSize", snapshot.iconSize.name)
             .put("nightLightEnabled", snapshot.nightLightEnabled)
             .put("language", snapshot.language.name)
+            .put("pinnedStart", JSONArray(snapshot.pinnedStart))
+            .put("pinnedTaskbar", JSONArray(snapshot.pinnedTaskbar))
+            .put("pinsInitialized", snapshot.pinsInitialized)
         prefs.edit().putString(KEY_STATE, json.toString()).apply()
     }
 
@@ -63,6 +74,9 @@ class DesktopStore(context: Context) {
             )
         }
     }
+
+    private fun JSONArray?.toStrings(): List<String> =
+        if (this == null) emptyList() else (0 until length()).mapNotNull { optString(it).takeIf(String::isNotEmpty) }
 
     private fun JSONArray.toFiles(): List<DesktopFile> = (0 until length()).mapNotNull { i ->
         val o = optJSONObject(i) ?: return@mapNotNull null

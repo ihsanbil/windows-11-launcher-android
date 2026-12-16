@@ -13,7 +13,9 @@ data class DesktopFile(
 )
 
 enum class DesktopFileType {
-    THIS_PC, RECYCLE_BIN, NOTEPAD, FOLDER
+    THIS_PC, RECYCLE_BIN, NOTEPAD, FOLDER,
+    /** Shortcut to an installed Android app; `content` holds the app key ("package/activity"). */
+    APP_SHORTCUT
 }
 
 // Window state

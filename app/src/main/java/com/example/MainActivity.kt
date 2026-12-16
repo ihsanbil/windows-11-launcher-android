@@ -86,6 +86,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        // Home pressed while the desktop is already showing: close menus (like pressing Win+D)
+        if (intent.hasCategory(Intent.CATEGORY_HOME)) HomeEvents.homePressed.tryEmit(Unit)
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         // Some OEM skins (e.g. HiOS on Tecno tablets) bring the bars back after dialogs/toasts.
@@ -99,6 +105,11 @@ class MainActivity : ComponentActivity() {
         controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         controller.hide(WindowInsetsCompat.Type.systemBars())
     }
+}
+
+/** Events from the activity to the Compose desktop. */
+object HomeEvents {
+    val homePressed = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 }
 
 // Height of the simulated Windows taskbar.
@@ -120,7 +131,7 @@ fun clampWindowPosition(x: Dp, y: Dp, size: DpSize, screenWidth: Dp, screenHeigh
     return clampedX to clampedY
 }
 
-@OptIn(ExperimentalAnimationApi::class, FlowPreview::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalAnimationApi::class, FlowPreview::class, ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun Windows11SimulatorApp() {
     val context = LocalContext.current
@@ -133,6 +144,20 @@ fun Windows11SimulatorApp() {
     // Wallpaper and Personalization state (restored from the previous session if any)
     var wallpaperTheme by remember { mutableStateOf(saved?.wallpaperTheme ?: WallpaperTheme.BLOOM_DARK) }
     var iconSize by remember { mutableStateOf(saved?.iconSize ?: IconSize.MEDIUM) }
+
+    // Installed Android apps and pins (Start menu / taskbar)
+    val installedApps = rememberInstalledApps()
+    val appsByKey = remember(installedApps) { installedApps.associateBy { it.key } }
+    val pinnedStart = remember { (saved?.pinnedStart ?: emptyList()).toMutableStateList() }
+    val pinnedTaskbar = remember { (saved?.pinnedTaskbar ?: emptyList()).toMutableStateList() }
+    var pinsInitialized by remember { mutableStateOf(saved?.pinsInitialized ?: false) }
+    LaunchedEffect(installedApps) {
+        if (!pinsInitialized && installedApps.isNotEmpty()) {
+            pinnedStart.addAll(defaultStartPins(installedApps))
+            pinsInitialized = true
+        }
+    }
+    var startMenuFocusSearch by remember { mutableStateOf(false) }
 
     // UI language (English / Indonesian), defaults to the device language on first launch
     var language by remember { mutableStateOf(saved?.language ?: AppLanguage.fromSystem()) }
@@ -179,7 +204,10 @@ fun Windows11SimulatorApp() {
                 wallpaperTheme = wallpaperTheme,
                 iconSize = iconSize,
                 nightLightEnabled = nightLightEnabled,
-                language = language
+                language = language,
+                pinnedStart = pinnedStart.toList(),
+                pinnedTaskbar = pinnedTaskbar.toList(),
+                pinsInitialized = pinsInitialized
             )
         }
             .drop(1) // nothing changed yet on first emission
@@ -192,7 +220,8 @@ fun Windows11SimulatorApp() {
         onDispose {
             store.save(
                 DesktopStore.Snapshot(
-                    desktopFiles.toList(), recycleBinFiles.toList(), wallpaperTheme, iconSize, nightLightEnabled, language
+                    desktopFiles.toList(), recycleBinFiles.toList(), wallpaperTheme, iconSize, nightLightEnabled, language,
+                    pinnedStart.toList(), pinnedTaskbar.toList(), pinsInitialized
                 )
             )
         }
@@ -200,13 +229,15 @@ fun Windows11SimulatorApp() {
 
     // Real System Tickers: Time and Battery
     var currentSystemTime by remember { mutableStateOf("00:00") }
+    var currentSystemDate by remember { mutableStateOf("") }
     var batteryLevel by remember { mutableStateOf(100) }
     var isCharging by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         while (true) {
-            val sdf = SimpleDateFormat("HH:mm", Locale.getDefault())
-            currentSystemTime = sdf.format(Date())
+            val now = Date()
+            currentSystemTime = SimpleDateFormat("HH:mm", Locale.getDefault()).format(now)
+            currentSystemDate = java.text.DateFormat.getDateInstance(java.text.DateFormat.SHORT).format(now)
             delay(10000) // update every 10s
         }
     }
@@ -299,17 +330,70 @@ fun Windows11SimulatorApp() {
         }
     }
 
-    // Back button closes active windows or menus
+    // Back button closes menus, then the focused window. On the bare desktop it does nothing,
+    // like a real home screen (use Start > Power to sign out).
     BackHandler {
         when {
             isStartMenuOpen -> isStartMenuOpen = false
             isActionCenterOpen -> isActionCenterOpen = false
+            showContextMenu -> showContextMenu = false
             focusedWindowId != null -> closeWindow(focusedWindowId!!)
-            else -> {
-                // Exit app warning or shutdown sequence
-                isShuttingDown = true
+        }
+    }
+    LaunchedEffect(Unit) {
+        HomeEvents.homePressed.collect {
+            isStartMenuOpen = false
+            isActionCenterOpen = false
+            showContextMenu = false
+        }
+    }
+
+    // Taskbar button behaviour for a window: restore if minimized, minimize if focused, else focus.
+    val toggleWindowFromTaskbar: (String) -> Unit = { id ->
+        val index = openWindows.indexOfFirst { it.id == id }
+        if (index != -1) {
+            val w = openWindows[index]
+            when {
+                w.isMinimized -> {
+                    openWindows[index] = w.copy(isMinimized = false)
+                    focusWindow(id)
+                }
+                focusedWindowId == id -> {
+                    openWindows[index] = w.copy(isMinimized = true)
+                    focusedWindowId = openWindows.lastOrNull { !it.isMinimized && it.id != id }?.id
+                }
+                else -> focusWindow(id)
             }
         }
+        isStartMenuOpen = false
+        isActionCenterOpen = false
+    }
+    val openBuiltIn: (WindowType) -> Unit = { type ->
+        val existing = openWindows.firstOrNull { it.type == type }
+        if (existing != null) toggleWindowFromTaskbar(existing.id)
+        else openWindow(type, null, builtInLabel(type, strings))
+    }
+    val launchApp: (InstalledApp) -> Unit = { app ->
+        isStartMenuOpen = false
+        if (!AppsRepository.launch(context, app)) {
+            Toast.makeText(context, strings.appCouldNotOpen(app.label), Toast.LENGTH_SHORT).show()
+        }
+    }
+    val togglePin: (androidx.compose.runtime.snapshots.SnapshotStateList<String>, InstalledApp) -> Unit = { list, app ->
+        if (app.key in list) list.remove(app.key) else list.add(app.key)
+    }
+    val addAppToDesktop: (InstalledApp) -> Unit = { app ->
+        if (desktopFiles.none { it.type == DesktopFileType.APP_SHORTCUT && it.content == app.key }) {
+            desktopFiles.add(
+                DesktopFile(
+                    id = "app_${app.key.hashCode()}_${System.currentTimeMillis()}",
+                    name = app.label,
+                    content = app.key,
+                    type = DesktopFileType.APP_SHORTCUT
+                )
+            )
+        }
+        Toast.makeText(context, strings.fileAddedToast(app.label), Toast.LENGTH_SHORT).show()
     }
 
     CompositionLocalProvider(LocalStrings provides strings) {
@@ -350,10 +434,25 @@ fun Windows11SimulatorApp() {
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                desktopFiles.forEach { file ->
+                desktopFiles.toList().forEach { file ->
                     val isSelected = selectedIconId == file.id
                     val isRecycleNotEmpty = file.id == "recycle_bin" && recycleBinFiles.isNotEmpty()
+                    val shortcutApp = if (file.type == DesktopFileType.APP_SHORTCUT) appsByKey[file.content] else null
+                    var iconMenuOpen by remember { mutableStateOf(false) }
 
+                    val openItem: () -> Unit = {
+                        when (file.type) {
+                            DesktopFileType.THIS_PC -> openWindow(WindowType.THIS_PC, null, strings.thisPc)
+                            DesktopFileType.RECYCLE_BIN -> openWindow(WindowType.RECYCLE_BIN, null, strings.recycleBin)
+                            DesktopFileType.NOTEPAD -> openWindow(WindowType.NOTEPAD, file.id, file.name)
+                            DesktopFileType.FOLDER -> {}
+                            DesktopFileType.APP_SHORTCUT ->
+                                if (shortcutApp != null) launchApp(shortcutApp)
+                                else Toast.makeText(context, strings.appCouldNotOpen(file.name), Toast.LENGTH_SHORT).show()
+                        }
+                    }
+
+                    Box {
                     Column(
                         modifier = Modifier
                             .width(iconSize.dp + 32.dp) // room for the icon + padding at every icon size
@@ -365,33 +464,35 @@ fun Windows11SimulatorApp() {
                                 color = if (isSelected) Color(0x44FFFFFF) else Color.Transparent,
                                 shape = RoundedCornerShape(8.dp)
                             )
-                            .clickable {
-                                val now = System.currentTimeMillis()
-                                // Double tap only counts when both taps hit the same icon.
-                                if (lastIconClickId == file.id && now - lastIconClickTime < 400) {
-                                    // DOUBLE CLICKED!
-                                    when (file.type) {
-                                        DesktopFileType.THIS_PC -> openWindow(WindowType.THIS_PC, null, strings.thisPc)
-                                        DesktopFileType.RECYCLE_BIN -> openWindow(WindowType.RECYCLE_BIN, null, strings.recycleBin)
-                                        DesktopFileType.NOTEPAD -> openWindow(WindowType.NOTEPAD, file.id, file.name)
-                                        DesktopFileType.FOLDER -> {}
+                            .combinedClickable(
+                                onClick = {
+                                    val now = System.currentTimeMillis()
+                                    // Double tap only counts when both taps hit the same icon.
+                                    if (lastIconClickId == file.id && now - lastIconClickTime < 400) {
+                                        openItem()
+                                    } else {
+                                        selectedIconId = file.id
                                     }
-                                } else {
-                                    // SINGLE CLICKED!
+                                    lastIconClickTime = now
+                                    lastIconClickId = file.id
+                                },
+                                onLongClick = {
                                     selectedIconId = file.id
+                                    iconMenuOpen = true
                                 }
-                                lastIconClickTime = now
-                                lastIconClickId = file.id
-                            }
+                            )
                             .padding(8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Box(modifier = Modifier.size(iconSize.dp)) {
+                        Box(modifier = Modifier.size(iconSize.dp), contentAlignment = Alignment.Center) {
                             when (file.type) {
                                 DesktopFileType.THIS_PC -> WinIconThisPC(sizeDp = iconSize.dp)
                                 DesktopFileType.RECYCLE_BIN -> WinIconRecycleBin(sizeDp = iconSize.dp, isEmpty = !isRecycleNotEmpty)
                                 DesktopFileType.NOTEPAD -> WinIconNotepad(sizeDp = iconSize.dp)
                                 DesktopFileType.FOLDER -> WinIconFolder(sizeDp = iconSize.dp)
+                                DesktopFileType.APP_SHORTCUT ->
+                                    if (shortcutApp != null) InstalledAppIcon(shortcutApp, iconSize.dp * 0.8f)
+                                    else WinIconFolder(sizeDp = iconSize.dp)
                             }
                         }
                         Spacer(modifier = Modifier.height(4.dp))
@@ -411,6 +512,25 @@ fun Windows11SimulatorApp() {
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Center
                         )
+                    }
+                    // Long-press menu on a desktop icon
+                    DropdownMenu(
+                        expanded = iconMenuOpen,
+                        onDismissRequest = { iconMenuOpen = false },
+                        modifier = Modifier.background(Color(0xFF263048))
+                    ) {
+                        MenuEntry(strings.open, { iconMenuOpen = false }) { openItem() }
+                        if (!file.isSystem) {
+                            MenuEntry(strings.delete, { iconMenuOpen = false }, color = Color(0xFFFF8A80)) {
+                                desktopFiles.removeAll { it.id == file.id }
+                                if (file.type == DesktopFileType.NOTEPAD) {
+                                    // Notes go to the Recycle Bin; app shortcuts are simply removed
+                                    recycleBinFiles.add(file)
+                                    openWindows.removeAll { it.associatedFileId == file.id }
+                                }
+                            }
+                        }
+                    }
                     }
                 }
             }
@@ -481,154 +601,73 @@ fun Windows11SimulatorApp() {
             }
         }
 
-        // 4. Centered Taskbar (GÖREV ÇUBUĞU - En Altta)
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .background(Color.Transparent)
-        ) {
-            // Taskbar body
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.navigationBars)
-                    .height(TaskbarHeight)
-                    .background(Color(0x991C1C28))
-                    .border(width = 0.5.dp, color = Color(0x22FFFFFF))
-                    .padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                // Left spacing or extra layout spacer to keep start centered or empty
-                Spacer(modifier = Modifier.width(50.dp))
+        // 4. Taskbar (centered buttons, running windows, system tray)
+        Taskbar(
+            openWindows = openWindows,
+            focusedWindowId = focusedWindowId,
+            pinnedApps = pinnedTaskbar.mapNotNull { appsByKey[it] },
+            isStartOpen = isStartMenuOpen,
+            isQuickPanelOpen = isActionCenterOpen,
+            batteryLevel = batteryLevel,
+            isCharging = isCharging,
+            time = currentSystemTime,
+            date = currentSystemDate,
+            notificationCount = 0,
+            onStart = {
+                startMenuFocusSearch = false
+                isStartMenuOpen = !isStartMenuOpen
+                isActionCenterOpen = false
+            },
+            onSearch = {
+                startMenuFocusSearch = true
+                isStartMenuOpen = true
+                isActionCenterOpen = false
+            },
+            onBuiltIn = openBuiltIn,
+            onWindow = toggleWindowFromTaskbar,
+            onLaunchApp = launchApp,
+            onUnpinApp = { pinnedTaskbar.remove(it.key) },
+            onTray = {
+                isActionCenterOpen = !isActionCenterOpen
+                isStartMenuOpen = false
+            },
+            modifier = Modifier.align(Alignment.BottomCenter)
+        )
 
-                // Centered Windows and Pinned shortcuts
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // Windows Start Logo Trigger
-                    IconButton(
-                        onClick = {
-                            isStartMenuOpen = !isStartMenuOpen
-                            isActionCenterOpen = false
-                        },
-                        modifier = Modifier
-                            .testTag("taskbar_start_button")
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(if (isStartMenuOpen) Color(0x22FFFFFF) else Color.Transparent)
-                    ) {
-                        WinIconWindows(sizeDp = 22.dp)
-                    }
-
-                    // Arama Simgesi (Search Box Trigger)
-                    IconButton(
-                        onClick = {
-                            isStartMenuOpen = true
-                            isActionCenterOpen = false
-                        },
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Search,
-                            contentDescription = strings.search,
-                            tint = Color(0xFFDCDCE6),
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-
-                    // Dosyalar Simgesi (File Explorer Trigger - Launch This PC)
-                    IconButton(
-                        onClick = {
-                            openWindow(WindowType.THIS_PC, null, strings.thisPc)
-                        },
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        WinIconFolder(sizeDp = 22.dp)
-                    }
-
-                    // Calculator Pinned Icon
-                    IconButton(
-                        onClick = {
-                            openWindow(WindowType.CALCULATOR, null, strings.calculator)
-                        },
-                        modifier = Modifier.size(36.dp)
-                    ) {
-                        WinIconCalculator(sizeDp = 22.dp)
-                    }
-
-                    // Custom text active dots under open apps
-                    // (Matches Windows 11 taskbar showing small active line indicator)
-                    Spacer(modifier = Modifier.width(2.dp))
-                }
-
-                // System Tray indicators (Battery & Clock - Bottom Right)
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .clickable {
-                            isActionCenterOpen = !isActionCenterOpen
-                            isStartMenuOpen = false
-                        }
-                        .background(if (isActionCenterOpen) Color(0x33FFFFFF) else Color.Transparent)
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = if (isCharging) "🔌" else "🔋",
-                        fontSize = 13.sp
-                    )
-                    Text(
-                        text = "$batteryLevel%",
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                    Spacer(modifier = Modifier.width(2.dp))
-                    Text(
-                        text = currentSystemTime,
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-            }
-        }
-
-        // 5. Beautiful Windows 11 Start Menu Bottom Sheet Popup (Ortalanmış Başlat Menüsü)
+        // 5. Windows 11 Start menu (centered above the taskbar)
         AnimatedVisibility(
             visible = isStartMenuOpen,
             enter = slideInVertically(
-                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessLow)
-            ) { it } + fadeIn(),
-            exit = slideOutVertically { it } + fadeOut(),
+                animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
+            ) { it / 3 } + fadeIn(),
+            exit = slideOutVertically { it / 3 } + fadeOut(),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 60.dp)
+                .padding(bottom = TaskbarHeight + 12.dp)
         ) {
-            StartMenuPopup(
-                onClose = { isStartMenuOpen = false },
-                onLaunchApp = { appType ->
-                    launchNativeSystemApp(context, appType, strings) { error ->
-                        Toast.makeText(context, error, Toast.LENGTH_LONG).show()
+            StartMenu(
+                apps = installedApps,
+                pinnedStart = pinnedStart,
+                pinnedTaskbar = pinnedTaskbar,
+                focusSearch = startMenuFocusSearch,
+                onOpenBuiltIn = { type ->
+                    isStartMenuOpen = false
+                    openBuiltIn(type)
+                },
+                onLaunchApp = launchApp,
+                onTogglePinStart = { togglePin(pinnedStart, it) },
+                onTogglePinTaskbar = { togglePin(pinnedTaskbar, it) },
+                onAddToDesktop = addAppToDesktop,
+                onAppInfo = { AppsRepository.openAppInfo(context, it) },
+                onUninstall = { AppsRepository.uninstall(context, it) },
+                onPower = { action ->
+                    isStartMenuOpen = false
+                    when (action) {
+                        PowerAction.SIGN_OUT, PowerAction.LOCK, PowerAction.RESTART, PowerAction.SHUT_DOWN ->
+                            isShuttingDown = true
                     }
-                    isStartMenuOpen = false
                 },
-                onOpenCalculator = {
-                    openWindow(WindowType.CALCULATOR, null, strings.calculator)
-                    isStartMenuOpen = false
-                },
-                onOpenSettings = {
-                    openWindow(WindowType.SETTINGS, null, strings.settings)
-                    isStartMenuOpen = false
-                },
-                onTriggerShutdown = {
-                    isStartMenuOpen = false
-                    isShuttingDown = true
-                }
+                userName = strings.user
             )
         }
 
@@ -1590,6 +1629,19 @@ fun SettingsWindowContent(language: AppLanguage, onLanguageChange: (AppLanguage)
             }
         }
 
+        // Default home app
+        Text(strings.defaultLauncher, color = Color(0xFF00ADEF), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Text(strings.defaultLauncherHint, color = Color(0xFF8FA0B2), fontSize = 11.sp)
+        val settingsContext = LocalContext.current
+        Button(
+            onClick = { requestDefaultHomeApp(settingsContext) },
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0067C0)),
+            shape = RoundedCornerShape(4.dp),
+            modifier = Modifier.testTag("set_default_home")
+        ) {
+            Text(strings.setAsDefaultLauncher, color = Color.White, fontSize = 12.sp)
+        }
+
         // Personalization info
         Text(strings.personalization, color = Color(0xFF00ADEF), fontSize = 13.sp, fontWeight = FontWeight.Bold)
         Text(strings.personalizationHint, color = Color(0xFF8FA0B2), fontSize = 11.sp)
@@ -1619,205 +1671,6 @@ private fun SettingsInfoRow(label: String, value: String) {
     }
 }
 
-// --- Windows 11 Start Menu Bottom Popup Drawer ---
-@Composable
-fun StartMenuPopup(
-    onClose: () -> Unit,
-    onLaunchApp: (String) -> Unit,
-    onOpenCalculator: () -> Unit,
-    onOpenSettings: () -> Unit,
-    onTriggerShutdown: () -> Unit
-) {
-    val strings = LocalStrings.current
-    val screenHeight = LocalConfiguration.current.screenHeightDp.dp
-    val context = LocalContext.current
-    val deviceName = remember { deviceDisplayName(context) }
-    Card(
-        modifier = Modifier
-            .width(360.dp)
-            .height(480.dp.coerceAtMost(screenHeight - TaskbarHeight - 24.dp))
-            .padding(horizontal = 8.dp)
-            .border(width = 1.dp, color = Color(0x33FFFFFF), shape = RoundedCornerShape(16.dp))
-            .shadow(24.dp, shape = RoundedCornerShape(16.dp)),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFA151B2E)) // Fluent Acrylic
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-            // Upper Search Bar (Non functional search look for authenticity)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(38.dp)
-                    .clip(RoundedCornerShape(19.dp))
-                    .background(Color(0xFF0F1524))
-                    .border(width = 0.5.dp, color = Color(0x22FFFFFF), shape = RoundedCornerShape(19.dp))
-                    .padding(horizontal = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(Icons.Default.Search, contentDescription = null, tint = Color(0xFF8FA0B2), modifier = Modifier.size(16.dp))
-                Text(strings.searchPlaceholder, color = Color(0xFF8FA0B2), fontSize = 11.sp)
-            }
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Sabitlenenler (Pinned Apps Section Header)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(strings.pinned, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                Text(
-                    strings.allApps,
-                    color = Color(0xFF00ADEF),
-                    fontSize = 11.sp,
-                    modifier = Modifier.clickable { }
-                )
-            }
-
-            // Pinned applications grid
-            Column(
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-                modifier = Modifier.weight(1f).padding(top = 12.dp)
-            ) {
-                // Row 1 - Native Shortcuts (Basıldığında gerçek telefondaki sistem uygulamasını açar!)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceAround
-                ) {
-                    // Kamera Kısayolu
-                    StartMenuItem(
-                        symbolSymbol = "📷",
-                        title = strings.camera,
-                        onTap = { onLaunchApp("camera") }
-                    )
-                    // Galeri Kısayolu
-                    StartMenuItem(
-                        symbolSymbol = "🖼️",
-                        title = strings.gallery,
-                        onTap = { onLaunchApp("gallery") }
-                    )
-                    // Gerçek Cihaz Ayarları
-                    StartMenuItem(
-                        symbolSymbol = "⚙️",
-                        title = strings.settings,
-                        onTap = { onLaunchApp("settings") }
-                    )
-                }
-
-                // Row 2 - Web Sim shortcuts
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceAround
-                ) {
-                    // Calculator Simulation shortcut
-                    Column(
-                        modifier = Modifier
-                            .width(75.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { onOpenCalculator() }
-                            .padding(8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        WinIconCalculator(sizeDp = 28.dp)
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(strings.calculatorShort, color = Color.White, fontSize = 10.sp, textAlign = TextAlign.Center)
-                    }
-
-                    // settings trigger shortcut
-                    Column(
-                        modifier = Modifier
-                            .width(75.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { onOpenSettings() }
-                            .padding(8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        WinIconSettings(sizeDp = 28.dp)
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(strings.personalize, color = Color.White, fontSize = 10.sp, textAlign = TextAlign.Center)
-                    }
-
-                    // Simulated Web browser
-                    StartMenuItem(
-                        symbolSymbol = "🌐",
-                        title = strings.browser,
-                        onTap = { onLaunchApp("browser") }
-                    )
-                }
-            }
-
-            // Footer profile and shut down
-            Divider(color = Color(0x1BFFFFFF))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                // User Profile info
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(28.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFF00ADEF)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            strings.user.first().uppercase(),
-                            color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold
-                        )
-                    }
-                    Column {
-                        Text(strings.user, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        Text(deviceName, color = Color(0xFF8FA0B2), fontSize = 8.sp)
-                    }
-                }
-
-                // Shut down system icon (Triggers Shutting down animation)
-                IconButton(
-                    onClick = onTriggerShutdown,
-                    modifier = Modifier
-                        .size(32.dp)
-                        .clip(CircleShape)
-                        .background(Color(0x1AFFFFFF))
-                ) {
-                    // Drawn instead of the "⏻" glyph, which most Android fonts lack (renders as a box).
-                    PowerGlyph(color = Color(0xFFEF5350), modifier = Modifier.size(16.dp))
-                }
-            }
-        }
-    }
-}
-
-@Composable
-fun StartMenuItem(symbolSymbol: String, title: String, onTap: () -> Unit) {
-    Column(
-        modifier = Modifier
-            .width(75.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .clickable { onTap() }
-            .padding(8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(symbolSymbol, fontSize = 28.sp)
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(title, color = Color.White, fontSize = 10.sp, textAlign = TextAlign.Center)
-    }
-}
-
-// --- Action Center Quick Settings Tray (Bottom Right Click) ---
 @Composable
 fun ActionCenterTray(
     nightLightEnabled: Boolean,
@@ -2195,47 +2048,6 @@ fun WindowsShutdownScreen(onShutdownFinish: () -> Unit) {
     }
 }
 
-// --- Native Intent Launcher Helper with Safe Exception Catching ---
-// Uses generic category/action intents instead of hard-coded package names: since Android 11,
-// package lookups return null without <queries>, and OEM skins (e.g. Tecno HiOS) ship their own
-// camera/gallery apps with different package names. Each type has fallbacks tried in order.
-fun launchNativeSystemApp(context: Context, type: String, strings: Strings, onError: (String) -> Unit) {
-    val candidates: List<Intent> = when (type) {
-        "camera" -> listOf(
-            Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA),
-            Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, "android.intent.category.APP_CAMERA")
-        )
-        "gallery" -> listOf(
-            Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_GALLERY),
-            Intent(Intent.ACTION_VIEW, MediaStore.Images.Media.EXTERNAL_CONTENT_URI)
-        )
-        "settings" -> listOf(Intent(android.provider.Settings.ACTION_SETTINGS))
-        "browser" -> listOf(
-            Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.google.com"))
-                .addCategory(Intent.CATEGORY_BROWSABLE),
-            Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_BROWSER)
-        )
-        else -> emptyList()
-    }
-
-    if (candidates.isEmpty()) {
-        onError(strings.appUnsupported)
-        return
-    }
-
-    var lastError: Exception? = null
-    for (intent in candidates) {
-        try {
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            context.startActivity(intent)
-            return
-        } catch (e: Exception) {
-            lastError = e
-        }
-    }
-    onError(strings.appNotFound(lastError?.localizedMessage.orEmpty()))
-}
-
 // --- Real device information helpers (used by "This PC" and the Start menu) ---
 
 // User-visible device name (e.g. "TECNO MEGAPAD 11"), falling back to the model.
@@ -2392,6 +2204,31 @@ fun WindowCaptionButton(
                     drawLine(iconColor, Offset(w, 0f), Offset(0f, h), strokeWidth = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round)
                 }
             }
+        }
+    }
+}
+
+/** Opens Android's "default home app" chooser (role request on Android 10+, settings page otherwise). */
+fun requestDefaultHomeApp(context: Context) {
+    val activity = context as? Activity
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && activity != null) {
+        val roleManager = context.getSystemService(android.app.role.RoleManager::class.java)
+        if (roleManager != null && roleManager.isRoleAvailable(android.app.role.RoleManager.ROLE_HOME) &&
+            !roleManager.isRoleHeld(android.app.role.RoleManager.ROLE_HOME)
+        ) {
+            runCatching {
+                activity.startActivityForResult(
+                    roleManager.createRequestRoleIntent(android.app.role.RoleManager.ROLE_HOME), 1001
+                )
+                return
+            }
+        }
+    }
+    runCatching {
+        context.startActivity(Intent(android.provider.Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }.onFailure {
+        runCatching {
+            context.startActivity(Intent(android.provider.Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
     }
 }
