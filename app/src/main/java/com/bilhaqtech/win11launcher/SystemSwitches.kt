@@ -88,7 +88,8 @@ internal enum class SystemSwitch(val fallback: String) {
     DO_NOT_DISTURB(Settings.ACTION_SOUND_SETTINGS),
     TOUCH_SOUNDS(Settings.ACTION_SOUND_SETTINGS),
     TOUCH_VIBRATION(Settings.ACTION_SOUND_SETTINGS),
-    BATTERY_SAVER(Settings.ACTION_BATTERY_SAVER_SETTINGS);
+    BATTERY_SAVER(Settings.ACTION_BATTERY_SAVER_SETTINGS),
+    LOCK_SCREEN_NOTIFICATIONS("android.settings.NOTIFICATION_SETTINGS");
 
     /** The public Settings.System key BDeck can write itself once it may modify system settings. */
     val systemKey: String? get() = when (this) {
@@ -130,6 +131,7 @@ internal enum class SystemSwitch(val fallback: String) {
             TOUCH_SOUNDS -> Settings.System.getInt(r, Settings.System.SOUND_EFFECTS_ENABLED, 1) == 1
             TOUCH_VIBRATION -> Settings.System.getInt(r, Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) == 1
             BATTERY_SAVER -> context.getSystemService(android.os.PowerManager::class.java)?.isPowerSaveMode == true
+            LOCK_SCREEN_NOTIFICATIONS -> Settings.Secure.getInt(r, "lock_screen_show_notifications", 1) == 1
         }
     }.getOrDefault(false)
 
@@ -144,6 +146,7 @@ internal enum class SystemSwitch(val fallback: String) {
         AUTO_TIME_ZONE -> "settings put global auto_time_zone ${if (on) 1 else 0}"
         DARK_MODE -> "cmd uimode night ${if (on) "yes" else "no"}"
         DO_NOT_DISTURB -> "cmd notification set_dnd ${if (on) "priority" else "off"}"
+        LOCK_SCREEN_NOTIFICATIONS -> "settings put secure lock_screen_show_notifications ${if (on) 1 else 0}"
         BATTERY_SAVER -> "cmd power set-mode ${if (on) 1 else 0} || settings put global low_power ${if (on) 1 else 0}"
         else -> "settings put system $systemKey ${systemValue(on)}"
     }

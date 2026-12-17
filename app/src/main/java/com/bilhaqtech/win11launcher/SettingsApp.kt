@@ -92,6 +92,7 @@ internal enum class SettingsSub(val category: SettingsCategory) {
     SOUND(SettingsCategory.SYSTEM),
     FOCUS(SettingsCategory.SYSTEM),
     POWER(SettingsCategory.SYSTEM),
+    NOTIFICATIONS(SettingsCategory.SYSTEM),
     COLORS(SettingsCategory.PERSONALIZATION),
     LOCK_SCREEN(SettingsCategory.PERSONALIZATION),
     INSTALLED_APPS(SettingsCategory.APPS),
@@ -132,7 +133,7 @@ internal class SettingsStrings(
     val displayHint: String, val storageHint: String, val multitaskingHint: String, val aboutHint: String,
     val taskManager: String, val taskManagerHint: String,
     val resolution: String, val scale: String, val refreshRate: String,
-    val used: String, val free: String, val total: String, val manageStorage: String,
+    val used: String, val free: String, val total: String,
     val appWindows: String, val systemPanels: String,
     val deviceSpecs: String, val copy: String, val windowsSpecs: String, val reportProblem: String,
     val androidAbout: String, val windowReportHint: String, val copyWindowInfo: String,
@@ -184,6 +185,7 @@ private val EnglishSettingsStrings = SettingsStrings(
             SettingsSub.AUTOMATION -> "Automation"
             SettingsSub.FOCUS -> "Focus assist"
             SettingsSub.POWER -> "Power & battery"
+            SettingsSub.NOTIFICATIONS -> "Notifications"
             SettingsSub.STARTUP -> "Startup"
             SettingsSub.COMPANIONS -> "Linux and Windows apps"
             SettingsSub.STORE -> STORE_TITLE
@@ -204,7 +206,7 @@ private val EnglishSettingsStrings = SettingsStrings(
     aboutHint = "Device specifications, rename PC, Windows specifications",
     taskManager = "Task Manager", taskManagerHint = "Memory, storage, CPU speed, network and battery live",
     resolution = "Display resolution", scale = "Scale", refreshRate = "Refresh rate",
-    used = "Used", free = "Free", total = "Total", manageStorage = "Manage storage",
+    used = "Used", free = "Free", total = "Total",
     appWindows = "App windows", systemPanels = "System panels",
     deviceSpecs = "Device specifications", copy = "Copy", windowsSpecs = "Windows specifications",
     reportProblem = "Problem reports", androidAbout = "Android device info", windowReportHint = "Last window given a title bar, for bug reports",
@@ -273,6 +275,7 @@ private val IndonesianSettingsStrings = SettingsStrings(
             SettingsSub.AUTOMATION -> "Otomatisasi"
             SettingsSub.FOCUS -> "Bantuan fokus"
             SettingsSub.POWER -> "Daya & baterai"
+            SettingsSub.NOTIFICATIONS -> "Notifikasi"
             SettingsSub.STARTUP -> "Startup"
             SettingsSub.COMPANIONS -> "Aplikasi Linux dan Windows"
             SettingsSub.STORE -> STORE_TITLE
@@ -293,7 +296,7 @@ private val IndonesianSettingsStrings = SettingsStrings(
     aboutHint = "Spesifikasi perangkat, ganti nama PC, spesifikasi Windows",
     taskManager = "Task Manager", taskManagerHint = "Memori, penyimpanan, kecepatan CPU, jaringan dan baterai secara langsung",
     resolution = "Resolusi layar", scale = "Skala", refreshRate = "Kecepatan refresh",
-    used = "Terpakai", free = "Kosong", total = "Total", manageStorage = "Kelola penyimpanan",
+    used = "Terpakai", free = "Kosong", total = "Total",
     appWindows = "Jendela aplikasi", systemPanels = "Panel sistem",
     deviceSpecs = "Spesifikasi perangkat", copy = "Salin", windowsSpecs = "Spesifikasi Windows",
     reportProblem = "Laporan masalah", androidAbout = "Info perangkat Android", windowReportHint = "Info jendela terakhir yang diberi title bar, untuk laporan bug",
@@ -425,6 +428,7 @@ fun SettingsWindowContent(
                         SettingsSub.AUTOMATION -> AutomationSettings(language)
                         SettingsSub.FOCUS -> FocusAssistPage()
                         SettingsSub.POWER -> PowerPage()
+                        SettingsSub.NOTIFICATIONS -> NotificationsPage()
                         SettingsSub.STARTUP -> StartupAppsPage()
                         SettingsSub.COMPANIONS -> CompanionAppsPage()
                         SettingsSub.STORE -> StoreSettingsPage()
@@ -716,7 +720,7 @@ private fun SystemPage(s: SettingsStrings, wallpaper: WallpaperTheme, onRename: 
     }
     SettingsRow(Icons.Outlined.Monitor, s.sub(SettingsSub.DISPLAY), s.displayHint, tag = "settings_display", onClick = { open(SettingsSub.DISPLAY) })
     SettingsRow(Icons.AutoMirrored.Outlined.VolumeUp, s.sound, s.soundHint, tag = "settings_sound", onClick = { open(SettingsSub.SOUND) })
-    SystemLink(Icons.Outlined.Notifications, s.notifications, s.notificationsHint, "android.settings.NOTIFICATION_SETTINGS")
+    SettingsRow(Icons.Outlined.Notifications, s.notifications, s.notificationsHint, tag = "settings_notifications", onClick = { open(SettingsSub.NOTIFICATIONS) })
     val focusOn by FocusAssist.enabled.collectAsState()
     SettingsRow(
         Icons.Outlined.DoNotDisturbOn, s.sub(SettingsSub.FOCUS), s.focusHint, tag = "settings_focus",
@@ -836,7 +840,7 @@ private fun StoragePage(s: SettingsStrings) {
             Legend(Color(0x33FFFFFF), "${s.free}: ${gb(storage.freeGb)}")
         }
     }
-    SystemLink(Icons.Outlined.CleaningServices, s.manageStorage, s.storageHint, Settings.ACTION_INTERNAL_STORAGE_SETTINGS)
+    StorageCleanup()
 }
 
 @Composable
@@ -1152,7 +1156,7 @@ private fun settingsIndex(s: SettingsStrings): List<SettingsEntry> {
     return listOf(
         SettingsEntry(s.sub(SettingsSub.DISPLAY), sys, SettingsSub.DISPLAY),
         SettingsEntry(strings.nightLight, sys, SettingsSub.DISPLAY),
-        SettingsEntry(s.sound, sys, SettingsSub.SOUND), SettingsEntry("Volume", sys, SettingsSub.SOUND), SettingsEntry(s.notifications, sys), SettingsEntry(s.power, sys, SettingsSub.POWER),
+        SettingsEntry(s.sound, sys, SettingsSub.SOUND), SettingsEntry("Volume", sys, SettingsSub.SOUND), SettingsEntry(s.notifications, sys, SettingsSub.NOTIFICATIONS), SettingsEntry(s.power, sys, SettingsSub.POWER),
         SettingsEntry(s.sub(SettingsSub.STORAGE), sys, SettingsSub.STORAGE),
         SettingsEntry(s.sub(SettingsSub.MULTITASKING), sys, SettingsSub.MULTITASKING),
         SettingsEntry(strings.openInWindows, sys, SettingsSub.MULTITASKING),

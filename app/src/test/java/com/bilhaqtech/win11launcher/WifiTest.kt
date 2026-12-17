@@ -171,9 +171,35 @@ class WifiTest {
     compose.onRoot().captureRoboImage(filePath = "build/screenshots/megapad11_settings_power.png")
     compose.onNodeWithTag("settings_breadcrumb_parent").performClick()
     compose.waitForIdle()
+    compose.onNodeWithTag("settings_notifications").performClick()
+    compose.waitForIdle()
+    compose.onNodeWithTag("tile_lock_screen_notifications").assertExists()
+    compose.onNodeWithTag("notify_search").assertExists()
+    compose.onRoot().captureRoboImage(filePath = "build/screenshots/megapad11_settings_notifications.png")
+    compose.onNodeWithTag("settings_breadcrumb_parent").performClick()
+    compose.waitForIdle()
+    compose.onNodeWithTag("settings_storage").performClick()
+    compose.waitForIdle()
+    compose.onNodeWithTag("storage_trim_caches").assertExists()
+    compose.onRoot().captureRoboImage(filePath = "build/screenshots/megapad11_settings_storage.png")
+    compose.onNodeWithTag("settings_breadcrumb_parent").performClick()
+    compose.waitForIdle()
     compose.onNodeWithTag("settings_rename_device").performClick()
     compose.waitForIdle()
     compose.onNodeWithText("Ganti nama perangkat").assertExists()
+  }
+
+  @Test fun storage_categories_and_notification_commands() {
+    assertEquals(0, storageCategory(android.provider.MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE, "image/jpeg"))
+    assertEquals(1, storageCategory(android.provider.MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO, null))
+    assertEquals(2, storageCategory(android.provider.MediaStore.Files.FileColumns.MEDIA_TYPE_AUDIO, "audio/mpeg"))
+    assertEquals(3, storageCategory(0, "application/pdf"))
+    assertEquals(4, storageCategory(0, null))
+    assertEquals(
+      "pm revoke com.x android.permission.POST_NOTIFICATIONS; pm set-permission-flags com.x android.permission.POST_NOTIFICATIONS user-set user-fixed",
+      notifyCommand("com.x", false)
+    )
+    assertEquals("settings put secure lock_screen_show_notifications 0", SystemSwitch.LOCK_SCREEN_NOTIFICATIONS.command(false))
   }
 
   @Test fun battery_saver_and_health_labels() {
