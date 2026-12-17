@@ -30,6 +30,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DesktopWindows
@@ -525,8 +526,60 @@ fun AppContextMenu(
                 if (strings === IndonesianStrings) "Paksa berhenti" else "Force stop", onDismiss,
                 icon = Icons.Outlined.Block, tag = "app_menu_force_stop"
             ) { ShizukuShell.forceStop(app.packageName); AppWindows.markClosed(app.packageName) }
+            MenuEntry(
+                if (strings === IndonesianStrings) "Hapus data" else "Clear data", onDismiss,
+                icon = Icons.Outlined.CleaningServices, tag = "app_menu_clear_data"
+            ) { AppDataClear.pending.value = app }
         }
         MenuEntry(strings.uninstall, onDismiss, color = Color(0xFFFF8A80), icon = Icons.Outlined.Delete) { onUninstall(app) }
+    }
+}
+
+/** "Clear data" asks first: it cannot be undone. The dialog lives on the desktop, not in the closing menu. */
+object AppDataClear {
+    val pending = kotlinx.coroutines.flow.MutableStateFlow<InstalledApp?>(null)
+}
+
+@Composable
+fun ClearDataDialogHost() {
+    val app by AppDataClear.pending.collectAsState()
+    val target = app ?: return
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val id = LocalStrings.current === IndonesianStrings
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = { AppDataClear.pending.value = null },
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        DialogFrame {
+            Text(
+                if (id) "Hapus semua data ${target.label}?" else "Clear all data of ${target.label}?",
+                color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                if (id) "Akun, pengaturan, file, dan database aplikasi ini dihapus permanen, seperti baru dipasang. Tindakan ini tidak bisa dibatalkan."
+                else "This app's accounts, settings, files and databases are deleted for good, as if freshly installed. This can't be undone.",
+                color = Color(0xFFD5DCEA), fontSize = 12.sp
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                DialogButton(if (id) "Batal" else "Cancel", primary = false, tag = "clear_data_cancel") { AppDataClear.pending.value = null }
+                DialogButton(if (id) "Hapus data" else "Clear data", primary = true, tag = "clear_data_confirm") {
+                    AppDataClear.pending.value = null
+                    AppWindows.markClosed(target.packageName)
+                    ShizukuShell.clearData(target.packageName) { ok ->
+                        android.widget.Toast.makeText(
+                            context,
+                            when {
+                                ok && id -> "Data ${target.label} dihapus"
+                                ok -> "${target.label} data cleared"
+                                id -> "Gagal menghapus data"
+                                else -> "Couldn't clear data"
+                            },
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -1017,6 +1017,7 @@ fun Windows11SimulatorApp() {
         LocalAppearance provides appearance,
         LocalBackdrop provides Backdrop(wallpaperTheme, rootSize, appearance.transparency, spotlightPhoto),
     ) {
+    ClearDataDialogHost()
     // Container filling full screen
     Box(
         modifier = Modifier

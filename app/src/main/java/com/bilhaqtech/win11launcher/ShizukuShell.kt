@@ -145,6 +145,12 @@ object ShizukuShell {
 
     private val PACKAGE_NAME = Regex("[A-Za-z0-9_.]+")
 
+    /** Wipes an app's data and cache (pm clear), like a fresh install; [done] gets whether it worked. */
+    fun clearData(packageName: String, done: (Boolean) -> Unit) {
+        if (!isReady || !canForceStop(packageName)) return done(false)
+        launch("pm clear $packageName") { out -> done(out?.contains("Success") == true) }
+    }
+
     /** Really ends an app, like End task on Windows. False when Shizuku is not ready. */
     fun forceStop(packageName: String): Boolean {
         if (!isReady || !canForceStop(packageName)) return false

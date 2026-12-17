@@ -122,6 +122,18 @@ class SystemModesTest {
     compose.onAllNodesWithTag("explorer_tab_2").assertCountEquals(0)
   }
 
+  @Test fun clear_data_asks_first() {
+    compose.setContent { Win11Theme { ClearDataDialogHost() } }
+    compose.onAllNodesWithTag("clear_data_confirm").assertCountEquals(0)
+    compose.runOnIdle {
+      AppDataClear.pending.value = InstalledApp(packageName = "com.fake.app", activityName = "com.fake.app.Main", label = "Fake", icon = null)
+    }
+    compose.onNodeWithTag("clear_data_confirm").assertExists()
+    compose.onNodeWithTag("clear_data_cancel").performClick()
+    compose.onAllNodesWithTag("clear_data_confirm").assertCountEquals(0)
+    compose.runOnIdle { assertNull(AppDataClear.pending.value) }
+  }
+
   @Test fun new_settings_pages_open() {
     compose.setContent { Win11Theme { Windows11SimulatorApp() } }
     compose.runOnIdle { Shortcuts.events.tryEmit(DesktopShortcut.SETTINGS) }
