@@ -143,7 +143,7 @@ object Snap {
 
 private val FlyoutBg = Color(0xF2202638)
 private val ZoneIdle = Color(0xFF3A4157)
-private val ZoneHot = Color(0xFF4CC2FF)
+private val ZoneHot @Composable get() = Appearance.accent
 
 /**
  * The Snap layouts flyout under the maximize button: every layout drawn small; tapping one of its
@@ -230,8 +230,8 @@ fun SnapPreview(place: WindowPlace) {
             .padding(6.dp)
             .testTag("snap_preview")
             .clip(RoundedCornerShape(10.dp))
-            .background(Color(0x334CC2FF))
-            .border(1.dp, Color(0x994CC2FF), RoundedCornerShape(10.dp))
+            .background(Appearance.accent.copy(alpha = 0.20f))
+            .border(1.dp, Appearance.accent.copy(alpha = 0.60f), RoundedCornerShape(10.dp))
     )
 }
 
@@ -265,7 +265,7 @@ fun SnapAssist(
                 .testTag("snap_assist")
                 .clip(RoundedCornerShape(10.dp))
                 .background(Color(0xCC161B2B))
-                .border(1.dp, Color(0x664CC2FF), RoundedCornerShape(10.dp))
+                .border(1.dp, Appearance.accent.copy(alpha = 0.40f), RoundedCornerShape(10.dp))
                 .pointerInput(Unit) { detectTapGestures { } } // taps inside don't close it
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)

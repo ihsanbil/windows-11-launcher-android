@@ -159,9 +159,11 @@ fun StartMenu(
             .height(height)
             .testTag("start_menu")
             .shadow(24.dp, shape = RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(12.dp))
+            .acrylic(Color(0xC4202A3F))
             .border(width = 1.dp, color = Color(0x33FFFFFF), shape = RoundedCornerShape(12.dp)),
         shape = RoundedCornerShape(12.dp),
-        colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = Color(0xF2202A3F))
+        colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = Color.Transparent)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             Column(
@@ -191,7 +193,7 @@ fun StartMenu(
                             onValueChange = { query = it },
                             singleLine = true,
                             textStyle = TextStyle(color = Color.White, fontSize = 13.sp),
-                            cursorBrush = SolidColor(Color(0xFF4CC2FF)),
+                            cursorBrush = SolidColor(Appearance.accent),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                             keyboardActions = KeyboardActions(onGo = {
                                 builtInResults.firstOrNull()?.let(onOpenBuiltIn)

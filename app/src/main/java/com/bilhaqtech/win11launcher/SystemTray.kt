@@ -235,7 +235,7 @@ fun HiddenIconsFlyout(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(4.dp))
-                        .background(Color(0xFF4CC2FF))
+                        .background(Appearance.accent)
                         .clickable(onClick = onGrantAccess)
                         .testTag("grant_usage_access")
                         .padding(horizontal = 12.dp, vertical = 6.dp)

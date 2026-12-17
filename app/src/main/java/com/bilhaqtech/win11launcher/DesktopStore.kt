@@ -3,6 +3,8 @@ package com.bilhaqtech.win11launcher
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 
 /**
@@ -36,6 +38,9 @@ class DesktopStore(context: Context) {
         /** Where the user dragged desktop icons, by file id. */
         val iconPositions: Map<String, GridCell> = emptyMap(),
         val autoArrange: Boolean = false,
+        /** Personalization > Colors; null accent means the default blue. */
+        val accent: Color? = null,
+        val transparency: Boolean = true,
         /** Open windows and virtual desktops, so they come back after the launcher was closed. */
         val windows: List<SavedWindow> = emptyList(),
         val desktops: List<String> = listOf(FIRST_DESKTOP),
@@ -62,6 +67,8 @@ class DesktopStore(context: Context) {
                 showDesktopIcons = json.optBoolean("showDesktopIcons", true),
                 iconPositions = json.optJSONObject("iconPositions").toCells(),
                 autoArrange = json.optBoolean("autoArrange", false),
+                accent = if (json.has("accent")) Color(json.getLong("accent")) else null,
+                transparency = json.optBoolean("transparency", true),
                 windows = json.optJSONArray("windows").toWindows(),
                 desktops = json.optJSONArray("desktops").toStrings().ifEmpty { listOf(FIRST_DESKTOP) },
                 currentDesktop = json.optString("currentDesktop", FIRST_DESKTOP)
@@ -86,6 +93,8 @@ class DesktopStore(context: Context) {
             .put("showDesktopIcons", snapshot.showDesktopIcons)
             .put("iconPositions", JSONObject().also { o -> snapshot.iconPositions.forEach { (id, c) -> o.put(id, "${c.col},${c.row}") } })
             .put("autoArrange", snapshot.autoArrange)
+            .putOpt("accent", snapshot.accent?.toArgb()?.toLong()?.and(0xFFFFFFFFL))
+            .put("transparency", snapshot.transparency)
             .put("windows", JSONArray().also { a -> snapshot.windows.forEach { a.put(it.toJson()) } })
             .put("desktops", JSONArray(snapshot.desktops))
             .put("currentDesktop", snapshot.currentDesktop)

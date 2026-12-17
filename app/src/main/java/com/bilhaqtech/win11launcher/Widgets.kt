@@ -132,7 +132,7 @@ private fun appLabel(context: Context, pkg: String): String = runCatching {
     pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
 }.getOrDefault(pkg)
 
-private val BoardBg = Color(0xFA1B2133)
+private val BoardBg = Color(0xCC1B2133)
 private val CardBg = Color(0xFF242B40)
 
 /**
@@ -197,7 +197,7 @@ fun WidgetsBoard(onClose: () -> Unit, maxHeight: Dp) {
             .heightIn(max = maxHeight)
             .fillMaxHeight()
             .clip(RoundedCornerShape(12.dp))
-            .background(BoardBg)
+            .acrylic(BoardBg)
             .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(12.dp))
             .pointerInput(Unit) { detectTapGestures { } } // taps inside don't close it
     ) {
@@ -226,7 +226,7 @@ fun WidgetsBoard(onClose: () -> Unit, maxHeight: Dp) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Icon(Icons.Outlined.Widgets, null, tint = Color(0xFF4CC2FF), modifier = Modifier.size(40.dp))
+                    Icon(Icons.Outlined.Widgets, null, tint = Appearance.accent, modifier = Modifier.size(40.dp))
                     Text(strings.widgetsEmpty, color = Color(0xFFB8C0D8), fontSize = 13.sp)
                     Text(
                         strings.addWidget,
@@ -235,7 +235,7 @@ fun WidgetsBoard(onClose: () -> Unit, maxHeight: Dp) {
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
-                            .background(Color(0xFF4CC2FF))
+                            .background(Appearance.accent)
                             .clickable { picking = true }
                             .testTag("widgets_add_empty")
                             .padding(horizontal = 16.dp, vertical = 8.dp)
@@ -363,7 +363,7 @@ private fun WidgetPicker(onPick: (AppWidgetProviderInfo) -> Unit, onDismiss: () 
                     ) {
                         Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
                             if (icon != null) Image(icon, null, Modifier.size(32.dp))
-                            else Icon(Icons.Outlined.Widgets, null, tint = Color(0xFF4CC2FF))
+                            else Icon(Icons.Outlined.Widgets, null, tint = Appearance.accent)
                         }
                         Column(Modifier.weight(1f)) {
                             Text(widgetLabel(info, context.packageManager), color = Color.White, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -156,18 +156,18 @@ fun ClipboardPanel(maxHeight: Dp, onClose: () -> Unit) {
             .width(360.dp)
             .heightIn(max = maxHeight.coerceAtMost(520.dp))
             .clip(RoundedCornerShape(10.dp))
-            .background(Color(0xF7202638))
+            .acrylic(Color(0xC8202638))
             .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(10.dp))
             .padding(14.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Outlined.ContentPaste, null, tint = Color(0xFF4CC2FF), modifier = Modifier.size(18.dp))
+            Icon(Icons.Outlined.ContentPaste, null, tint = Appearance.accent, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
             Text(strings.clipboard, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
             if (enabled && entries.any { !it.pinned }) {
                 Text(
                     strings.clearAll,
-                    color = Color(0xFF4CC2FF),
+                    color = Appearance.accent,
                     fontSize = 12.sp,
                     modifier = Modifier
                         .clip(RoundedCornerShape(4.dp))
@@ -180,7 +180,7 @@ fun ClipboardPanel(maxHeight: Dp, onClose: () -> Unit) {
                 checked = enabled,
                 onCheckedChange = { ClipboardHistory.setEnabled(context, it) },
                 modifier = Modifier.testTag("clipboard_enabled"),
-                colors = SwitchDefaults.colors(checkedTrackColor = Color(0xFF4CC2FF))
+                colors = SwitchDefaults.colors(checkedTrackColor = Appearance.accent)
             )
         }
         Spacer(Modifier.height(10.dp))

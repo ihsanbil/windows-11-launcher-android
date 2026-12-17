@@ -79,7 +79,6 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.input.pointer.pointerInput
@@ -90,6 +89,8 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -295,6 +296,9 @@ fun Windows11SimulatorApp() {
     // Wallpaper and Personalization state (restored from the previous session if any)
     var wallpaperTheme by remember { mutableStateOf(saved?.wallpaperTheme ?: WallpaperTheme.BLOOM_DARK) }
     var iconSize by remember { mutableStateOf(saved?.iconSize ?: IconSize.MEDIUM) }
+    val appearance = remember { AppearanceState(saved?.accent ?: Appearance.accents.first(), saved?.transparency ?: true) }
+    // Screen size in px, so acrylic surfaces know which part of the wallpaper is behind them
+    var rootSize by remember { mutableStateOf(androidx.compose.ui.geometry.Size.Zero) }
 
     // Installed Android apps and pins (Start menu / taskbar)
     val installedApps = rememberInstalledApps()
@@ -489,6 +493,8 @@ fun Windows11SimulatorApp() {
                 showDesktopIcons = showDesktopIcons,
                 iconPositions = iconPositions.toMap(),
                 autoArrange = autoArrange,
+                accent = appearance.accent,
+                transparency = appearance.transparency,
                 windows = savedWindows(),
                 desktops = desktops.toList(),
                 currentDesktop = currentDesktop
@@ -506,7 +512,7 @@ fun Windows11SimulatorApp() {
                 DesktopStore.Snapshot(
                     desktopFiles.toList(), recycleBinFiles.toList(), wallpaperTheme, iconSize, nightLightEnabled, language,
                     pinnedStart.toList(), pinnedTaskbar.toList(), pinsInitialized, showDesktopIcons,
-                    iconPositions.toMap(), autoArrange, savedWindows(), desktops.toList(), currentDesktop
+                    iconPositions.toMap(), autoArrange, appearance.accent, appearance.transparency, savedWindows(), desktops.toList(), currentDesktop
                 )
             )
         }
@@ -936,11 +942,14 @@ fun Windows11SimulatorApp() {
             onEnabledChange = { nightLightEnabled = it },
             onStrengthChange = { nightLightStrength = it; NightLight.saveStrength(context, it) },
         ),
+        LocalAppearance provides appearance,
+        LocalBackdrop provides Backdrop(wallpaperTheme, rootSize, appearance.transparency),
     ) {
     // Container filling full screen
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .onSizeChanged { rootSize = it.toSize() }
             // Swipe down from the top edge opens the Windows notification center (Android's shade is replaced)
             .topEdgeSwipe(enabled = remember { ShadeGuard.isEnabled(context) }) {
                 trayPanel = TrayPanel.BOTH
@@ -1747,132 +1756,6 @@ fun Windows11SimulatorApp() {
     }
 }
 
-@Composable
-fun DesktopWallpaper(theme: WallpaperTheme) {
-    Canvas(modifier = Modifier.fillMaxSize()) {
-        val width = size.width
-        val height = size.height
-        val maxDim = maxOf(width, height)
-
-        when (theme) {
-            WallpaperTheme.BLOOM_DARK -> {
-                // Windows 11 signature dark radial bloom
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(Color(0xFF2A4280), Color(0xFF101832), Color(0xFF060914)),
-                        center = Offset(width * 0.5f, height * 0.4f),
-                        radius = maxDim * 0.95f
-                    )
-                )
-
-                // Background bloom ribbons
-                val ribbon1 = Path().apply {
-                    moveTo(width * 0.1f, height * 0.9f)
-                    cubicTo(width * 0.25f, height * 0.35f, width * 0.7f, height * 0.4f, width * 0.9f, height * 0.85f)
-                    cubicTo(width * 0.95f, height * 0.95f, width * 0.65f, height * 1.0f, width * 0.2f, height * 1.0f)
-                    close()
-                }
-                drawPath(
-                    path = ribbon1,
-                    brush = Brush.linearGradient(
-                        colors = listOf(Color(0x5500A2ED), Color(0x187B52F9)),
-                        start = Offset(width * 0.3f, height * 0.4f),
-                        end = Offset(width * 0.8f, height * 0.9f)
-                    )
-                )
-
-                val ribbon2 = Path().apply {
-                    moveTo(width * 0.25f, height * 0.82f)
-                    cubicTo(width * 0.45f, height * 0.42f, width * 0.8f, height * 0.35f, width * 0.95f, height * 0.65f)
-                    cubicTo(width * 1.0f, height * 0.8f, width * 0.85f, height * 0.95f, width * 0.4f, height * 0.95f)
-                    close()
-                }
-                drawPath(
-                    path = ribbon2,
-                    brush = Brush.linearGradient(
-                        colors = listOf(Color(0x3A8F4DFF), Color(0x0CC0392B)),
-                        start = Offset(width * 0.4f, height * 0.45f),
-                        end = Offset(width * 0.9f, height * 0.85f)
-                    )
-                )
-            }
-            WallpaperTheme.BLOOM_LIGHT -> {
-                // Windows 11 light blue backdrop
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(Color(0xFFD9E9FC), Color(0xFFC7DCF8), Color(0xFFAEC6E8)),
-                        center = Offset(width * 0.6f, height * 0.3f),
-                        radius = maxDim * 1.05f
-                    )
-                )
-
-                val lightRibbon = Path().apply {
-                    moveTo(width * 0.15f, height * 0.95f)
-                    cubicTo(width * 0.35f, height * 0.45f, width * 0.75f, height * 0.4f, width * 0.9f, height * 0.75f)
-                    cubicTo(width * 0.95f, height * 0.85f, width * 0.78f, height * 0.95f, width * 0.35f, height * 0.95f)
-                    close()
-                }
-                drawPath(
-                    path = lightRibbon,
-                    brush = Brush.linearGradient(
-                        colors = listOf(Color(0x6A91D3FF), Color(0x2A6258E2)),
-                        start = Offset(width * 0.3f, height * 0.45f),
-                        end = Offset(width * 0.85f, height * 0.85f)
-                    )
-                )
-            }
-            WallpaperTheme.GLOW_PURPLE -> {
-                // Vibrant Aurora Glow Purple
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(Color(0xFF5A2578), Color(0xFF1B082E), Color(0xFF0B0314)),
-                        center = Offset(width * 0.5f, height * 0.35f),
-                        radius = maxDim * 1.0f
-                    )
-                )
-
-                val purpleRibbon = Path().apply {
-                    moveTo(0f, height * 0.65f)
-                    cubicTo(width * 0.4f, height * 0.25f, width * 0.7f, height * 0.85f, width, height * 0.55f)
-                    lineTo(width, height)
-                    lineTo(0f, height)
-                    close()
-                }
-                drawPath(
-                    path = purpleRibbon,
-                    brush = Brush.verticalGradient(listOf(Color(0x4AE841B8), Color(0x133742FA)))
-                )
-            }
-            WallpaperTheme.WAVES_EMERALD -> {
-                // Calm Forest Emerald
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(Color(0xFF194236), Color(0xFF091C17), Color(0xFF030A08)),
-                        center = Offset(width * 0.4f, height * 0.3f),
-                        radius = maxDim * 0.9f
-                    )
-                )
-
-                val greenRibbon = Path().apply {
-                    moveTo(0f, height * 0.7f)
-                    cubicTo(width * 0.3f, height * 0.4f, width * 0.65f, height * 0.9f, width, height * 0.45f)
-                    lineTo(width, height)
-                    lineTo(0f, height)
-                    close()
-                }
-                drawPath(
-                    path = greenRibbon,
-                    brush = Brush.linearGradient(
-                        colors = listOf(Color(0x444CD137), Color(0x0E0097E6)),
-                        start = Offset(0f, height * 0.5f),
-                        end = Offset(width, height)
-                    )
-                )
-            }
-        }
-    }
-}
-
 /** A desktop window's name: system windows follow the current language, Notepad shows its file. */
 fun windowTitle(window: OpenWindow, strings: Strings): String = when (window.type) {
     WindowType.THIS_PC -> strings.thisPc
@@ -1966,6 +1849,9 @@ fun DesktopWindowLayer(
             .fillMaxSize()
             .then(if (floating) Modifier.padding(grip) else Modifier)
             .shadow(if (isFocused) 20.dp else 6.dp, shape = RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(12.dp))
+            // Mica: the focused window shows the wallpaper through its frame, like Windows 11
+            .acrylic(Color(0xD8151B2E), active = isFocused)
             .clickable(interactionSource = null, indication = null) { onFocus() }
             .border(
                 width = 1.3.dp,
@@ -1974,7 +1860,7 @@ fun DesktopWindowLayer(
             ),
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(
-            containerColor = Color(0xEC151B2E) // modern glassy royal acrylic window
+            containerColor = Color.Transparent
         )
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -2428,7 +2314,7 @@ private fun NotepadMenuItem(
         leadingIcon = { Icon(icon, contentDescription = null, tint = if (enabled) tint else Color(0x66FFFFFF), modifier = Modifier.size(16.dp)) },
         trailingIcon = {
             when {
-                checked -> Icon(Icons.Outlined.Check, contentDescription = null, tint = Color(0xFF4CC2FF), modifier = Modifier.size(16.dp))
+                checked -> Icon(Icons.Outlined.Check, contentDescription = null, tint = Appearance.accent, modifier = Modifier.size(16.dp))
                 shortcut.isNotEmpty() -> Text(shortcut, color = Color(0xFF8FA0B2), fontSize = 11.sp)
             }
         },
@@ -2528,7 +2414,7 @@ fun CalculationWindowContent() {
                     rowKeys.forEach { keySym ->
                         val isOp = keySym in listOf("/", "*", "-", "+", "=")
                         val btnColor = when {
-                            keySym == "=" -> Color(0xFF00ADEF) // signature accent
+                            keySym == "=" -> Appearance.accent // signature accent
                             isOp -> Color(0xFF161F32)
                             else -> Color(0xFF131824)
                         }
@@ -2647,7 +2533,7 @@ fun SettingsWindowContent(
         HorizontalDivider(color = Color(0x1AFFFFFF))
 
         // Language selection
-        Text(strings.language, color = Color(0xFF00ADEF), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Text(strings.language, color = Appearance.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -2672,7 +2558,7 @@ fun SettingsWindowContent(
                         selected = selected,
                         onClick = { onLanguageChange(option) },
                         colors = RadioButtonDefaults.colors(
-                            selectedColor = Color(0xFF00ADEF),
+                            selectedColor = Appearance.accent,
                             unselectedColor = Color(0xFF8FA0B2)
                         )
                     )
@@ -2711,7 +2597,7 @@ fun SettingsWindowContent(
         }
 
         // Default home app
-        Text(strings.defaultLauncher, color = Color(0xFF00ADEF), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Text(strings.defaultLauncher, color = Appearance.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         Text(strings.defaultLauncherHint, color = Color(0xFF8FA0B2), fontSize = 11.sp)
         val settingsContext = LocalContext.current
         Button(
@@ -2726,7 +2612,7 @@ fun SettingsWindowContent(
         SystemIntegrationSettings()
 
         // Personalization info
-        Text(strings.personalization, color = Color(0xFF00ADEF), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Text(strings.personalization, color = Appearance.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         Text(strings.wallpaper, color = Color(0xFF8FA0B2), fontSize = 11.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(
@@ -2743,10 +2629,11 @@ fun SettingsWindowContent(
             listOf(IconSize.SMALL to strings.small, IconSize.MEDIUM to strings.medium, IconSize.LARGE to strings.large)
                 .forEach { (size, label) -> SettingsChoiceChip(label, size == iconSize) { onIconSizeChange(size) } }
         }
+        AppearanceSettings()
         NightLightSettings()
 
         // Core system info inside settings
-        Text(strings.aboutSystem, color = Color(0xFF00ADEF), fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Text(strings.aboutSystem, color = Appearance.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -2771,7 +2658,7 @@ private fun SettingsChoiceChip(label: String, selected: Boolean, onClick: () -> 
         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
         modifier = Modifier
             .clip(RoundedCornerShape(4.dp))
-            .background(if (selected) Color(0xFF4CC2FF) else Color(0xFF2D3850))
+            .background(if (selected) Appearance.accent else Color(0xFF2D3850))
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp)
     )
@@ -3070,7 +2957,7 @@ private fun DialogButton(label: String, primary: Boolean, tag: String, modifier:
         modifier = modifier
             .height(32.dp)
             .clip(RoundedCornerShape(4.dp))
-            .background(if (primary) Color(0xFF4CC2FF) else Color(0xFF2D2D2D))
+            .background(if (primary) Appearance.accent else Color(0xFF2D2D2D))
             .border(1.dp, if (primary) Color.Transparent else Color(0x22FFFFFF), RoundedCornerShape(4.dp))
             .clickable(onClick = onClick)
             .testTag(tag),

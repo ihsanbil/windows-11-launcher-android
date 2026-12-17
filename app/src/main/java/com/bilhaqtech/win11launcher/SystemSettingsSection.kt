@@ -17,6 +17,11 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.outlined.BlurOn
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -45,7 +50,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.delay
 
-private val Accent = Color(0xFF00ADEF)
+private val Accent @Composable get() = Appearance.accent
 private val Muted = Color(0xFF8FA0B2)
 
 /** Settings window section: Windows lock screen and the Start menu power button. */
@@ -221,7 +226,7 @@ fun NightLightSettings() {
                 checked = control.enabled,
                 onCheckedChange = control.onEnabledChange,
                 modifier = Modifier.testTag("night_light_switch"),
-                colors = SwitchDefaults.colors(checkedTrackColor = Color(0xFF4CC2FF), checkedThumbColor = Color(0xFF0B1220))
+                colors = SwitchDefaults.colors(checkedTrackColor = Appearance.accent, checkedThumbColor = Color(0xFF0B1220))
             )
         }
         Text(strings.nightLightStrength, color = Color(0xFF8FA0B2), fontSize = 11.sp)
@@ -234,6 +239,43 @@ fun NightLightSettings() {
         if (control.enabled) {
             StatusLine(strings.nightLightCoverage, systemWide, if (systemWide) strings.nightLightWholeScreen else strings.nightLightDesktopOnly)
             if (!systemWide) PermissionRow(strings.nightLightHowTo, strings.allowOverlay) { NightLight.requestOverlayPermission(context) }
+        }
+    }
+}
+
+/** Personalization > Colors: transparency effects and the accent color. */
+@Composable
+fun AppearanceSettings() {
+    val strings = LocalStrings.current
+    val appearance = LocalAppearance.current
+    SettingsCard {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.BlurOn, contentDescription = null, tint = Appearance.accent, modifier = Modifier.size(18.dp))
+            Text(strings.transparencyEffects, color = Color.White, fontSize = 12.sp, modifier = Modifier.weight(1f).padding(start = 8.dp))
+            Switch(
+                checked = appearance.transparency,
+                onCheckedChange = { appearance.transparency = it },
+                modifier = Modifier.testTag("transparency_switch"),
+                colors = SwitchDefaults.colors(checkedTrackColor = Appearance.accent, checkedThumbColor = Color(0xFF0B1220))
+            )
+        }
+        Text(strings.accentColor, color = Color(0xFF8FA0B2), fontSize = 11.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Appearance.accents.forEachIndexed { i, color ->
+                val selected = color == Appearance.accent
+                Box(
+                    Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(color)
+                        .border(2.dp, if (selected) Color.White else Color.Transparent, CircleShape)
+                        .clickable { appearance.accent = color }
+                        .testTag("accent_$i"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (selected) Icon(Icons.Outlined.Check, contentDescription = null, tint = Color(0xFF0B1220), modifier = Modifier.size(16.dp))
+                }
+            }
         }
     }
 }
@@ -277,7 +319,7 @@ private fun PermissionRow(text: String, button: String, onClick: () -> Unit) {
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier
                 .clip(RoundedCornerShape(4.dp))
-                .background(Color(0xFF4CC2FF))
+                .background(Appearance.accent)
                 .clickable(onClick = onClick)
                 .padding(horizontal = 12.dp, vertical = 6.dp)
         )

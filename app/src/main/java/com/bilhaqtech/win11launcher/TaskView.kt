@@ -146,7 +146,7 @@ private fun DesktopStrip(
                     .width(150.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(if (selected) Color(0xFF2E3650) else Color(0xFF232836))
-                    .border(if (selected) 2.dp else 1.dp, if (selected) Color(0xFF4CC2FF) else Color(0x22FFFFFF), RoundedCornerShape(8.dp))
+                    .border(if (selected) 2.dp else 1.dp, if (selected) Appearance.accent else Color(0x22FFFFFF), RoundedCornerShape(8.dp))
                     .clickable { onSwitch(id) }
                     .testTag("desktop_${index + 1}")
             ) {
@@ -212,7 +212,7 @@ private fun TaskCard(
             .background(Color(0xFF232836))
             .border(
                 if (focused || hovered) 2.dp else 1.dp,
-                if (focused || hovered) Color(0xFF4CC2FF) else Color(0x22FFFFFF),
+                if (focused || hovered) Appearance.accent else Color(0x22FFFFFF),
                 RoundedCornerShape(8.dp)
             )
             .combinedClickable(

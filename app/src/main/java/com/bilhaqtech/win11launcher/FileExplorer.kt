@@ -372,11 +372,11 @@ class ExplorerState(start: File? = null) {
 // Window
 // ---------------------------------------------------------------------------------------------
 
-private val Accent = Color(0xFF4CC2FF)
+private val Accent @Composable get() = Appearance.accent
 private val MutedText = Color(0xFF8FA0B2)
 private val Pane = Color(0xFF0F1524)
 private val Card = Color(0xFF131824)
-private val SelectedRow = Color(0x334CC2FF)
+private val SelectedRow @Composable get() = Appearance.accent.copy(alpha = 0.20f)
 private val FolderYellow = Color(0xFFFFC83D)
 
 private class QuickFolder(val label: String, val icon: ImageVector, val dir: File)
@@ -675,7 +675,7 @@ private fun Sidebar(state: ExplorerState, s: ExplorerStrings) {
 private fun SidebarItem(icon: ImageVector, label: String, selected: Boolean, tag: String, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp))
-            .background(if (selected) Color(0x1A4CC2FF) else Color.Transparent)
+            .background(if (selected) Appearance.accent.copy(alpha = 0.10f) else Color.Transparent)
             .clickable(onClick = onClick).testTag(tag).padding(horizontal = 8.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -791,8 +791,8 @@ private fun DeviceSpecs() {
 @Composable
 private fun AccessBanner(s: ExplorerStrings, onAllow: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(Color(0x1A4CC2FF))
-            .border(1.dp, Color(0x444CC2FF), RoundedCornerShape(6.dp)).padding(12.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(Appearance.accent.copy(alpha = 0.10f))
+            .border(1.dp, Appearance.accent.copy(alpha = 0.27f), RoundedCornerShape(6.dp)).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {

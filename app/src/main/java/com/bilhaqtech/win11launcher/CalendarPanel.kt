@@ -67,8 +67,8 @@ object MonthGrid {
     }
 }
 
-private val Panel = Color(0xF2202A3F)
-private val Accent = Color(0xFF4CC2FF)
+private val Panel = Color(0xC4202A3F)
+private val Accent @Composable get() = Appearance.accent
 private val Muted = Color(0xFF9AA8C0)
 
 /** The calendar under the notification center: full date on top, a month you can page through. */
@@ -89,7 +89,7 @@ fun CalendarPanel(modifier: Modifier = Modifier) {
     Column(
         modifier
             .clip(RoundedCornerShape(10.dp))
-            .background(Panel)
+            .acrylic(Panel)
             .border(1.dp, Color(0x26FFFFFF), RoundedCornerShape(10.dp))
             .testTag("calendar_panel")
     ) {

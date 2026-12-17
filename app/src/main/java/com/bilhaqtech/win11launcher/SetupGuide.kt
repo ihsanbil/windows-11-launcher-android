@@ -160,7 +160,7 @@ object CrashLog {
 
 private val CardBg = Color(0xFF202020)
 private val CardBorder = Color(0x33FFFFFF)
-private val Accent = Color(0xFF4CC2FF)
+private val Accent @Composable get() = Appearance.accent
 private val Body = Color(0xFFD0D0D0)
 private val Hint = Color(0xFF9D9D9D)
 
@@ -220,7 +220,7 @@ fun PermissionGuideDialog() {
                 strings.restrictedSteps.forEachIndexed { i, step ->
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Box(
-                            Modifier.size(20.dp).clip(CircleShape).background(Color(0x334CC2FF)),
+                            Modifier.size(20.dp).clip(CircleShape).background(Appearance.accent.copy(alpha = 0.20f)),
                             contentAlignment = Alignment.Center
                         ) { Text("${i + 1}", color = Accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
                         Text(step, color = Body, fontSize = 12.sp, modifier = Modifier.weight(1f))

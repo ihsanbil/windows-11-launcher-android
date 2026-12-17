@@ -92,7 +92,7 @@ fun Taskbar(
         modifier = modifier
             .fillMaxWidth()
             .height(TaskbarHeight)
-            .background(Color(0xE61C2233))
+            .acrylic(Color(0xB81C2233))
             .border(width = 0.5.dp, color = Color(0x22FFFFFF))
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -109,7 +109,7 @@ fun Taskbar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(Icons.Outlined.Widgets, contentDescription = null, tint = Color(0xFF4CC2FF), modifier = Modifier.size(20.dp))
+                Icon(Icons.Outlined.Widgets, contentDescription = null, tint = Appearance.accent, modifier = Modifier.size(20.dp))
                 Text(strings.widgets, color = Color(0xFFDCDCE6), fontSize = 12.sp)
             }
         }
@@ -225,7 +225,7 @@ fun Taskbar(
                         }
                         if (notificationCount > 0) {
                             Box(
-                                modifier = Modifier.size(20.dp).clip(CircleShape).background(Color(0xFF4CC2FF)),
+                                modifier = Modifier.size(20.dp).clip(CircleShape).background(Appearance.accent),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
@@ -334,7 +334,7 @@ private fun TaskbarButton(
                     .width(if (active) 16.dp else 6.dp)
                     .height(3.dp)
                     .clip(RoundedCornerShape(2.dp))
-                    .background(if (active) Color(0xFF4CC2FF) else Color(0xFF9AA8C0))
+                    .background(if (active) Appearance.accent else Color(0xFF9AA8C0))
             )
         }
     }

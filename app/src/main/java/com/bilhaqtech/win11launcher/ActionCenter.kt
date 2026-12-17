@@ -67,15 +67,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
-private val PanelColor = Color(0xF2202A3F)
+private val PanelColor = Color(0xC4202A3F)
 private val TileOff = Color(0xFF2D3850)
-private val TileOn = Color(0xFF4CC2FF)
+private val TileOn @Composable get() = Appearance.accent
 private val Muted = Color(0xFF9AA8C0)
 
 private fun Modifier.panel() = this
     .shadow(16.dp, RoundedCornerShape(10.dp))
     .clip(RoundedCornerShape(10.dp))
-    .background(PanelColor)
+    .acrylic(PanelColor)
     .border(1.dp, Color(0x26FFFFFF), RoundedCornerShape(10.dp))
 
 /** What the right-side flyout shows: the tray icons open quick settings, the clock opens notifications. */
@@ -211,7 +211,7 @@ fun ActionCenter(
             if (!state.canWriteSettings) {
                 Text(
                     strings.allowBrightnessHint,
-                    color = Color(0xFF4CC2FF),
+                    color = Appearance.accent,
                     fontSize = 10.sp,
                     modifier = Modifier.clickable { controls.requestWriteSettings(activity) }.padding(start = 34.dp, bottom = 4.dp)
                 )
@@ -291,6 +291,7 @@ private fun SliderRow(icon: ImageVector, label: String, value: Float, tag: Strin
 fun WinSlider(value: Float, onValueChange: (Float) -> Unit, modifier: Modifier = Modifier) {
     var widthPx by remember { mutableFloatStateOf(1f) }
     val update: (Float) -> Unit = { x -> onValueChange((x / widthPx).coerceIn(0f, 1f)) }
+    val accent = TileOn
     androidx.compose.foundation.Canvas(
         modifier = modifier
             .height(32.dp)
@@ -308,9 +309,9 @@ fun WinSlider(value: Float, onValueChange: (Float) -> Unit, modifier: Modifier =
         val cy = size.height / 2
         val x = radius + (size.width - radius * 2) * value.coerceIn(0f, 1f)
         drawLine(Color(0xFF5A6680), androidx.compose.ui.geometry.Offset(radius, cy), androidx.compose.ui.geometry.Offset(size.width - radius, cy), track, androidx.compose.ui.graphics.StrokeCap.Round)
-        drawLine(TileOn, androidx.compose.ui.geometry.Offset(radius, cy), androidx.compose.ui.geometry.Offset(x, cy), track, androidx.compose.ui.graphics.StrokeCap.Round)
+        drawLine(accent, androidx.compose.ui.geometry.Offset(radius, cy), androidx.compose.ui.geometry.Offset(x, cy), track, androidx.compose.ui.graphics.StrokeCap.Round)
         drawCircle(Color(0xFF454F66), radius, androidx.compose.ui.geometry.Offset(x, cy))
-        drawCircle(TileOn, radius * 0.55f, androidx.compose.ui.geometry.Offset(x, cy))
+        drawCircle(accent, radius * 0.55f, androidx.compose.ui.geometry.Offset(x, cy))
     }
 }
 
