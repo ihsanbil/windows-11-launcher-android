@@ -52,6 +52,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Build
+import androidx.compose.material.icons.outlined.BusinessCenter
+import androidx.compose.material.icons.outlined.Shop
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Language
@@ -91,6 +93,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.core.graphics.drawable.toBitmap
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -126,10 +129,11 @@ class StoreState(start: StorePage = StorePage.HOME) {
     var searchError by mutableStateOf<String?>(null)
 }
 
-private class StoreText(val id: Boolean) {
+internal class StoreText(val id: Boolean) {
     fun t(en: String, idText: String) = if (id) idText else en
     fun summary(app: StoreApp) = (if (id) app.summaryId.ifBlank { app.summaryEn } else app.summaryEn.ifBlank { app.summaryId })
     fun category(c: StoreCategory) = when (c) {
+        StoreCategory.WORK -> t("Work and design", "Kerja dan desain")
         StoreCategory.TOOLS -> t("Tools", "Alat")
         StoreCategory.PRODUCTIVITY -> t("Productivity", "Produktivitas")
         StoreCategory.MEDIA -> t("Media", "Media")
@@ -139,6 +143,7 @@ private class StoreText(val id: Boolean) {
     }
     fun shortCategory(c: StoreCategory) = when (c) {
         StoreCategory.GAMES -> t("Games", "Game")
+        StoreCategory.WORK -> t("Work", "Kerja")
         else -> category(c)
     }
     fun error(code: String): String = when {
@@ -160,12 +165,18 @@ private class StoreText(val id: Boolean) {
         )
         code == "permission" -> t("Allow BDeck to install apps, then try again.", "Izinkan BDeck memasang aplikasi, lalu coba lagi.")
         code == "install" -> t("Android could not install the app.", "Android gagal memasang aplikasi.")
+        code == "conflict" -> t(
+            "It conflicts with the installed version (different signature or an older version). Uninstall the old one first.",
+            "Bentrok dengan versi yang terpasang (tanda tangan beda atau versinya lebih lama). Copot versi lama dulu."
+        )
+        code == "incompatible" -> t("This app does not support this tablet.", "Aplikasi ini tidak mendukung tablet ini.")
+        code == "storage" -> t("Not enough storage to install it.", "Penyimpanan tidak cukup untuk memasangnya.")
         else -> t("Connection failed. Check the internet and try again.", "Koneksi gagal. Periksa internet lalu coba lagi.")
     }
 }
 
 @Composable
-private fun storeText() = StoreText(LocalStrings.current === IndonesianStrings)
+internal fun storeText() = StoreText(LocalStrings.current === IndonesianStrings)
 
 @Composable
 fun StoreWindow(state: StoreState) {
@@ -286,14 +297,21 @@ private val AppPalette = listOf(
 
 private fun appColor(app: StoreApp) = AppPalette[(app.repo.hashCode() and 0x7fffffff) % AppPalette.size]
 
-private fun initials(name: String) =
-    name.split(' ', '-', '_').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }.ifEmpty { "?" }
+/** "Microsoft Word" -> "W", "Microsoft 365 (Office)" -> "365", "Shattered Pixel Dungeon" -> "SP". */
+internal fun initials(name: String, developer: String? = null): String {
+    val words = name.replace(Regex("\\(.*?\\)"), " ").split(' ', '-', '_')
+        .filter { it.isNotBlank() && !it.equals(developer, ignoreCase = true) }
+        .ifEmpty { name.split(' ').filter { it.isNotBlank() } }
+    val first = words.firstOrNull() ?: return "?"
+    if (first.first().isDigit()) return first.take(3)
+    return words.take(2).joinToString("") { it.first().uppercase() }
+}
 
 @Composable
 private fun HomePage(state: StoreState, catalog: List<StoreApp>, s: StoreText) {
     var filter by remember { mutableStateOf<StoreCategory?>(null) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 4.dp)) {
-        val featured = catalog.filter { it.featured }
+        val featured = catalog.filter { it.featured }.sortedBy { it.playStore }
         if (featured.isNotEmpty()) Spotlight(featured, s) { state.opened = it }
 
         // Category chips filter everything below
@@ -428,6 +446,14 @@ private fun QuickInstall(app: StoreApp, s: StoreText, onLight: Boolean = false) 
     val state = states[app.repo]
     val installed = remember(app.repo, installedVersion, state) { Store.installedInfo(context, app) != null }
     val tag = "store_quick_${app.repo}"
+    if (app.playStore) {
+        if (installed) PillButton(s.t("Open", "Buka"), Icons.AutoMirrored.Outlined.OpenInNew, Color.White.copy(alpha = 0.14f), Color.White, tag) {
+            Store.open(context, app)
+        } else PillButton(
+            "Google Play", Icons.Outlined.Shop, if (onLight) Color.White else Color(0xFF34A853), if (onLight) Color(0xFF0B1220) else Color.White, tag
+        ) { app.packageName?.let { Store.openPlay(context, it) } }
+        return
+    }
     when (state) {
         is InstallState.Downloading -> Row(
             Modifier.clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.25f)).padding(horizontal = 12.dp, vertical = 6.dp).testTag(tag),
@@ -500,6 +526,7 @@ private fun CategoryChip(label: String, icon: ImageVector, selected: Boolean, ta
 }
 
 private fun categoryIcon(c: StoreCategory) = when (c) {
+    StoreCategory.WORK -> Icons.Outlined.BusinessCenter
     StoreCategory.TOOLS -> Icons.Outlined.Build
     StoreCategory.PRODUCTIVITY -> Icons.Outlined.Work
     StoreCategory.MEDIA -> Icons.Outlined.Movie
@@ -540,7 +567,12 @@ private fun AppGrid(apps: List<StoreApp>, s: StoreText, onOpen: (StoreApp) -> Un
 @Composable
 private fun AppIcon(app: StoreApp, size: Dp) {
     val context = LocalContext.current
-    val bitmap by produceState(StoreIcons.cached(app.iconUrl), app.iconUrl) { value = StoreIcons.load(context, app.iconUrl) }
+    val bitmap by produceState(StoreIcons.cached(app.iconUrl), app.iconUrl) {
+        // An installed app shows its real launcher icon
+        value = withContext(Dispatchers.IO) {
+            runCatching { Store.packageFor(context, app)?.let { context.packageManager.getApplicationIcon(it).toBitmap(96, 96) } }.getOrNull()
+        } ?: StoreIcons.load(context, app.iconUrl)
+    }
     val c = appColor(app)
     Box(
         Modifier.size(size).clip(RoundedCornerShape(size * 0.24f))
@@ -549,7 +581,7 @@ private fun AppIcon(app: StoreApp, size: Dp) {
     ) {
         val b = bitmap
         if (b != null) Image(b.asImageBitmap(), contentDescription = null, modifier = Modifier.fillMaxSize())
-        else Text(initials(app.name), color = Color.White, fontSize = (size.value * 0.36f).sp, fontWeight = FontWeight.Bold)
+        else Text(initials(app.name, app.developer), color = Color.White, fontSize = (size.value * 0.36f).sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -703,6 +735,10 @@ private fun AppPage(app: StoreApp, s: StoreText, onBack: () -> Unit) {
     var error by remember(app.repo) { mutableStateOf<String?>(null) }
     var loading by remember(app.repo) { mutableStateOf(true) }
     LaunchedEffect(app.repo) {
+        if (app.playStore) {
+            loading = false
+            return@LaunchedEffect
+        }
         try {
             info = withContext(Dispatchers.IO) { runCatching { GitHubStore.repoInfo(app.repo) }.getOrNull() }
             release = withContext(Dispatchers.IO) { GitHubStore.latestRelease(app.repo) }
@@ -757,6 +793,7 @@ private fun AppPage(app: StoreApp, s: StoreText, onBack: () -> Unit) {
             }
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 when {
+                    app.playStore -> QuickInstall(app, s)
                     state != null && state !is InstallState.Failed -> InstallButton(app, state, "")
                     installed != null -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (app.repo in updates) InstallButton(app, null, s.t("Update", "Update"))
@@ -777,6 +814,13 @@ private fun AppPage(app: StoreApp, s: StoreText, onBack: () -> Unit) {
             }
         }
         if (state == null && error != null && installed == null) Notice(s.error(error!!), warning = true)
+        if (app.playStore) Notice(
+            s.t(
+                "Not open source: it is installed and updated by Google Play, from its developer. BDeck opens its official page.",
+                "Bukan open-source: dipasang dan diperbarui lewat Google Play, langsung dari pembuatnya. BDeck membuka halaman resminya."
+            ),
+            warning = false
+        )
         if (!app.curated) Notice(
             s.t(
                 "Not checked by BDeck yet. It comes straight from this GitHub project: install it only if you trust the developer.",
@@ -816,7 +860,7 @@ private fun AppPage(app: StoreApp, s: StoreText, onBack: () -> Unit) {
             )
         }
         Row(Modifier.padding(top = 16.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            StoreButton(s.t("View on GitHub", "Lihat di GitHub"), primary = false, tag = "store_github") {
+            if (!app.playStore) StoreButton(s.t("View on GitHub", "Lihat di GitHub"), primary = false, tag = "store_github") {
                 HomeEvents.openUrl.tryEmit("https://github.com/${app.repo}")
             }
             info?.homepage?.let { home ->

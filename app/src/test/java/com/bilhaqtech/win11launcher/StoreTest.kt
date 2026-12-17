@@ -9,6 +9,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -84,7 +85,16 @@ class StoreTest {
 
   @Test fun bundled_catalog_is_valid() {
     val apps = StoreCatalog.load(context)
-    assertEquals(24, apps.size)
+    assertEquals(39, apps.size)
+    val autocad = apps.first { it.name == "AutoCAD" }
+    assertTrue(autocad.playStore)
+    assertEquals("play:com.autodesk.autocadws", autocad.repo)
+    assertEquals(StoreCategory.WORK, autocad.category)
+    assertEquals("Autodesk", autocad.owner)
+    assertEquals("", autocad.iconUrl)
+    assertEquals("W", initials("Microsoft Word", "Microsoft"))
+    assertEquals("365", initials("Microsoft 365 (Office)", "Microsoft"))
+    assertEquals("SP", initials("Shattered Pixel Dungeon"))
     val shizuku = apps.first { it.name == "Shizuku" }
     assertEquals("moe.shizuku.privileged.api", shizuku.packageName)
     assertTrue(shizuku.curated && shizuku.featured)
@@ -105,6 +115,9 @@ class StoreTest {
     compose.onNodeWithTag("store_chip_games").performClick()
     compose.onNodeWithTag("store_tile_Anuken/Mindustry").assertExists()
     compose.onRoot().captureRoboImage(filePath = "build/screenshots/megapad11_store_games.png")
+    compose.onNodeWithTag("store_chip_work").performClick()
+    compose.onNodeWithTag("store_quick_play:com.autodesk.autocadws").assertExists()
+    compose.onRoot().captureRoboImage(filePath = "build/screenshots/megapad11_store_work.png")
     compose.onNodeWithTag("store_chip_tools").performClick()
     compose.onRoot().captureRoboImage(filePath = "build/screenshots/megapad11_store_tools.png")
     compose.onNodeWithTag("store_chip_all").performClick()
@@ -124,5 +137,20 @@ class StoreTest {
     compose.onNodeWithTag("store_token_create").assertExists()
     compose.onAllNodesWithTag("store_token_remove").assertCountEquals(0)
     compose.onRoot().captureRoboImage(filePath = "build/screenshots/megapad11_store_token.png")
+  }
+
+  @Test fun apk_files_open_bdecks_installer() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val apk = java.io.File(context.cacheDir, "broken.apk").apply { writeText("not an app") }
+    assertTrue(openFile(context, apk))
+    assertEquals(apk, ApkInstall.pending.value)
+    compose.setContent { Win11Theme { ApkInstallDialogHost() } }
+    compose.waitUntil(5_000) { compose.onAllNodesWithTag("apk_install_dialog", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+    compose.waitUntil(5_000) { compose.onAllNodesWithText("File ini bukan aplikasi yang valid atau rusak.", substring = false).fetchSemanticsNodes().isNotEmpty() ||
+      compose.onAllNodesWithText("This file is not a valid app or is damaged.").fetchSemanticsNodes().isNotEmpty() }
+    compose.onAllNodesWithTag("apk_install_confirm").assertCountEquals(0)
+    compose.onNodeWithTag("apk_install_cancel").performClick()
+    compose.runOnIdle { assertNull(ApkInstall.pending.value) }
+    assertTrue(apk.exists())
   }
 }

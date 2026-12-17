@@ -172,6 +172,74 @@ class AppWindowsTest {
   }
 
   @Test
+  fun an_app_keeps_its_own_bar_while_its_menu_or_dialog_is_open() {
+    val full = Rect(0, 0, 2000, 1200)
+    val claudeWindow = win(10, "com.anthropic.claude", Rect(200, 120, 1400, 1000), focused = true)
+    val before = captionedWindows(listOf(claudeWindow, win(1, "", full)), emptySet())
+    assertEquals(listOf(10), before.map { it.windowId })
+
+    // The attach menu opens: Android now reports only the menu (a Compose popup), not Claude under it
+    val menu = win(11, "com.anthropic.claude", Rect(260, 640, 700, 980), focused = true, parent = true)
+    val during = captionedWindows(listOf(menu, win(1, "", full)), emptySet(), previous = before)
+    assertEquals(listOf(10), during.map { it.windowId })
+    assertEquals(Rect(200, 120, 1400, 1000), during.single().bounds)
+
+    // A dialog or sheet (a new window inside the app's last one) does the same
+    val sheet = win(12, "com.anthropic.claude", Rect(200, 600, 1400, 1000), focused = true)
+    assertEquals(listOf(10), captionedWindows(listOf(sheet, win(1, "", full)), emptySet(), previous = during).map { it.windowId })
+
+    // Any app: an old-style dropdown (Spinner) hanging below the window, not marked as a popup
+    val mail = win(30, "com.example.mail", Rect(300, 200, 1300, 900), focused = true)
+    val mailBefore = captionedWindows(listOf(mail), emptySet())
+    val spinner = win(31, "com.example.mail", Rect(900, 700, 1250, 1150), focused = true)
+    assertEquals(listOf(30), captionedWindows(listOf(spinner, win(1, "", full)), emptySet(), previous = mailBefore).map { it.windowId })
+    // A new window of the same size (next screen of the app) gets the bar itself
+    val next = win(32, "com.example.mail", Rect(300, 200, 1300, 900), focused = true)
+    assertEquals(listOf(32), captionedWindows(listOf(next), emptySet(), previous = mailBefore).map { it.windowId })
+
+    // Over Claude full screen, its menu keeps Claude's hidden full-screen bar instead of getting one
+    val claudeFull = captionedWindows(listOf(win(20, "com.anthropic.claude", full, focused = true)), emptySet())
+    val overFull = captionedWindows(listOf(menu), emptySet(), previous = claudeFull)
+    assertEquals(listOf(20), overFull.map { it.windowId })
+    assertTrue(overFull.single().fullscreen)
+
+    // The same window made smaller by the user follows its new size
+    val smaller = win(10, "com.anthropic.claude", Rect(200, 120, 900, 700), focused = true)
+    assertEquals(Rect(200, 120, 900, 700), captionedWindows(listOf(smaller), emptySet(), previous = before).single().bounds)
+    // Once the app has no window left, its bar goes
+    assertEquals(emptyList<Int>(), captionedWindows(listOf(win(1, "", full)), emptySet(), previous = before).map { it.windowId })
+
+    assertTrue(isPopupRoot("android.view.ViewGroup"))
+    assertTrue(isPopupRoot("android.widget.PopupWindow\$PopupDecorView"))
+    assertFalse(isPopupRoot("android.widget.FrameLayout"))
+    assertFalse(isPopupRoot(null))
+  }
+
+  @Test
+  fun android_task_list_drops_windows_of_apps_it_no_longer_shows() {
+    val dump = """
+      * Task{a1b2c3 #12 type=home I=com.bilhaqtech.win11launcher/.MainActivity U=0 visible=true visibleRequested=true mode=fullscreen translucent=false sz=1}
+        * Hist  #0: ActivityRecord{9f8e7d u0 com.bilhaqtech.win11launcher/.MainActivity t12}
+      * Task{d4e5f6 #45 type=standard A=10234:com.anthropic.claude U=0 visible=false visibleRequested=false mode=fullscreen translucent=false sz=1}
+        * Hist  #0: ActivityRecord{1a2b3c u0 com.anthropic.claude/.MainActivity t45}
+      * Task{0badf0 #46 type=standard A=10301:com.example.notes U=0 visible=true visibleRequested=true mode=freeform translucent=false sz=1}
+        mResumedActivity: ActivityRecord{4d5e6f u0 com.example.notes/.Editor t46 f}
+    """.trimIndent()
+    val tasks = parseTaskSnapshot(dump)!!
+    assertEquals(setOf("com.bilhaqtech.win11launcher", "com.example.notes"), tasks.visible)
+    assertEquals(setOf("com.anthropic.claude"), tasks.hidden)
+    assertEquals(null, parseTaskSnapshot("no tasks here"))
+
+    // Claude went behind the desktop but its window lingers on top of the list: no bar, and it hides nothing
+    val full = Rect(0, 0, 2000, 1200)
+    val stale = win(2, "com.anthropic.claude", full, focused = true)
+    val notes = win(3, "com.example.notes", Rect(100, 100, 900, 800))
+    val list = listOf(stale, notes, win(1, "", full))
+    assertEquals(listOf(2), captionedWindows(list, setOf("com.anthropic.claude")).map { it.windowId })
+    assertEquals(listOf(3), captionedWindows(list, setOf("com.anthropic.claude"), tasks).map { it.windowId })
+  }
+
+  @Test
   fun taskbar_over_full_screen_apps_lists_pins_then_running_apps() {
     val entries = overlayTaskbarEntries(
       listOf("com.example.mail/.Main", "com.example.music/.Player", "bad", "com.example.mail/.Other"),

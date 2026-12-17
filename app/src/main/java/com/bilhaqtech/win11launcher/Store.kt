@@ -38,7 +38,7 @@ import java.util.TimeZone
 
 const val STORE_TITLE = "BDeck Store"
 
-enum class StoreCategory { TOOLS, PRODUCTIVITY, MEDIA, INTERNET, DEVELOPER, GAMES }
+enum class StoreCategory { WORK, TOOLS, PRODUCTIVITY, MEDIA, INTERNET, DEVELOPER, GAMES }
 
 /** An app in BDeck Store: from the curated catalog, or any GitHub repository found by search. */
 data class StoreApp(
@@ -55,10 +55,15 @@ data class StoreApp(
     val curated: Boolean = false,
     /** Optional SHA-256 of the signing certificate; when set, any other signer is refused. */
     val signer: String? = null,
+    /** Not open source: installed and updated through Google Play, BDeck only links to it. */
+    val playStore: Boolean = false,
+    /** Publisher shown under the name, for apps that are not on GitHub. */
+    val developer: String? = null,
 ) {
-    val owner: String get() = repo.substringBefore('/')
+    val owner: String get() = developer ?: repo.substringBefore('/')
     val iconUrl: String
         get() = when {
+            playStore && icon == null -> ""
             icon == null -> "https://github.com/$owner.png?size=128"
             icon.startsWith("https://") -> icon
             else -> "https://raw.githubusercontent.com/$repo/HEAD/$icon"
@@ -97,8 +102,9 @@ object StoreCatalog {
         return (0 until apps.length()).mapNotNull { i ->
             runCatching {
                 val o = apps.getJSONObject(i)
+                val play = o.optString("source") == "play"
                 StoreApp(
-                    repo = o.getString("repo"),
+                    repo = if (play) "play:" + o.getString("package") else o.getString("repo"),
                     name = o.getString("name"),
                     packageName = o.optString("package").ifBlank { null },
                     category = runCatching { StoreCategory.valueOf(o.optString("category").uppercase(Locale.ROOT)) }
@@ -109,6 +115,8 @@ object StoreCatalog {
                     featured = o.optBoolean("featured"),
                     curated = true,
                     signer = o.optString("signer").ifBlank { null }?.lowercase(Locale.ROOT),
+                    playStore = play,
+                    developer = o.optString("developer").ifBlank { null },
                 )
             }.getOrNull()
         }
@@ -349,7 +357,7 @@ object Store {
         val extra = known.filter { repo -> catalog.none { it.repo == repo } }.map { repo ->
             StoreApp(repo = repo, name = prefs(context).getString("name:$repo", null) ?: repo.substringAfter('/'))
         }
-        return (catalog + extra).filter { installedInfo(context, it) != null }
+        return (catalog + extra).filter { !it.playStore && installedInfo(context, it) != null }
     }
 
     fun signerSha256(info: PackageInfo): List<String> {
@@ -363,7 +371,7 @@ object Store {
         }
     }
 
-    private fun signingFlag() =
+    internal fun signingFlag() =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) PackageManager.GET_SIGNING_CERTIFICATES
         else @Suppress("DEPRECATION") PackageManager.GET_SIGNATURES
 
@@ -389,6 +397,18 @@ object Store {
                 setState(app.repo, InstallState.Failed("net"))
             }
         }
+    }
+
+    /** Key of an APK file the user opened in File Explorer, in [states]. */
+    fun fileKey(file: File) = "file:" + file.absolutePath
+
+    /** Installs an APK file from the tablet (File Explorer, Phone Link): the file itself is kept. */
+    fun installFile(context: Context, file: File) {
+        val appContext = context.applicationContext
+        val app = StoreApp(repo = fileKey(file), name = file.nameWithoutExtension)
+        if (_states.value[app.repo].let { it != null && it !is InstallState.Failed }) return
+        setState(app.repo, InstallState.Installing)
+        if (ShizukuShell.isReady) installWithShell(appContext, app, file) else installWithSystem(appContext, app, file)
     }
 
     fun clearFailure(repo: String) {
@@ -452,7 +472,8 @@ object Store {
     }
 
     private fun installWithShell(context: Context, app: StoreApp, file: File) {
-        ShizukuShell.launch("pm install -r -i ${context.packageName} \"${file.path}\"") { out ->
+        val path = "'" + file.absolutePath.replace("'", "'\\''") + "'"
+        ShizukuShell.launch("pm install -r -i ${context.packageName} $path") { out ->
             if (out?.contains("Success") == true) finished(context, app, file)
             else installWithSystem(context, app, file) // e.g. the shell cannot read the file: ask the system
         }
@@ -512,6 +533,10 @@ object Store {
                         finished(c, StoreApp(repo = repo, name = repo), file)
                     }
                     PackageInstaller.STATUS_FAILURE_ABORTED -> setState(repo, null)
+                    PackageInstaller.STATUS_FAILURE_CONFLICT -> setState(repo, InstallState.Failed("conflict"))
+                    PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> setState(repo, InstallState.Failed("incompatible"))
+                    PackageInstaller.STATUS_FAILURE_STORAGE -> setState(repo, InstallState.Failed("storage"))
+                    PackageInstaller.STATUS_FAILURE_INVALID -> setState(repo, InstallState.Failed("badapk"))
                     else -> setState(repo, InstallState.Failed("install"))
                 }
             }
@@ -520,7 +545,8 @@ object Store {
     }
 
     private fun finished(context: Context, app: StoreApp, file: File?) {
-        file?.delete()
+        // Only the Store's own downloads are removed: an APK the user opened stays where it was
+        if (!app.repo.startsWith("file:")) file?.delete()
         setState(app.repo, null)
         _updates.value = _updates.value - app.repo
         _installedVersion.value++
@@ -537,6 +563,14 @@ object Store {
         val pkg = packageFor(context, app) ?: return
         runCatching {
             context.startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+
+    /** Opens the app's page in Google Play (the website when the Play app is missing). */
+    fun openPlay(context: Context, packageName: String) {
+        val market = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$packageName")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (runCatching { context.startActivity(market) }.isFailure) {
+            HomeEvents.openUrl.tryEmit("https://play.google.com/store/apps/details?id=$packageName")
         }
     }
 
@@ -646,7 +680,7 @@ object StoreIcons {
 
     fun cached(url: String): Bitmap? = memory.get(url)
 
-    suspend fun load(context: Context, url: String): Bitmap? = memory.get(url) ?: withContext(Dispatchers.IO) {
+    suspend fun load(context: Context, url: String): Bitmap? = if (url.isBlank()) null else memory.get(url) ?: withContext(Dispatchers.IO) {
         val file = File(context.cacheDir, "store_icons/${url.hashCode()}.png")
         val bitmap = if (file.exists()) BitmapFactory.decodeFile(file.path) else runCatching {
             val c = URL(url).openConnection() as HttpURLConnection

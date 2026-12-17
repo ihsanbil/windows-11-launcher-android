@@ -604,8 +604,12 @@ private class ExplorerActions(
     val openInNewTab: ((File) -> Unit)?,
 )
 
-/** Opens a file in whatever app the tablet has for it, in a window when windows are on. */
-internal fun openFile(context: Context, file: File): Boolean = try {
+/** Opens a file in whatever app the tablet has for it, in a window when windows are on; APKs get BDeck's installer. */
+internal fun openFile(context: Context, file: File): Boolean = if (ApkInstall.isApk(file)) {
+    // Apps install right here, with BDeck's own installer (silently through Shizuku when it runs)
+    ApkInstall.pending.value = file
+    true
+} else try {
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
     val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, ExplorerFs.mimeType(file))
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

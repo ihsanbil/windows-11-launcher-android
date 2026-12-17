@@ -1029,6 +1029,7 @@ fun Windows11SimulatorApp() {
         LocalBackdrop provides Backdrop(wallpaperTheme, rootSize, appearance.transparency, spotlightPhoto),
     ) {
     ClearDataDialogHost()
+    ApkInstallDialogHost()
     // Container filling full screen
     Box(
         modifier = Modifier

@@ -17,6 +17,7 @@ import android.graphics.drawable.Drawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.text.TextPaint
 import android.text.TextUtils
 import android.view.Gravity
@@ -54,7 +55,7 @@ object AppWindows {
     /** Apps opened this session that were not closed: shown on the taskbar, also while minimized. */
     val running: StateFlow<List<String>> = _running
 
-    /** The windows the service saw the last time it put a title bar on a window that is not full screen. */
+    /** What the service saw the last time the windows with a title bar changed (Settings, problem reports). */
     @Volatile
     var lastReport: String? = null
 
@@ -144,7 +145,6 @@ internal fun mergeAppPanes(apps: List<AppWindowInfo>, displayWidth: Int, display
         )
     }
 
-/** An app window as the caption logic sees it, topmost first. */
 /** Stands for a full-screen window whose app could not be read; the desktop itself has no package. */
 internal const val UNREADABLE_PACKAGE = "?"
 
@@ -154,31 +154,77 @@ internal fun isPopupTitle(title: CharSequence?): Boolean {
     return t.startsWith("popupwindow") || t.startsWith("pop-up window") || t.startsWith("popup window")
 }
 
+/**
+ * Activities and dialogs sit in Android's DecorView (a FrameLayout to accessibility). A window whose
+ * root is a bare ViewGroup was added by the app itself: Compose menus, dropdowns and sheets.
+ */
+internal fun isPopupRoot(className: CharSequence?): Boolean {
+    val name = className?.toString() ?: return false
+    return name == "android.view.ViewGroup" || name.contains("Popup", ignoreCase = true)
+}
+
+/** An app window as the caption logic sees it, topmost first. */
 internal data class WindowCandidate(
     val info: AppWindowInfo,
-    /** A child window (popup menu, dropdown) of another window. */
+    /** A child window, popup menu or dropdown of another window. */
     val hasParent: Boolean,
 )
+
+/** Which apps have a task Android itself shows right now (read with Shizuku). */
+internal data class TaskSnapshot(val visible: Set<String>, val hidden: Set<String>)
+
+private val TASK_LINE = Regex("""Task\{[0-9a-f]+ #(\d+)[^}]*? visible=(true|false)""")
+private val TASK_ACTIVITY = Regex("""ActivityRecord\{[0-9a-f]+ u\d+ ([A-Za-z0-9_.]+)/\S+ t(\d+)""")
+
+/** Reads `dumpsys activity activities`: per app, whether any of its tasks is visible. Null when it reads nothing. */
+internal fun parseTaskSnapshot(dump: String): TaskSnapshot? {
+    val taskVisible = TASK_LINE.findAll(dump).associate { it.groupValues[1].toInt() to (it.groupValues[2] == "true") }
+    if (taskVisible.isEmpty()) return null
+    val seen = mutableSetOf<String>()
+    val visible = mutableSetOf<String>()
+    TASK_ACTIVITY.findAll(dump).forEach { m ->
+        val shown = taskVisible[m.groupValues[2].toInt()] ?: return@forEach
+        seen += m.groupValues[1]
+        if (shown) visible += m.groupValues[1]
+    }
+    return if (seen.isEmpty()) null else TaskSnapshot(visible, seen - visible)
+}
 
 /**
  * Which app windows get a title bar. Popups, menus and dialogs are windows of their own to Android
  * but not to the user, and a full-screen app the user is not in (behind the desktop, say) is not on
  * screen at all:
  * - nothing under a full-screen window is seen;
+ * - apps Android reports no visible task for ([tasks], with Shizuku) are not on screen;
  * - a full-screen app gets a bar only while it is the one in front;
  * - child windows, and windows of an app that is full screen anyway, are its popups;
  * - so are windows lying inside a bigger window of the same app.
+ * While a menu or dialog is open Android often reports only that window, not the app under it: the
+ * app keeps the bar it had ([previous]) as long as one of those windows is up.
  * [fullscreenPackages]: apps with a full-screen window anywhere in the list.
  */
-internal fun captionedWindows(candidates: List<WindowCandidate>, fullscreenPackages: Set<String>): List<AppWindowInfo> {
+internal fun captionedWindows(
+    candidates: List<WindowCandidate>,
+    fullscreenPackages: Set<String>,
+    tasks: TaskSnapshot? = null,
+    previous: List<AppWindowInfo> = emptyList(),
+): List<AppWindowInfo> {
     val visible = mutableListOf<WindowCandidate>()
     for (c in candidates) {
+        if (tasks != null && c.info.packageName in tasks.hidden) continue
         visible += c
         if (c.info.fullscreen) break
     }
     // A full-screen app we could not read (it is busy showing a menu) still owns what lies on it
     val unreadable = visible.lastOrNull()?.info?.takeIf { it.fullscreen && it.packageName == UNREADABLE_PACKAGE }
-    return visible.filter { c ->
+    // A new, smaller window on the app's last window: its menu, dropdown, dialog or sheet, also when it
+    // hangs over the window's edge (a window the user resized keeps its id)
+    fun opensOver(info: AppWindowInfo) = previous.firstOrNull { p ->
+        p.packageName == info.packageName && p.windowId != info.windowId && !info.fullscreen &&
+            Rect.intersects(p.bounds, info.bounds) &&
+            info.bounds.width().toLong() * info.bounds.height() < p.bounds.width().toLong() * p.bounds.height()
+    }
+    val own = visible.filter { c ->
         val info = c.info
         when {
             c.hasParent -> false
@@ -186,12 +232,23 @@ internal fun captionedWindows(candidates: List<WindowCandidate>, fullscreenPacka
             unreadable != null && unreadable.bounds.contains(info.bounds) -> false
             info.fullscreen -> info.focused
             info.packageName in fullscreenPackages -> false
+            opensOver(info) != null -> false
             else -> candidates.none { o ->
                 o !== c && o.info.packageName == info.packageName && o.info.bounds.contains(info.bounds) &&
                     o.info.bounds.width() * o.info.bounds.height() > info.bounds.width() * info.bounds.height()
             }
         }
-    }.map { it.info }
+    }
+    val result = mutableListOf<AppWindowInfo>()
+    for (c in visible) {
+        val pkg = c.info.packageName
+        if (own.any { it === c }) result += c.info
+        else if (own.none { it.info.packageName == pkg } && result.none { it.packageName == pkg }) {
+            val kept = if (c.hasParent) previous.firstOrNull { it.packageName == pkg } else opensOver(c.info)
+            if (kept != null) result += kept
+        }
+    }
+    return result
 }
 
 /** Buttons on Android's own freeform caption we drive from our Windows-style one. */
@@ -219,7 +276,21 @@ class WindowCaptionController(private val service: AccessibilityService) {
     private val triggerHeight = (10 * density).toInt()
     private val captions = mutableMapOf<Int, CaptionWindow>()
     private var refreshQueued = false
+    private var destroyed = false
     private val taskbar = OverlayTaskbar(service)
+
+    /** The windows that had a bar at the last refresh: an app keeps its bar while its menu is open. */
+    private var lastCaptioned = emptyList<AppWindowInfo>()
+
+    /** Apps just closed from a title bar: no new bar while their window is still on its way out. */
+    private val closedAt = mutableMapOf<String, Long>()
+    private var reportKey = ""
+
+    // Android's own task list, read with Shizuku: which apps it really shows
+    private var tasks: TaskSnapshot? = null
+    private var tasksFor = ""
+    private var tasksAt = 0L
+    private var taskQueryRunning = false
 
     private inner class CaptionWindow(var info: AppWindowInfo) {
         val view = Win11CaptionView(service)
@@ -228,18 +299,22 @@ class WindowCaptionController(private val service: AccessibilityService) {
         var triggerAdded = false
         var revealed = false
         var overSystemCaption = false
+        /** Taken off the screen for good: late timers and hovers must not bring it back. */
+        var removed = false
     }
 
     fun onWindowsChanged() {
-        if (refreshQueued) return
+        if (refreshQueued || destroyed) return
         refreshQueued = true
         handler.postDelayed({ refreshQueued = false; refresh() }, 120)
     }
 
     fun destroy() {
-        handler.removeCallbacks(recheck)
+        destroyed = true
+        handler.removeCallbacksAndMessages(null)
         captions.values.toList().forEach { removeCaption(it) }
         captions.clear()
+        lastCaptioned = emptyList()
         taskbar.destroy()
         AppWindows.reset()
     }
@@ -252,7 +327,10 @@ class WindowCaptionController(private val service: AccessibilityService) {
     private val recheck = Runnable { refresh() }
 
     private fun refresh() {
+        if (destroyed) return
         val (dw, dh) = displaySize()
+        val now = SystemClock.uptimeMillis()
+        closedAt.values.removeAll { now - it > CLOSE_QUIET_MS }
         val all = runCatching { service.windows }.getOrNull().orEmpty()
         val imeShown = all.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
         val windows = all.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
@@ -261,22 +339,26 @@ class WindowCaptionController(private val service: AccessibilityService) {
         val fullscreenPackages = mutableSetOf<String>()
         for (w in windows) {
             val b = Rect().also { w.getBoundsInScreen(it) }
-            val info = toAppWindow(w, dw, dh)
+            val root = runCatching { w.root }.getOrNull()
+            val info = toAppWindow(w, root, b, dw, dh)
             if (info != null) {
+                if (info.packageName in closedAt) continue
                 if (info.fullscreen) fullscreenPackages += info.packageName
-                val popup = runCatching { w.parent }.getOrNull() != null || isPopupTitle(w.title)
+                val popup = runCatching { w.parent }.getOrNull() != null || isPopupTitle(w.title) || isPopupRoot(root?.className)
                 candidates += WindowCandidate(info, hasParent = popup)
             } else if (AppWindows.isFullscreen(b, dw, dh)) {
                 // The desktop, or an app we could not read: still hides what is under it
-                val ours = runCatching { w.root?.packageName }.getOrNull() == service.packageName
+                val ours = root?.packageName?.toString() == service.packageName
                 val pkg = if (ours) "" else UNREADABLE_PACKAGE
                 candidates += WindowCandidate(AppWindowInfo(w.id, pkg, "", b, focused = false, fullscreen = true), hasParent = false)
             }
         }
         updateFocusAssist(all, candidates.firstOrNull()?.info, dw, dh)
-        val apps = captionedWindows(candidates, fullscreenPackages).filter { it.packageName.isNotEmpty() }
+        val tasks = currentTasks(candidates, now)
+        val apps = captionedWindows(candidates, fullscreenPackages, tasks, lastCaptioned).filter { it.packageName.isNotEmpty() }
         val merged = mergeAppPanes(apps, dw, dh)
-        if (merged.any { !it.fullscreen }) AppWindows.lastReport = windowReport(all, dw, dh, merged)
+        lastCaptioned = merged
+        report(all, dw, dh, merged, tasks)
         AppWindows.update(merged)
         merged.filter { !it.fullscreen }.forEach { WindowBoundsStore.remember(service, it.packageName, it.bounds) }
         AppWindows.pruneExited(service)
@@ -293,6 +375,41 @@ class WindowCaptionController(private val service: AccessibilityService) {
         if (captions.isNotEmpty()) handler.postDelayed(recheck, 1500)
     }
 
+    /**
+     * Android's task list for the windows on screen now, or null without Shizuku or while it is being
+     * read again (the windows changed). Read again every few seconds while app windows are up: an app
+     * that went behind the desktop may linger in the accessibility window list.
+     */
+    private fun currentTasks(candidates: List<WindowCandidate>, now: Long): TaskSnapshot? {
+        if (!ShizukuShell.isReady) return null
+        val apps = candidates.filter { it.info.packageName.isNotEmpty() && it.info.packageName != UNREADABLE_PACKAGE }
+        if (apps.isEmpty()) return null
+        val key = apps.joinToString(",") { "${it.info.windowId}:${it.info.packageName}:${it.info.fullscreen}" }
+        val fresh = key == tasksFor
+        if ((!fresh || now - tasksAt > TASKS_MAX_AGE_MS) && !taskQueryRunning) {
+            taskQueryRunning = true
+            ShizukuShell.launch(TASKS_COMMAND) { out ->
+                taskQueryRunning = false
+                val snapshot = out?.let(::parseTaskSnapshot)
+                val changed = snapshot != tasks || key != tasksFor
+                tasks = snapshot
+                tasksFor = key
+                tasksAt = SystemClock.uptimeMillis()
+                if (changed) onWindowsChanged()
+            }
+        }
+        return if (fresh) tasks else null
+    }
+
+    /** Keeps what the service saw for the bug report in Settings, when the windows with a bar change. */
+    private fun report(all: List<AccessibilityWindowInfo>, dw: Int, dh: Int, captioned: List<AppWindowInfo>, tasks: TaskSnapshot?) {
+        if (captioned.isEmpty()) return
+        val key = captioned.joinToString { "${it.windowId}:${it.packageName}:${it.bounds}:${it.fullscreen}" }
+        if (key == reportKey) return
+        reportKey = key
+        AppWindows.lastReport = windowReport(all, dw, dh, captioned, tasks)
+    }
+
     /** A game, or an app that hid the status bar, filling the screen in front: Focus Assist turns on. */
     private fun updateFocusAssist(all: List<AccessibilityWindowInfo>, top: AppWindowInfo?, dw: Int, dh: Int) {
         if (!FocusAssist.enabled.value) return
@@ -306,25 +423,24 @@ class WindowCaptionController(private val service: AccessibilityService) {
     }
 
     /** What the service saw when it gave a window a title bar, for bug reports (Settings, copy). */
-    private fun windowReport(all: List<AccessibilityWindowInfo>, dw: Int, dh: Int, captioned: List<AppWindowInfo>): String = buildString {
-        appendLine("Display ${dw}x$dh, captioned ${captioned.map { "${it.windowId}:${it.packageName}" }}")
+    private fun windowReport(all: List<AccessibilityWindowInfo>, dw: Int, dh: Int, captioned: List<AppWindowInfo>, tasks: TaskSnapshot?): String = buildString {
+        appendLine("Display ${dw}x$dh, captioned ${captioned.map { "${it.windowId}:${it.packageName}${if (it.fullscreen) " full" else ""}" }}")
+        appendLine(if (tasks == null) "Tasks: not read" else "Tasks: visible ${tasks.visible.sorted()} hidden ${tasks.hidden.sorted()}")
         all.sortedByDescending { it.layer }.forEach { w ->
             val b = Rect().also { w.getBoundsInScreen(it) }
-            val pkg = runCatching { w.root?.packageName }.getOrNull() ?: "(unreadable)"
+            val root = runCatching { w.root }.getOrNull()
             appendLine(
-                "#${w.id} type=${w.type} layer=${w.layer} $pkg title=\"${w.title}\" $b " +
-                    "focused=${w.isFocused} active=${w.isActive} parent=${runCatching { w.parent?.id }.getOrNull()}"
+                "#${w.id} type=${w.type} layer=${w.layer} ${root?.packageName ?: "(unreadable)"} root=${root?.className} " +
+                    "title=\"${w.title}\" $b focused=${w.isFocused} active=${w.isActive} parent=${runCatching { w.parent?.id }.getOrNull()}"
             )
         }
     }
 
-    private fun toAppWindow(w: AccessibilityWindowInfo, dw: Int, dh: Int): AppWindowInfo? {
+    private fun toAppWindow(w: AccessibilityWindowInfo, root: AccessibilityNodeInfo?, bounds: Rect, dw: Int, dh: Int): AppWindowInfo? {
         if (w.type != AccessibilityWindowInfo.TYPE_APPLICATION) return null
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && w.isInPictureInPictureMode) return null
-        val root = runCatching { w.root }.getOrNull() ?: return null
-        val pkg = root.packageName?.toString() ?: return null
+        val pkg = root?.packageName?.toString() ?: return null
         if (pkg == service.packageName || pkg == "com.android.systemui") return null
-        val bounds = Rect().also { w.getBoundsInScreen(it) }
         if (bounds.width() < 120 * density || bounds.height() < 120 * density) return null
         // The app's own name, not Android's window title (often an activity class name)
         return AppWindowInfo(w.id, pkg, appIdentity(pkg).label, bounds, w.isFocused || w.isActive, AppWindows.isFullscreen(bounds, dw, dh))
@@ -376,6 +492,7 @@ class WindowCaptionController(private val service: AccessibilityService) {
     }
 
     private fun layoutCaption(c: CaptionWindow) {
+        if (c.removed) return
         val info = c.info
         val app = appIdentity(info.packageName)
         c.view.bind(
@@ -414,6 +531,8 @@ class WindowCaptionController(private val service: AccessibilityService) {
     }
 
     private fun removeCaption(c: CaptionWindow) {
+        c.removed = true
+        autoHide.remove(c.info.windowId)?.let { handler.removeCallbacks(it) }
         hideView(c)
         if (c.triggerAdded) { runCatching { wm.removeView(c.trigger) }; c.triggerAdded = false }
     }
@@ -421,7 +540,7 @@ class WindowCaptionController(private val service: AccessibilityService) {
     private val autoHide = mutableMapOf<Int, Runnable>()
 
     private fun reveal(c: CaptionWindow) {
-        if (!c.info.fullscreen) return
+        if (c.removed || !c.info.fullscreen) return
         c.revealed = true
         layoutCaption(c)
         scheduleHide(c)
@@ -430,6 +549,7 @@ class WindowCaptionController(private val service: AccessibilityService) {
     private fun scheduleHide(c: CaptionWindow) {
         autoHide.remove(c.info.windowId)?.let { handler.removeCallbacks(it) }
         val r = Runnable {
+            if (c.removed) return@Runnable
             if (c.view.isHovered || c.view.isPressed) scheduleHide(c)
             else { c.revealed = false; layoutCaption(c) }
         }
@@ -518,8 +638,11 @@ class WindowCaptionController(private val service: AccessibilityService) {
         // With Shizuku the app really ends (am force-stop), as End task does on Windows
         ShizukuShell.forceStop(info.packageName)
         AppWindows.markClosed(info.packageName)
-        captions.remove(info.windowId)?.let { removeCaption(it) }
+        closedAt[info.packageName] = SystemClock.uptimeMillis()
+        lastCaptioned = lastCaptioned.filterNot { it.packageName == info.packageName }
+        captions.filterValues { it.info.packageName == info.packageName }.keys.forEach { id -> captions.remove(id)?.let { removeCaption(it) } }
         handler.postDelayed({ onWindowsChanged() }, 1200)
+        handler.postDelayed({ onWindowsChanged() }, CLOSE_QUIET_MS + 100)
     }
 
     /** Moves a freeform window: replays the drag on Android's caption underneath ours. */
@@ -594,6 +717,12 @@ class WindowCaptionController(private val service: AccessibilityService) {
         var target: AccessibilityNodeInfo? = node
         while (target != null && !target.isClickable) target = target.parent
         return (target ?: node).performAction(AccessibilityNodeInfo.ACTION_CLICK)
+    }
+
+    private companion object {
+        const val CLOSE_QUIET_MS = 2500L
+        const val TASKS_MAX_AGE_MS = 4000L
+        const val TASKS_COMMAND = "dumpsys activity activities | grep -E 'Task\\{|ActivityRecord\\{' | head -400"
     }
 }
 
