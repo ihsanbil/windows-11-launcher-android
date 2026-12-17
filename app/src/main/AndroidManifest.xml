@@ -8,6 +8,14 @@
 
     <!-- Quick Settings: read Wi-Fi/network/Bluetooth state, Do Not Disturb, system brightness & rotation -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <!-- Settings > Wi-Fi: networks nearby and the one in use, switching Wi-Fi -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission
+        android:name="android.permission.NEARBY_WIFI_DEVICES"
+        android:usesPermissionFlags="neverForLocation"
+        tools:targetApi="tiramisu" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Phone Link: hearing other devices announce themselves on the Wi-Fi -->
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />

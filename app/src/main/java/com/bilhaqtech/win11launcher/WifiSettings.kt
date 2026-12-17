@@ -1,6 +1,17 @@
 package com.bilhaqtech.win11launcher
 
 import android.content.Context
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.net.wifi.WifiManager
 import android.provider.Settings
 import android.util.Base64
@@ -129,6 +140,14 @@ internal fun signalLevel(rssi: Int): Int = when {
     else -> 0
 }
 
+/** Null when a shell command went through, else its message (or that Shizuku did not answer). */
+internal fun shellError(out: String?): String? = when {
+    out == null -> "Shizuku tidak menjawab / did not answer"
+    Regex("(?i)exception|error|unknown command|not allowed|permission denial|failed").containsMatchIn(out) ->
+        out.lineSequence().firstOrNull { it.isNotBlank() }?.trim()?.take(160)
+    else -> null
+}
+
 internal fun shellArg(text: String) = "'" + text.replace("'", "'\\''") + "'"
 
 internal fun wifiConnectCommand(ssid: String, security: String, password: String?) =
@@ -139,18 +158,67 @@ internal object WifiControl {
     private const val SPLIT = "--bdeck--"
     private const val KEY_ALIAS = "bdeck_wifi"
 
-    suspend fun read(context: Context): WifiState? {
-        val out = ShizukuShell.run("cmd wifi status; echo $SPLIT; cmd wifi list-networks; echo $SPLIT; cmd wifi list-scan-results") ?: return null
-        val parts = out.split(SPLIT)
-        if (parts.size < 3) return null
-        val enabled = parseWifiEnabled(parts[0])
-            ?: runCatching { context.getSystemService(WifiManager::class.java)?.isWifiEnabled == true }.getOrDefault(false)
-        return WifiState(enabled, parseConnectedSsid(parts[0]), parseScanResults(parts[2]), parseSavedNetworks(parts[1]))
+    /**
+     * What Android itself reports: on/off and the connection come from its public API, so the page
+     * always matches Android's own settings. Networks nearby come from the API when BDeck may see
+     * them, else from the shell; saved networks only from the shell (Shizuku).
+     */
+    @Suppress("DEPRECATION") // connectionInfo and scanResults are still how an app reads them
+    @SuppressLint("MissingPermission")
+    suspend fun read(context: Context): WifiState? = withContext(Dispatchers.IO) {
+        val wm = context.applicationContext.getSystemService(WifiManager::class.java) ?: return@withContext null
+        val enabled = runCatching { wm.isWifiEnabled }.getOrDefault(false)
+        val cm = context.getSystemService(ConnectivityManager::class.java)
+        val onWifi = runCatching { cm.getNetworkCapabilities(cm.activeNetwork)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true }.getOrDefault(false)
+        var ssid = runCatching { wm.connectionInfo?.ssid?.removeSurrounding("\"") }.getOrNull()?.takeIf { it.isNotBlank() && it != "<unknown ssid>" }
+        var networks = if (canSeeNetworks(context)) runCatching {
+            wm.scanResults.mapNotNull { r ->
+                val name = r.SSID?.removeSurrounding("\"").orEmpty()
+                if (name.isBlank()) null else WifiNetwork(name, r.level, r.frequency, wifiSecurity(r.capabilities.orEmpty()))
+            }.groupBy { it.ssid }.values.map { same -> same.maxBy { it.rssi } }.sortedByDescending { it.rssi }
+        }.getOrDefault(emptyList()) else emptyList()
+        var saved = emptyList<SavedWifi>()
+        if (ShizukuShell.state.value == ShizukuShell.State.READY) {
+            val out = ShizukuShell.run("cmd wifi status; echo $SPLIT; cmd wifi list-networks; echo $SPLIT; cmd wifi list-scan-results")
+            val parts = out?.split(SPLIT).orEmpty()
+            if (parts.size >= 3) {
+                if (ssid == null && onWifi) ssid = parseConnectedSsid(parts[0])
+                saved = parseSavedNetworks(parts[1])
+                if (networks.isEmpty()) networks = parseScanResults(parts[2])
+            }
+        }
+        // Connected but the name is hidden from BDeck: still show that it is connected
+        val connected = if (onWifi) ssid ?: CONNECTED_UNNAMED else null
+        WifiState(enabled, connected, networks, saved)
     }
 
-    suspend fun scan() = ShizukuShell.run("cmd wifi start-scan")
+    const val CONNECTED_UNNAMED = "\u0000wifi"
 
-    suspend fun setEnabled(on: Boolean) = ShizukuShell.run("cmd wifi set-wifi-enabled ${if (on) "enabled" else "disabled"}")
+    /** BDeck may read networks nearby (location, or nearby devices on Android 13+). */
+    fun canSeeNetworks(context: Context): Boolean {
+        fun granted(p: String) = ContextCompat.checkSelfPermission(context, p) == PackageManager.PERMISSION_GRANTED
+        return granted(Manifest.permission.ACCESS_FINE_LOCATION) ||
+            (Build.VERSION.SDK_INT >= 33 && granted(Manifest.permission.NEARBY_WIFI_DEVICES))
+    }
+
+    /** With Shizuku the permissions are granted without asking (they are BDeck's own, declared ones). */
+    suspend fun grantWithShell(context: Context): Boolean {
+        val pkg = context.packageName
+        ShizukuShell.run("pm grant $pkg android.permission.ACCESS_FINE_LOCATION; pm grant $pkg android.permission.ACCESS_COARSE_LOCATION" +
+            if (Build.VERSION.SDK_INT >= 33) "; pm grant $pkg android.permission.NEARBY_WIFI_DEVICES" else "")
+        return canSeeNetworks(context)
+    }
+
+    /** Starts a scan; an error message from Android when it refused. */
+    @Suppress("DEPRECATION")
+    suspend fun scan(context: Context) {
+        val viaApi = runCatching { context.applicationContext.getSystemService(WifiManager::class.java)?.startScan() == true }.getOrDefault(false)
+        if (!viaApi && ShizukuShell.state.value == ShizukuShell.State.READY) ShizukuShell.run("cmd wifi start-scan")
+    }
+
+    /** Null when done, else what went wrong. */
+    suspend fun setEnabled(on: Boolean): String? = shellError(ShizukuShell.run("cmd wifi set-wifi-enabled ${if (on) "enabled" else "disabled"}"))
+
 
     /** Connects and waits for it; a wrong password leaves nothing saved behind. */
     suspend fun connect(context: Context, network: WifiNetwork, password: String?): Boolean {
@@ -201,36 +269,48 @@ internal fun WifiSettingsPage(openShizuku: () -> Unit) {
     var round by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf<String?>(null) }
     var failed by remember { mutableStateOf<String?>(null) }
+    var notice by remember { mutableStateOf<String?>(null) }
+    var canSee by remember { mutableStateOf(WifiControl.canSeeNetworks(context)) }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(ready, round) {
-        if (!ready) return@LaunchedEffect
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        canSee = WifiControl.canSeeNetworks(context); round++
+    }
+    LaunchedEffect(ready) { if (ready && !canSee) canSee = WifiControl.grantWithShell(context) }
+    LaunchedEffect(ready, round, canSee) {
         state = WifiControl.read(context) ?: state
         while (true) {
             if (state?.enabled == true) {
                 scanning = true
-                WifiControl.scan()
+                WifiControl.scan(context)
                 delay(3500)
             }
             state = WifiControl.read(context) ?: state
             scanning = false
-            delay(12_000)
+            delay(10_000)
         }
     }
     WifiPageContent(
-        state = state, ready = ready, scanning = scanning, busy = busy, failed = failed,
+        state = state, ready = ready, scanning = scanning, busy = busy, failed = failed, notice = notice,
+        canSeeNetworks = canSee,
+        onAllowNetworks = {
+            val perms = mutableListOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+            if (Build.VERSION.SDK_INT >= 33) perms += Manifest.permission.NEARBY_WIFI_DEVICES
+            ask.launch(perms.toTypedArray())
+        },
         storedPassword = { WifiControl.password(context, it) },
         onToggle = { on ->
             if (!ready) openWifiPanel(context)
             else scope.launch {
                 state = state?.copy(enabled = on)
-                WifiControl.setEnabled(on)
+                notice = WifiControl.setEnabled(on)
                 delay(1500)
                 round++
             }
         },
         onRescan = { round++ },
         onConnect = { network, password ->
-            scope.launch {
+            if (!ready) openWifiPanel(context)
+            else scope.launch {
                 busy = network.ssid
                 failed = null
                 val ok = WifiControl.connect(context, network, password)
@@ -251,7 +331,7 @@ internal fun WifiSettingsPage(openShizuku: () -> Unit) {
 }
 
 private fun openWifiPanel(context: Context) {
-    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) openSystemSettings(context, Settings.Panel.ACTION_WIFI)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) openSystemSettings(context, Settings.Panel.ACTION_WIFI)
     else openSystemSettings(context, Settings.ACTION_WIFI_SETTINGS)
 }
 
@@ -264,6 +344,9 @@ internal fun WifiPageContent(
     failed: String?,
     storedPassword: (String) -> String?,
     onToggle: (Boolean) -> Unit,
+    notice: String? = null,
+    canSeeNetworks: Boolean = true,
+    onAllowNetworks: () -> Unit = {},
     onRescan: () -> Unit,
     onConnect: (WifiNetwork, String?) -> Unit,
     onForget: (String) -> Unit,
@@ -290,8 +373,9 @@ internal fun WifiPageContent(
             Text("Wi-Fi", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             Text(
                 when {
-                    !ready && state == null -> if (id) "Diatur lewat Shizuku" else "Managed through Shizuku"
+                    state == null -> if (id) "Membaca status..." else "Reading status..."
                     !enabled -> if (id) "Wi-Fi mati" else "Wi-Fi is off"
+                    connected == WifiControl.CONNECTED_UNNAMED -> if (id) "Terhubung ke Wi-Fi" else "Connected to Wi-Fi"
                     connected != null -> (if (id) "Terhubung ke " else "Connected to ") + connected
                     else -> if (id) "Belum terhubung" else "Not connected"
                 },
@@ -305,6 +389,24 @@ internal fun WifiPageContent(
         )
     }
 
+    if (notice != null) Text(
+        (if (id) "Android menolak: " else "Android refused: ") + notice,
+        color = Color(0xFFFF8A80), fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp).testTag("wifi_notice")
+    )
+    if (!canSeeNetworks && enabled) Row(
+        Modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(10.dp)).background(WifiCard).padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(if (id) "Izinkan BDeck melihat jaringan di sekitar" else "Let BDeck see networks nearby", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                if (id) "Android meminta izin lokasi untuk menampilkan nama Wi-Fi. BDeck tidak menyimpan atau mengirim lokasi Anda."
+                else "Android asks for location access to show Wi-Fi names. BDeck does not keep or send your location.",
+                color = WifiMuted, fontSize = 12.sp
+            )
+        }
+        PillAction(if (id) "Izinkan" else "Allow", accent, Color(0xFF0B1220), "wifi_allow", onAllowNetworks)
+    }
     if (!ready) {
         Column(Modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(10.dp)).background(WifiCard).padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

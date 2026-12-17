@@ -119,6 +119,10 @@ internal enum class SystemSwitch(val fallback: String) {
     }
 }
 
+private fun shizukuNeeded(context: Context) =
+    if (context.resources.configuration.locales[0].language == "in" || context.resources.configuration.locales[0].language == "id")
+        "Shizuku belum terhubung: dibuka di pengaturan Android" else "Shizuku is not connected: opening Android's settings"
+
 /** Text size across Android (Settings > Accessibility). */
 internal object FontScale {
     val steps = listOf(0.85f, 1f, 1.15f, 1.3f, 1.5f)
@@ -140,15 +144,18 @@ internal fun rememberSystemSwitch(switch: SystemSwitch): Pair<Boolean, (Boolean)
         }
     }
     return value to { on: Boolean ->
-        if (!ShizukuShell.isReady) openSystemSettings(context, switch.fallback)
-        else {
+        if (ShizukuShell.state.value != ShizukuShell.State.READY) {
+            android.widget.Toast.makeText(context, shizukuNeeded(context), android.widget.Toast.LENGTH_LONG).show()
+            openSystemSettings(context, switch.fallback)
+        } else {
             value = on
             pendingUntil = System.currentTimeMillis() + 4000
             scope.launch {
-                ShizukuShell.run(switch.command(on))
+                val error = shellError(ShizukuShell.run(switch.command(on)))
                 delay(1200)
                 pendingUntil = 0
                 value = switch.read(context)
+                if (error != null) android.widget.Toast.makeText(context, error, android.widget.Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -392,7 +399,7 @@ internal fun FontScalePicker() {
                         .background(if (selected) Appearance.accent.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.04f))
                         .border(1.5.dp, border, RoundedCornerShape(8.dp))
                         .clickable {
-                            if (!ShizukuShell.isReady) openSystemSettings(context, Settings.ACTION_DISPLAY_SETTINGS)
+                            if (ShizukuShell.state.value != ShizukuShell.State.READY) openSystemSettings(context, Settings.ACTION_DISPLAY_SETTINGS)
                             else {
                                 current = step
                                 scope.launch { ShizukuShell.run(FontScale.command(step)) }
