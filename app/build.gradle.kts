@@ -13,8 +13,8 @@ android {
     minSdk = 24
     targetSdk = 36
     // versionCode = major * 10000 + minor * 100 + patch, so every release installs over the last
-    versionCode = 10205
-    versionName = "1.2.5"
+    versionCode = 10206
+    versionName = "1.2.6"
   }
 
   signingConfigs {

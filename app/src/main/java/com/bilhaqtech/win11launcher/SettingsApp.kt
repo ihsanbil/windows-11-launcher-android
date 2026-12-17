@@ -2,8 +2,6 @@ package com.bilhaqtech.win11launcher
 
 import android.content.Context
 import android.content.Intent
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import android.os.Build
 import android.provider.Settings
 import androidx.compose.foundation.Canvas
@@ -30,6 +28,22 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -80,7 +94,11 @@ internal enum class SettingsSub(val category: SettingsCategory) {
     COMPANIONS(SettingsCategory.APPS),
     STORE(SettingsCategory.APPS),
     WIFI(SettingsCategory.NETWORK),
+    BLUETOOTH(SettingsCategory.DEVICES),
 }
+
+/** The colour of the page being shown: icon tiles and the glow behind the page take it. */
+internal val LocalSettingsTint = staticCompositionLocalOf { Color(0xFF4CC2FF) }
 
 /** One searchable setting: where "Find a setting" takes the user. */
 internal data class SettingsEntry(val title: String, val category: SettingsCategory, val sub: SettingsSub? = null)
@@ -115,7 +133,7 @@ internal class SettingsStrings(
     val androidAbout: String, val windowReportHint: String, val copyWindowInfo: String,
     val bluetooth: String, val bluetoothHint: String, val keyboard: String, val keyboardHint: String,
     val cast: String, val castHint: String, val printers: String, val printersHint: String, val nfc: String, val nfcHint: String,
-    val connected: String, val notConnected: String, val wifi: String, val wifiHint: String, val mobile: String, val mobileHint: String,
+    val wifi: String, val wifiHint: String, val mobile: String, val mobileHint: String,
     val vpn: String, val vpnHint: String, val airplane: String, val airplaneHint: String, val advancedNetwork: String, val advancedNetworkHint: String,
     val background: String, val colorsHint: String, val lockScreenHint: String, val desktopIcons: String,
     val installedAppsHint: String, val appsCount: (Int) -> String, val searchApps: String,
@@ -164,6 +182,7 @@ private val EnglishSettingsStrings = SettingsStrings(
             SettingsSub.COMPANIONS -> "Linux and Windows apps"
             SettingsSub.STORE -> STORE_TITLE
             SettingsSub.WIFI -> "Wi-Fi"
+            SettingsSub.BLUETOOTH -> "Bluetooth"
         }
     },
     localAccount = "Local account",
@@ -190,7 +209,6 @@ private val EnglishSettingsStrings = SettingsStrings(
     cast = "Cast to a display", castHint = "Wireless displays and projection",
     printers = "Printers & scanners", printersHint = "Print services, preferences",
     nfc = "NFC", nfcHint = "Contactless payments and sharing",
-    connected = "Connected", notConnected = "Not connected",
     wifi = "Wi-Fi", wifiHint = "Connect, manage known networks, metered network",
     mobile = "Mobile network & hotspot", mobileHint = "SIM, data usage, share your connection",
     vpn = "VPN", vpnHint = "Add, connect, manage",
@@ -253,6 +271,7 @@ private val IndonesianSettingsStrings = SettingsStrings(
             SettingsSub.COMPANIONS -> "Aplikasi Linux dan Windows"
             SettingsSub.STORE -> STORE_TITLE
             SettingsSub.WIFI -> "Wi-Fi"
+            SettingsSub.BLUETOOTH -> "Bluetooth"
         }
     },
     localAccount = "Akun lokal",
@@ -279,7 +298,6 @@ private val IndonesianSettingsStrings = SettingsStrings(
     cast = "Transmisi ke layar", castHint = "Layar nirkabel dan proyeksi",
     printers = "Printer & pemindai", printersHint = "Layanan cetak, preferensi",
     nfc = "NFC", nfcHint = "Pembayaran dan berbagi nirsentuh",
-    connected = "Tersambung", notConnected = "Tidak tersambung",
     wifi = "Wi-Fi", wifiHint = "Sambungkan, kelola jaringan dikenal, jaringan terukur",
     mobile = "Jaringan seluler & hotspot", mobileHint = "SIM, pemakaian data, bagikan koneksi",
     vpn = "VPN", vpnHint = "Tambah, sambungkan, kelola",
@@ -350,19 +368,33 @@ fun SettingsWindowContent(
                 compact = compact, name = name, selected = category, query = query,
                 onQuery = { query = it }, onSelect = { go(it, null) }
             )
-            Column(Modifier.weight(1f).fillMaxHeight()) {
+            val tint by animateColorAsState(category.tint, animationSpec = tween(500), label = "tint")
+            Column(
+                Modifier.weight(1f).fillMaxHeight().drawBehind {
+                    // A soft light of the page's colour from the top corner: the page feels lit, not flat
+                    drawRect(Brush.radialGradient(listOf(tint.copy(alpha = 0.16f), Color.Transparent), center = Offset(size.width * 0.92f, 0f), radius = size.width * 0.75f))
+                }
+            ) {
                 SettingsHeader(category, sub, query.isNotBlank(), s) { sub = null }
+                CompositionLocalProvider(LocalSettingsTint provides category.tint) {
+                AnimatedContent(
+                    targetState = Triple(category, sub, query.isNotBlank()),
+                    transitionSpec = {
+                        (fadeIn(tween(220, delayMillis = 40)) + slideInVertically(tween(260)) { it / 24 }) togetherWith fadeOut(tween(120))
+                    },
+                    label = "page"
+                ) { _ ->
                 Column(
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                         .padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     if (query.isNotBlank()) {
                         SearchResults(query, s, go)
                     } else when (sub) {
                         null -> when (category) {
                             SettingsCategory.SYSTEM -> SystemPage(s, wallpaperTheme) { sub = it }
-                            SettingsCategory.DEVICES -> DevicesPage(s)
+                            SettingsCategory.DEVICES -> DevicesPage(s) { sub = it }
                             SettingsCategory.NETWORK -> NetworkPage(s) { sub = it }
                             SettingsCategory.PERSONALIZATION ->
                                 PersonalizationPage(s, wallpaperTheme, onWallpaperChange, iconSize, onIconSizeChange) { sub = it }
@@ -390,7 +422,10 @@ fun SettingsWindowContent(
                         SettingsSub.COMPANIONS -> CompanionAppsPage()
                         SettingsSub.STORE -> StoreSettingsPage()
                         SettingsSub.WIFI -> WifiSettingsPage { sub = SettingsSub.SHIZUKU }
+                        SettingsSub.BLUETOOTH -> BluetoothSettingsPage()
                     }
+                }
+                }
                 }
             }
         }
@@ -442,23 +477,27 @@ private fun SettingsNavPane(
         }
         SettingsCategory.entries.forEach { c ->
             val active = c == selected && query.isBlank()
+            val pill by animateColorAsState(if (active) c.tint.copy(alpha = 0.16f) else Color.Transparent, label = "nav")
+            val bar by animateDpAsState(if (active) 18.dp else 0.dp, label = "bar")
             Row(
-                Modifier.fillMaxWidth().height(38.dp).clip(RoundedCornerShape(5.dp))
-                    .background(if (active) Color(0x14FFFFFF) else Color.Transparent)
+                Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(8.dp))
+                    .background(pill)
                     .clickable { onSelect(c) }
                     .testTag("settings_nav_${c.tag}"),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
-                    Modifier.width(3.dp).height(16.dp).clip(RoundedCornerShape(2.dp))
-                        .background(if (active) Appearance.accent else Color.Transparent)
+                    Modifier.width(3.dp).height(bar).clip(RoundedCornerShape(2.dp)).background(c.tint)
                 )
                 Icon(
                     c.icon, contentDescription = s.category(c), tint = c.tint,
                     modifier = Modifier.padding(start = if (compact) 14.dp else 10.dp).size(18.dp)
                 )
                 if (!compact) {
-                    Text(s.category(c), color = Color.White, fontSize = 13.sp, modifier = Modifier.padding(start = 14.dp))
+                    Text(
+                        s.category(c), color = if (active) Color.White else Color.White.copy(alpha = 0.82f), fontSize = 13.sp,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal, modifier = Modifier.padding(start = 14.dp)
+                    )
                 }
             }
         }
@@ -508,6 +547,11 @@ private fun SettingsHeader(category: SettingsCategory, sub: SettingsSub?, search
         verticalAlignment = Alignment.CenterVertically
     ) {
         val title = if (searching) s.findSetting else s.category(category)
+        if (!searching) Box(
+            Modifier.padding(end = 14.dp).size(40.dp).clip(RoundedCornerShape(11.dp))
+                .background(Brush.linearGradient(listOf(category.tint, category.tint.copy(alpha = 0.55f)))),
+            contentAlignment = Alignment.Center
+        ) { Icon(category.icon, contentDescription = null, tint = Color(0xFF0E1420), modifier = Modifier.size(22.dp)) }
         if (sub == null || searching) {
             Text(title, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
         } else {
@@ -539,17 +583,27 @@ private fun SettingsRow(
     onClick: (() -> Unit)? = null,
     trailing: (@Composable RowScope.() -> Unit)? = null,
 ) {
+    val tint = LocalSettingsTint.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val hovered by interaction.collectIsHoveredAsState()
+    val bg by animateColorAsState(
+        when { pressed -> Color(0x1CFFFFFF); hovered -> Color(0x14FFFFFF); else -> SettingsCardColor }, label = "row"
+    )
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 62.dp).clip(RoundedCornerShape(6.dp))
-            .background(SettingsCardColor).border(1.dp, SettingsCardBorder, RoundedCornerShape(6.dp))
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+        Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(RoundedCornerShape(8.dp))
+            .background(bg).border(1.dp, SettingsCardBorder, RoundedCornerShape(8.dp))
+            .then(if (onClick != null) Modifier.hoverable(interaction).clickable(interaction, LocalIndication.current, onClick = onClick) else Modifier)
             .then(if (tag != null) Modifier.testTag(tag) else Modifier)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 14.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
-        Column(Modifier.weight(1f).padding(start = 16.dp, end = 12.dp)) {
-            Text(title, color = Color.White, fontSize = 13.sp)
+        Box(
+            Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).background(tint.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center
+        ) { Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(19.dp)) }
+        Column(Modifier.weight(1f).padding(start = 14.dp, end = 12.dp)) {
+            Text(title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
             if (subtitle != null) Text(subtitle, color = PageMuted, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         trailing?.invoke(this)
@@ -610,19 +664,6 @@ private fun ChoiceChip(label: String, selected: Boolean, tag: String, onClick: (
 }
 
 // --- Live device state, read cheaply when a page opens ---
-
-private fun networkLabel(context: Context, s: SettingsStrings): Pair<Boolean, String> {
-    val cm = context.getSystemService(ConnectivityManager::class.java) ?: return false to s.notConnected
-    val caps = runCatching { cm.getNetworkCapabilities(cm.activeNetwork) }.getOrNull() ?: return false to s.notConnected
-    val kind = when {
-        caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> s.wifi
-        caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> s.mobile.substringBefore(" &")
-        caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
-        caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> s.vpn
-        else -> s.connected
-    }
-    return true to kind
-}
 
 private fun gb(value: Double) = String.format(Locale.US, "%.1f GB", value)
 
@@ -846,36 +887,36 @@ internal fun deviceSpecRows(context: Context, strings: Strings): List<Pair<Strin
 }
 
 @Composable
-private fun DevicesPage(s: SettingsStrings) {
-    SystemLink(Icons.Outlined.Bluetooth, s.bluetooth, s.bluetoothHint, Settings.ACTION_BLUETOOTH_SETTINGS)
+private fun DevicesPage(s: SettingsStrings, open: (SettingsSub) -> Unit) {
+    val context = LocalContext.current
+    val id = LocalStrings.current === IndonesianStrings
+    Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        SystemSwitchTile(SystemSwitch.BLUETOOTH, Icons.Outlined.Bluetooth, "Bluetooth", s.on, s.off, Modifier.weight(1f))
+        if (SystemSwitch.NFC.available(context)) SystemSwitchTile(SystemSwitch.NFC, Icons.Outlined.Nfc, "NFC", s.on, s.off, Modifier.weight(1f))
+        SwitchTile(Icons.Outlined.Cast, s.cast, if (id) "Layar nirkabel" else "Wireless display", false, "tile_cast", Modifier.weight(1f)) {
+            openSystemSettings(context, Settings.ACTION_CAST_SETTINGS)
+        }
+    }
+    SettingsRow(Icons.Outlined.Bluetooth, s.bluetooth, s.bluetoothHint, tag = "settings_bluetooth", onClick = { open(SettingsSub.BLUETOOTH) })
     SystemLink(Icons.Outlined.Keyboard, s.keyboard, s.keyboardHint, Settings.ACTION_HARD_KEYBOARD_SETTINGS)
     SystemLink(Icons.Outlined.Cast, s.cast, s.castHint, Settings.ACTION_CAST_SETTINGS)
     SystemLink(Icons.Outlined.Print, s.printers, s.printersHint, Settings.ACTION_PRINT_SETTINGS)
-    SystemLink(Icons.Outlined.Nfc, s.nfc, s.nfcHint, Settings.ACTION_NFC_SETTINGS)
 }
 
 @Composable
 private fun NetworkPage(s: SettingsStrings, open: (SettingsSub) -> Unit) {
     val context = LocalContext.current
-    val (online, kind) = rememberPolled(2000) { networkLabel(context, s) }
-    Row(
-        Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(6.dp)).background(SettingsCardColor)
-            .border(1.dp, SettingsCardBorder, RoundedCornerShape(6.dp)).padding(18.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            if (online) Icons.Outlined.Wifi else Icons.Outlined.WifiOff, contentDescription = null,
-            tint = if (online) Appearance.accent else PageMuted, modifier = Modifier.size(34.dp)
-        )
-        Column(Modifier.padding(start = 16.dp)) {
-            Text(kind, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            Text(if (online) s.connected else s.notConnected, color = PageMuted, fontSize = 12.sp)
-        }
+    val wifiOn = rememberPolled(1500) { runCatching { context.getSystemService(android.net.wifi.WifiManager::class.java)?.isWifiEnabled == true }.getOrDefault(false) }
+    val id = LocalStrings.current === IndonesianStrings
+    Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        SwitchTile(Icons.Outlined.Wifi, "Wi-Fi", if (wifiOn) s.on else s.off, wifiOn, "tile_wifi", Modifier.weight(1f)) { open(SettingsSub.WIFI) }
+        SystemSwitchTile(SystemSwitch.AIRPLANE, Icons.Outlined.AirplanemodeActive, s.airplane, s.on, s.off, Modifier.weight(1f))
+        if (SystemSwitch.MOBILE_DATA.available(context))
+            SystemSwitchTile(SystemSwitch.MOBILE_DATA, Icons.Outlined.SignalCellularAlt, if (id) "Data seluler" else "Mobile data", s.on, s.off, Modifier.weight(1f))
     }
     SettingsRow(Icons.Outlined.Wifi, s.wifi, s.wifiHint, tag = "settings_wifi", onClick = { open(SettingsSub.WIFI) })
     SystemLink(Icons.Outlined.SignalCellularAlt, s.mobile, s.mobileHint, Settings.ACTION_WIRELESS_SETTINGS)
     SystemLink(Icons.Outlined.VpnKey, s.vpn, s.vpnHint, Settings.ACTION_VPN_SETTINGS)
-    SystemLink(Icons.Outlined.AirplanemodeActive, s.airplane, s.airplaneHint, Settings.ACTION_AIRPLANE_MODE_SETTINGS)
     SystemLink(Icons.Outlined.SettingsEthernet, s.advancedNetwork, s.advancedNetworkHint, Settings.ACTION_WIRELESS_SETTINGS)
 }
 
@@ -994,7 +1035,11 @@ private fun TimeLanguagePage(s: SettingsStrings, language: AppLanguage, onLangua
     val time = rememberPolled(15_000) {
         java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date())
     }
-    SystemLink(Icons.Outlined.Schedule, s.dateTime, time, Settings.ACTION_DATE_SETTINGS)
+    val id = strings === IndonesianStrings
+    SettingsRow(Icons.Outlined.Schedule, if (id) "Atur waktu otomatis" else "Set time automatically", time) { SystemSwitchControl(SystemSwitch.AUTO_TIME) }
+    SettingsRow(Icons.Outlined.Public, if (id) "Atur zona waktu otomatis" else "Set time zone automatically", java.util.TimeZone.getDefault().id) { SystemSwitchControl(SystemSwitch.AUTO_TIME_ZONE) }
+    SettingsRow(Icons.Outlined.Schedule, if (id) "Format 24 jam" else "24-hour clock", if (id) "13:00 alih-alih 1:00 PM" else "13:00 instead of 1:00 PM") { SystemSwitchControl(SystemSwitch.CLOCK_24H) }
+    SystemLink(Icons.Outlined.Schedule, if (id) "Atur tanggal dan jam manual" else "Set date and time manually", s.dateTime, Settings.ACTION_DATE_SETTINGS)
     SectionLabel(strings.language)
     SettingsCard {
         AppLanguage.entries.forEach { option ->
@@ -1023,7 +1068,7 @@ private fun AccessibilityPage(s: SettingsStrings) {
     SectionLabel(s.desktopService)
     PowerServiceSettings()
     SectionLabel(s.category(SettingsCategory.ACCESSIBILITY))
-    SystemLink(Icons.Outlined.TextFields, s.textSize, s.textSizeHint, Settings.ACTION_DISPLAY_SETTINGS)
+    FontScalePicker()
     SystemLink(Icons.Outlined.Accessibility, s.androidAccessibility, s.androidAccessibilityHint, Settings.ACTION_ACCESSIBILITY_SETTINGS)
     SystemLink(Icons.Outlined.ClosedCaption, s.captions, s.captionsHint, Settings.ACTION_CAPTIONING_SETTINGS)
 }
@@ -1041,7 +1086,7 @@ private fun PrivacyPage(s: SettingsStrings) {
     SettingsRow(Icons.Outlined.Layers, s.overlayAccess, null, onClick = { LockScreenPrefs.requestOverlayPermission(context) }) { StatusChip(overlay, s) }
     SettingsRow(Icons.Outlined.Accessibility, s.accessibilityAccess, null, onClick = { PermissionGuide.request(context, SystemAccess.ACCESSIBILITY) }) { StatusChip(service, s) }
     SectionLabel(s.security)
-    SystemLink(Icons.Outlined.LocationOn, s.location, s.locationHint, Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+    SettingsRow(Icons.Outlined.LocationOn, s.location, s.locationHint) { SystemSwitchControl(SystemSwitch.LOCATION) }
     SystemLink(Icons.Outlined.AdminPanelSettings, s.permissionManager, s.permissionManagerHint, Settings.ACTION_PRIVACY_SETTINGS)
     SystemLink(Icons.Outlined.Security, s.security, s.securityHint, Settings.ACTION_SECURITY_SETTINGS)
 }
@@ -1064,9 +1109,9 @@ private fun settingsIndex(s: SettingsStrings): List<SettingsEntry> {
         SettingsEntry("Shizuku", sys, SettingsSub.SHIZUKU),
         SettingsEntry("DPI", sys, SettingsSub.SHIZUKU),
         SettingsEntry(s.deviceSpecs, sys, SettingsSub.ABOUT),
-        SettingsEntry(s.bluetooth, SettingsCategory.DEVICES), SettingsEntry(s.keyboard, SettingsCategory.DEVICES),
+        SettingsEntry(s.keyboard, SettingsCategory.DEVICES),
         SettingsEntry(s.cast, SettingsCategory.DEVICES), SettingsEntry(s.printers, SettingsCategory.DEVICES),
-        SettingsEntry(s.wifi, SettingsCategory.NETWORK, SettingsSub.WIFI), SettingsEntry(s.vpn, SettingsCategory.NETWORK),
+        SettingsEntry(s.wifi, SettingsCategory.NETWORK, SettingsSub.WIFI), SettingsEntry(s.bluetooth, SettingsCategory.DEVICES, SettingsSub.BLUETOOTH), SettingsEntry(s.vpn, SettingsCategory.NETWORK),
         SettingsEntry(s.airplane, SettingsCategory.NETWORK), SettingsEntry(s.mobile, SettingsCategory.NETWORK),
         SettingsEntry(s.background, SettingsCategory.PERSONALIZATION), SettingsEntry(strings.wallpaper, SettingsCategory.PERSONALIZATION),
         SettingsEntry(s.sub(SettingsSub.COLORS), SettingsCategory.PERSONALIZATION, SettingsSub.COLORS),

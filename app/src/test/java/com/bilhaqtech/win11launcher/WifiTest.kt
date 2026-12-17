@@ -105,4 +105,33 @@ class WifiTest {
     compose.onNodeWithTag("wifi_setup_shizuku").assertExists()
     compose.onNodeWithTag("wifi_panel").assertExists()
   }
+
+  @Test fun settings_pages_switch_things_in_place() {
+    compose.setContent {
+      Win11Theme {
+        CompositionLocalProvider(LocalStrings provides IndonesianStrings) {
+          androidx.compose.foundation.layout.Box(Modifier.background(Color(0xFF1B2030))) {
+            SettingsWindowContent(AppLanguage.INDONESIAN, {}, WallpaperTheme.BLOOM_DARK, {}, IconSize.MEDIUM, {})
+          }
+        }
+      }
+    }
+    compose.onNodeWithTag("settings_nav_network").performClick()
+    compose.waitForIdle()
+    compose.onNodeWithTag("tile_wifi").assertExists()
+    compose.onNodeWithTag("switch_airplane").assertExists()
+    compose.onRoot().captureRoboImage(filePath = "build/screenshots/megapad11_settings_network.png")
+    compose.onNodeWithTag("settings_nav_devices").performClick()
+    compose.waitForIdle()
+    compose.onNodeWithTag("settings_bluetooth").performClick()
+    compose.waitForIdle()
+    compose.onNodeWithTag("bluetooth_page").assertExists()
+    compose.onNodeWithTag("settings_nav_time_language").performClick()
+    compose.waitForIdle()
+    compose.onNodeWithTag("switch_auto_time").assertExists()
+    compose.onRoot().captureRoboImage(filePath = "build/screenshots/megapad11_settings_time.png")
+    compose.onNodeWithTag("settings_nav_accessibility").performClick()
+    compose.waitForIdle()
+    compose.onNodeWithTag("font_scale_1.15").assertExists()
+  }
 }
