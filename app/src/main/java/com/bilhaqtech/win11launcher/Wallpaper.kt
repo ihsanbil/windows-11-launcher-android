@@ -38,6 +38,8 @@ import kotlin.math.roundToInt
  * screen; until the first one has been downloaded it shows the dark bloom.
  */
 fun DrawScope.drawWallpaper(theme: WallpaperTheme, width: Float, height: Float, photo: ImageBitmap? = null) {
+    // Nothing to paint, and a gradient with a zero radius would crash (a surface not laid out yet)
+    if (width < 1f || height < 1f) return
     val maxDim = maxOf(width, height)
     when (theme) {
         WallpaperTheme.SPOTLIGHT -> if (photo != null) {
