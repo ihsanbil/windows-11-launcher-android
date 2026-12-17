@@ -1,7 +1,14 @@
 package com.bilhaqtech.win11launcher
 
 import android.content.Context
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -98,5 +105,16 @@ class StoreTest {
     compose.onNodeWithTag("store_app_page", useUnmergedTree = true).assertExists()
     compose.onNodeWithTag("store_nav_library").performClick()
     compose.onNodeWithTag("store_check_updates").assertExists()
+  }
+
+  @Test fun github_token_page_shows_the_field() {
+    compose.setContent {
+      Win11Theme { androidx.compose.foundation.layout.Column(Modifier.background(Color(0xFF1C1C1C)).padding(16.dp)) { StoreSettingsPage() } }
+    }
+    compose.onNodeWithTag("store_token_input").assertExists()
+    compose.onNodeWithTag("store_token_status").assertExists()
+    compose.onNodeWithTag("store_token_create").assertExists()
+    compose.onAllNodesWithTag("store_token_remove").assertCountEquals(0)
+    compose.onRoot().captureRoboImage(filePath = "build/screenshots/megapad11_store_token.png")
   }
 }

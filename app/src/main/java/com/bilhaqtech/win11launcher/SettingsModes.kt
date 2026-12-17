@@ -38,6 +38,46 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.material.icons.outlined.ErrorOutline
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.OpenInBrowser
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.ShoppingBag
+import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.Update
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val ModesMuted = Color(0xFFA9B4C0)
 
@@ -236,4 +276,210 @@ internal fun openCompanion(context: Context, name: String): Boolean {
     val pkg = installedPackage(context, app) ?: return false
     val intent = context.packageManager.getLaunchIntentForPackage(pkg) ?: return false
     return WindowMode.start(context, intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+}
+
+/** Settings > Apps > BDeck Store: the user's own GitHub token, so the Store is not cut off at 60 requests an hour. */
+@Composable
+internal fun StoreSettingsPage() {
+    val context = LocalContext.current
+    val id = indonesian()
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) { GitHubToken.load(context) }
+    val token by GitHubToken.value.collectAsState()
+    var input by remember { mutableStateOf("") }
+    var shown by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var limit by remember { mutableStateOf<RateLimit?>(null) }
+    var message by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+    LaunchedEffect(token) {
+        limit = runCatching { withContext(Dispatchers.IO) { GitHubStore.rateLimit(token) } }.getOrNull()
+    }
+    val connected = token != null
+    val accent = Appearance.accent
+
+    // Hero: what the token does, with a live status chip
+    Box(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+            .background(Brush.linearGradient(listOf(accent.copy(alpha = 0.55f), Color(0xFF3B2E7E), Color(0xFF1B1F2E))))
+            .padding(18.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(52.dp).clip(RoundedCornerShape(14.dp)).background(Color.White.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center
+            ) { Icon(Icons.Outlined.ShoppingBag, contentDescription = null, tint = Color.White, modifier = Modifier.size(28.dp)) }
+            Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                Text(STORE_TITLE, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    if (id) "Hubungkan ke GitHub dengan token pribadi agar pencarian dan cek pembaruan tidak cepat terbatas."
+                    else "Connect to GitHub with your own token so search and update checks are not cut off.",
+                    color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp
+                )
+            }
+            StatusChip(connected, id)
+        }
+    }
+
+    // Quota meter, animated
+    val used = limit?.let { if (it.limit > 0) it.remaining.toFloat() / it.limit else 0f } ?: 0f
+    val fill by animateFloatAsState(used, animationSpec = tween(900), label = "quota")
+    Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        StatTile(
+            Icons.Outlined.Speed, if (id) "Kuota per jam" else "Hourly quota",
+            limit?.let { "${it.remaining} / ${it.limit}" } ?: (if (connected) "5000" else "60") + (if (id) " / jam" else " / hour"), Modifier.weight(1f)
+        ) {
+            if (limit != null) LinearProgressIndicator(
+                progress = { fill }, color = if (connected) Color(0xFF6CCB5F) else Color(0xFFFFB454),
+                trackColor = Color.White.copy(alpha = 0.08f),
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(6.dp).clip(RoundedCornerShape(3.dp))
+            )
+        }
+        StatTile(
+            Icons.Outlined.Update, if (id) "Cek pembaruan" else "Update checks",
+            if (connected) (if (id) "Tiap 1 jam" else "Every hour") else (if (id) "Tiap 6 jam" else "Every 6 hours"), Modifier.weight(1f)
+        )
+        StatTile(
+            Icons.Outlined.Lock, if (id) "Penyimpanan" else "Storage",
+            if (id) "Terenkripsi" else "Encrypted", Modifier.weight(1f)
+        )
+    }
+
+    // Token field
+    Heading(if (connected) (if (id) "Ganti token" else "Replace token") else (if (id) "Pasang token" else "Add a token"))
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Color(0xFF262A33)).padding(14.dp)) {
+        OutlinedTextField(
+            value = input,
+            onValueChange = { input = it.trim(); message = null },
+            singleLine = true,
+            shape = RoundedCornerShape(10.dp),
+            leadingIcon = { Icon(Icons.Outlined.Key, contentDescription = null, tint = accent) },
+            placeholder = { Text("github_pat_...", color = ModesMuted) },
+            visualTransformation = if (shown) VisualTransformation.None else PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+            trailingIcon = {
+                IconButton(onClick = { shown = !shown }) {
+                    Icon(if (shown) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility, contentDescription = null, tint = ModesMuted)
+                }
+            },
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = Color.White, unfocusedTextColor = Color.White,
+                focusedBorderColor = accent, unfocusedBorderColor = Color.White.copy(alpha = 0.15f),
+                focusedContainerColor = Color(0xFF1E2129), unfocusedContainerColor = Color(0xFF1E2129)
+            ),
+            modifier = Modifier.fillMaxWidth().testTag("store_token_input")
+        )
+        AnimatedVisibility(message != null, enter = fadeIn() + expandVertically(), exit = fadeOut() + shrinkVertically()) {
+            val (ok, text) = message ?: (true to "")
+            val tint = if (ok) Color(0xFF6CCB5F) else Color(0xFFFF8A80)
+            Row(
+                Modifier.padding(top = 10.dp).fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(tint.copy(alpha = 0.12f))
+                    .padding(horizontal = 12.dp, vertical = 8.dp).testTag("store_token_message"),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(if (ok) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+                Text(text, color = Color.White, fontSize = 12.sp, modifier = Modifier.padding(start = 8.dp))
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 12.dp)) {
+            GuideButton(
+                if (busy) (if (id) "Memeriksa..." else "Checking...") else (if (id) "Simpan dan hubungkan" else "Save and connect"),
+                primary = true, tag = "store_token_save"
+            ) {
+                val candidate = input
+                if (candidate.isBlank() || busy) return@GuideButton
+                busy = true
+                scope.launch {
+                    val checked = runCatching { withContext(Dispatchers.IO) { GitHubStore.rateLimit(candidate) } }
+                    busy = false
+                    message = checked.fold(
+                        onSuccess = { rl ->
+                            if (GitHubToken.save(context, candidate)) {
+                                input = ""
+                                limit = rl
+                                true to (if (id) "Terhubung. Kuota sekarang ${rl.limit} per jam." else "Connected. Your quota is now ${rl.limit} an hour.")
+                            } else false to (if (id) "Penyimpanan aman perangkat tidak tersedia, token tidak disimpan." else "Secure storage is unavailable, so the token was not saved.")
+                        },
+                        onFailure = { e ->
+                            false to (
+                                if ((e as? StoreException)?.message == "token") (if (id) "GitHub menolak token ini. Periksa lagi." else "GitHub rejected this token. Check it again.")
+                                else if (id) "Tidak bisa menghubungi GitHub. Periksa internet." else "Could not reach GitHub. Check the internet."
+                            )
+                        }
+                    )
+                }
+            }
+            if (connected) {
+                GuideButton(if (id) "Hapus token" else "Remove token", primary = false, tag = "store_token_remove") {
+                    GitHubToken.clear(context)
+                    message = true to (if (id) "Token dihapus dari tablet ini." else "Token removed from this tablet.")
+                }
+            }
+        }
+    }
+
+    // How to get one, in three steps
+    Heading(if (id) "Cara membuat token" else "How to create a token")
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        StepCard(1, Icons.Outlined.OpenInBrowser, if (id) "Buka GitHub" else "Open GitHub",
+            if (id) "Login, lalu buat Fine-grained token baru." else "Sign in and create a new fine-grained token.", Modifier.weight(1f)) {
+            GuideButton(if (id) "Buka halaman token" else "Open token page", primary = false, tag = "store_token_create") {
+                HomeEvents.openUrl.tryEmit("https://github.com/settings/personal-access-tokens/new")
+            }
+        }
+        StepCard(2, Icons.Outlined.Shield, if (id) "Hanya baca" else "Read-only",
+            if (id) "Pilih \"Public repositories (read-only)\". Jangan beri izin lain." else "Pick \"Public repositories (read-only)\". Grant nothing else.", Modifier.weight(1f))
+        StepCard(3, Icons.Outlined.ContentPaste, if (id) "Tempel di sini" else "Paste it here",
+            if (id) "Salin token, tempel di kolom di atas, lalu simpan." else "Copy the token, paste it above, then save.", Modifier.weight(1f))
+    }
+    Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Icons.Outlined.Lock, contentDescription = null, tint = ModesMuted, modifier = Modifier.size(14.dp))
+        Text(
+            if (id) "Token disimpan terenkripsi di tablet ini dan hanya dikirim ke api.github.com."
+            else "The token is stored encrypted on this tablet and sent only to api.github.com.",
+            color = ModesMuted, fontSize = 11.sp, modifier = Modifier.padding(start = 6.dp)
+        )
+    }
+}
+
+@Composable
+private fun StatusChip(connected: Boolean, id: Boolean) {
+    val color by animateColorAsState(if (connected) Color(0xFF6CCB5F) else Color(0xFFFFB454), label = "chip")
+    Row(
+        Modifier.clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.28f))
+            .padding(horizontal = 12.dp, vertical = 6.dp).testTag("store_token_status"),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.size(8.dp).clip(CircleShape).background(color))
+        Text(
+            if (connected) (if (id) "Token aktif" else "Token active") else (if (id) "Mode terbatas" else "Limited mode"),
+            color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 8.dp)
+        )
+    }
+}
+
+@Composable
+private fun StatTile(icon: ImageVector, label: String, value: String, modifier: Modifier, extra: @Composable () -> Unit = {}) {
+    Column(modifier.clip(RoundedCornerShape(10.dp)).background(Color(0xFF262A33)).padding(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, contentDescription = null, tint = Appearance.accent, modifier = Modifier.size(16.dp))
+            Text(label, color = ModesMuted, fontSize = 11.sp, modifier = Modifier.padding(start = 6.dp))
+        }
+        Text(value, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
+        extra()
+    }
+}
+
+@Composable
+private fun StepCard(number: Int, icon: ImageVector, title: String, body: String, modifier: Modifier, action: @Composable () -> Unit = {}) {
+    Column(modifier.clip(RoundedCornerShape(10.dp)).background(Color(0xFF262A33)).padding(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(26.dp).clip(CircleShape).background(Appearance.accent.copy(alpha = 0.2f)), contentAlignment = Alignment.Center) {
+                Text("$number", color = Appearance.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+            Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.padding(start = 10.dp).size(18.dp))
+            Text(title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 8.dp))
+        }
+        Text(body, color = ModesMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp, bottom = 8.dp))
+        action()
+    }
 }

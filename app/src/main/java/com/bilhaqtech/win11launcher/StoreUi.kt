@@ -116,8 +116,12 @@ private class StoreText(val id: Boolean) {
     }
     fun error(code: String): String = when {
         code.startsWith("rate:") -> t(
-            "GitHub's limit for this network was reached. Try again in ${code.removePrefix("rate:")} min.",
-            "Batas GitHub untuk jaringan ini tercapai. Coba lagi dalam ${code.removePrefix("rate:")} menit."
+            "GitHub's limit for this network was reached. Try again in ${code.removePrefix("rate:")} min, or add a GitHub token in Settings > Apps > BDeck Store.",
+            "Batas GitHub untuk jaringan ini tercapai. Coba lagi dalam ${code.removePrefix("rate:")} menit, atau pasang token GitHub di Pengaturan > Aplikasi > BDeck Store."
+        )
+        code == "token" -> t(
+            "GitHub rejected the saved token. Replace it in Settings > Apps > BDeck Store.",
+            "GitHub menolak token yang tersimpan. Ganti di Pengaturan > Aplikasi > BDeck Store."
         )
         code == "notfound" || code == "norelease" -> t("This project has no release yet.", "Proyek ini belum punya rilis.")
         code == "noapk" -> t("The latest release has no APK for this tablet.", "Rilis terbaru tidak berisi APK untuk tablet ini.")
@@ -143,6 +147,7 @@ fun StoreWindow(state: StoreState) {
     val catalog by CatalogHolder.apps.collectAsState()
     val updates by Store.updates.collectAsState()
     LaunchedEffect(Unit) {
+        GitHubToken.load(context)
         CatalogHolder.ensure(context)
         runCatching { CatalogHolder.refresh(context) }
     }

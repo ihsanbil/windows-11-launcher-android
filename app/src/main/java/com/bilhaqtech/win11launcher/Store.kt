@@ -133,15 +133,57 @@ object StoreCatalog {
 }
 
 /** Plain HTTPS with GitHub's rate limit turned into a readable message. */
+/**
+ * The user's own GitHub token, raising GitHub's limit from 60 to 5,000 requests an hour.
+ * Sealed with the Android Keystore on this device and sent only to api.github.com.
+ */
+object GitHubToken {
+    private const val PREFS = "store"
+    private const val KEY_ALIAS = "bdeck_github_token"
+    private val _value = MutableStateFlow<String?>(null)
+    val value: StateFlow<String?> = _value
+    @Volatile private var loaded = false
+
+    fun load(context: Context) {
+        if (loaded) return
+        loaded = true
+        _value.value = prefs(context).getString("github_token", null)?.let { Secrets.open(KEY_ALIAS, it) }
+    }
+
+    /** False when the Keystore could not seal it: then nothing is kept. */
+    fun save(context: Context, token: String): Boolean {
+        val sealed = Secrets.seal(KEY_ALIAS, token) ?: return false
+        prefs(context).edit().putString("github_token", sealed).apply()
+        loaded = true
+        _value.value = token
+        return true
+    }
+
+    fun clear(context: Context) {
+        prefs(context).edit().remove("github_token").apply()
+        loaded = true
+        _value.value = null
+    }
+
+    private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+}
+
+/** What GitHub allows this token (or this device without one) per hour. */
+data class RateLimit(val limit: Int, val remaining: Int)
+
 internal object Http {
-    fun get(url: String, accept: String? = null): String {
+    private const val GITHUB_API = "https://api.github.com/"
+
+    fun get(url: String, accept: String? = null, token: String? = GitHubToken.value.value): String {
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 15_000
         c.readTimeout = 20_000
         c.setRequestProperty("User-Agent", "BDeck-Store")
         accept?.let { c.setRequestProperty("Accept", it) }
+        if (url.startsWith(GITHUB_API)) token?.takeIf { it.isNotBlank() }?.let { c.setRequestProperty("Authorization", "Bearer $it") }
         try {
             val code = c.responseCode
+            if (code == 401) throw StoreException("token")
             if (code == 403 || code == 429) {
                 val reset = c.getHeaderField("X-RateLimit-Reset")?.toLongOrNull()
                 val minutes = reset?.let { ((it * 1000 - System.currentTimeMillis()) / 60_000).coerceAtLeast(1) }
@@ -161,6 +203,12 @@ object GitHubStore {
     private val releases = HashMap<String, Pair<Long, StoreRelease?>>()
     private val infos = HashMap<String, Pair<Long, StoreRepoInfo>>()
     private const val CACHE_MS = 30 * 60_000L
+
+    /** Checks a token before it is saved: "token" when GitHub refuses it. */
+    fun rateLimit(token: String?): RateLimit {
+        val core = JSONObject(Http.get("$API/rate_limit", "application/vnd.github+json", token)).getJSONObject("resources").getJSONObject("core")
+        return RateLimit(core.optInt("limit"), core.optInt("remaining"))
+    }
 
     private val iso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
 
@@ -263,6 +311,7 @@ object Store {
     private const val CHANNEL = "store_updates"
     private const val ACTION_INSTALL_RESULT = "com.bilhaqtech.win11launcher.STORE_INSTALL_RESULT"
     private const val CHECK_EVERY_MS = 6 * 60 * 60_000L
+    private const val CHECK_WITH_TOKEN_MS = 60 * 60_000L
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -533,7 +582,9 @@ object Store {
     /** From the automation clock: checks every few hours and posts a notification when something is new. */
     fun checkIfDue(context: Context) {
         val app = context.applicationContext
-        if (System.currentTimeMillis() - prefs(app).getLong("lastCheck", 0) < CHECK_EVERY_MS) return
+        GitHubToken.load(app)
+        val every = if (GitHubToken.value.value != null) CHECK_WITH_TOKEN_MS else CHECK_EVERY_MS
+        if (System.currentTimeMillis() - prefs(app).getLong("lastCheck", 0) < every) return
         prefs(app).edit().putLong("lastCheck", System.currentTimeMillis()).apply()
         scope.launch {
             CatalogHolder.ensure(app)

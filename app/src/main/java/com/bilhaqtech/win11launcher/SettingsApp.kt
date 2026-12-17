@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.ViewQuilt
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
+import androidx.compose.material.icons.outlined.ShoppingBag
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.RocketLaunch
 import androidx.compose.material.icons.outlined.DoNotDisturbOn
@@ -77,6 +78,7 @@ internal enum class SettingsSub(val category: SettingsCategory) {
     AUTOMATION(SettingsCategory.APPS),
     STARTUP(SettingsCategory.APPS),
     COMPANIONS(SettingsCategory.APPS),
+    STORE(SettingsCategory.APPS),
 }
 
 /** One searchable setting: where "Find a setting" takes the user. */
@@ -117,7 +119,7 @@ internal class SettingsStrings(
     val background: String, val colorsHint: String, val lockScreenHint: String, val desktopIcons: String,
     val installedAppsHint: String, val appsCount: (Int) -> String, val searchApps: String,
     val defaultApps: String, val defaultAppsHint: String, val automationHint: String,
-    val focusHint: String, val startupHint: String, val companionsHint: String, val darkMode: String, val on: String, val off: String,
+    val focusHint: String, val startupHint: String, val companionsHint: String, val storeHint: String, val darkMode: String, val on: String, val off: String,
     val signIn: String, val signInHint: String, val emailAccounts: String, val emailAccountsHint: String,
     val otherUsers: String, val otherUsersHint: String, val yourInfo: String,
     val dateTime: String, val region: String, val regionHint: String, val typing: String, val typingHint: String,
@@ -159,6 +161,7 @@ private val EnglishSettingsStrings = SettingsStrings(
             SettingsSub.FOCUS -> "Focus assist"
             SettingsSub.STARTUP -> "Startup"
             SettingsSub.COMPANIONS -> "Linux and Windows apps"
+            SettingsSub.STORE -> STORE_TITLE
         }
     },
     localAccount = "Local account",
@@ -198,7 +201,7 @@ private val EnglishSettingsStrings = SettingsStrings(
     defaultApps = "Default apps", defaultAppsHint = "Defaults for files, links, home app",
     automationHint = "Rules that act on their own",
     focusHint = "Do not disturb while gaming or in full screen", startupHint = "Apps that open when the tablet starts",
-    companionsHint = "Termux and Winlator", darkMode = "Dark mode", on = "On", off = "Off",
+    companionsHint = "Termux and Winlator", storeHint = "GitHub token and update checks", darkMode = "Dark mode", on = "On", off = "Off",
     signIn = "Sign-in options", signInHint = "PIN, password, fingerprint, face",
     emailAccounts = "Email & accounts", emailAccountsHint = "Accounts used by email, calendar and contacts",
     otherUsers = "Other users", otherUsersHint = "Guest and other people on this device",
@@ -246,6 +249,7 @@ private val IndonesianSettingsStrings = SettingsStrings(
             SettingsSub.FOCUS -> "Bantuan fokus"
             SettingsSub.STARTUP -> "Startup"
             SettingsSub.COMPANIONS -> "Aplikasi Linux dan Windows"
+            SettingsSub.STORE -> STORE_TITLE
         }
     },
     localAccount = "Akun lokal",
@@ -285,7 +289,7 @@ private val IndonesianSettingsStrings = SettingsStrings(
     defaultApps = "Aplikasi default", defaultAppsHint = "Default untuk file, tautan, aplikasi beranda",
     automationHint = "Aturan yang berjalan sendiri",
     focusHint = "Jangan ganggu saat main game atau layar penuh", startupHint = "Aplikasi yang terbuka saat tablet dinyalakan",
-    companionsHint = "Termux dan Winlator", darkMode = "Mode gelap", on = "Aktif", off = "Mati",
+    companionsHint = "Termux dan Winlator", storeHint = "Token GitHub dan cek pembaruan", darkMode = "Mode gelap", on = "Aktif", off = "Mati",
     signIn = "Opsi masuk", signInHint = "PIN, kata sandi, sidik jari, wajah",
     emailAccounts = "Email & akun", emailAccountsHint = "Akun untuk email, kalender dan kontak",
     otherUsers = "Pengguna lain", otherUsersHint = "Tamu dan orang lain di perangkat ini",
@@ -381,6 +385,7 @@ fun SettingsWindowContent(
                         SettingsSub.FOCUS -> FocusAssistPage()
                         SettingsSub.STARTUP -> StartupAppsPage()
                         SettingsSub.COMPANIONS -> CompanionAppsPage()
+                        SettingsSub.STORE -> StoreSettingsPage()
                     }
                 }
             }
@@ -928,6 +933,7 @@ private fun AppsPage(s: SettingsStrings, open: (SettingsSub) -> Unit) {
     SettingsRow(Icons.Outlined.AutoMode, s.sub(SettingsSub.AUTOMATION), s.automationHint, tag = "settings_automation", onClick = { open(SettingsSub.AUTOMATION) })
     SettingsRow(Icons.Outlined.RocketLaunch, s.sub(SettingsSub.STARTUP), s.startupHint, tag = "settings_startup", onClick = { open(SettingsSub.STARTUP) })
     SettingsRow(Icons.Outlined.Terminal, s.sub(SettingsSub.COMPANIONS), s.companionsHint, tag = "settings_companions", onClick = { open(SettingsSub.COMPANIONS) })
+    SettingsRow(Icons.Outlined.ShoppingBag, s.sub(SettingsSub.STORE), s.storeHint, tag = "settings_store", onClick = { open(SettingsSub.STORE) })
 }
 
 @Composable
@@ -1070,6 +1076,7 @@ private fun settingsIndex(s: SettingsStrings): List<SettingsEntry> {
         SettingsEntry(s.sub(SettingsSub.STARTUP), SettingsCategory.APPS, SettingsSub.STARTUP),
         SettingsEntry(s.sub(SettingsSub.COMPANIONS), SettingsCategory.APPS, SettingsSub.COMPANIONS),
         SettingsEntry("Termux", SettingsCategory.APPS, SettingsSub.COMPANIONS), SettingsEntry("Winlator", SettingsCategory.APPS, SettingsSub.COMPANIONS),
+        SettingsEntry(s.sub(SettingsSub.STORE), SettingsCategory.APPS, SettingsSub.STORE), SettingsEntry("GitHub token", SettingsCategory.APPS, SettingsSub.STORE),
         SettingsEntry(s.sub(SettingsSub.FOCUS), SettingsCategory.SYSTEM, SettingsSub.FOCUS),
         SettingsEntry(s.darkMode, SettingsCategory.PERSONALIZATION, SettingsSub.COLORS),
         SettingsEntry(s.yourInfo, SettingsCategory.ACCOUNTS), SettingsEntry(s.signIn, SettingsCategory.ACCOUNTS),
