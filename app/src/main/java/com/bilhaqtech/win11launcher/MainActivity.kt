@@ -144,6 +144,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         keyboardGuard.attach()
+        Automation.start(this)
         handleViewIntent(intent)
     }
 
@@ -431,6 +432,11 @@ fun Windows11SimulatorApp() {
     var nightLightStrength by remember { mutableStateOf(NightLight.savedStrength(context)) }
     val nightLightSystemWide by NightLight.systemWide.collectAsState()
     // Over every app when Android allows it; re-checked when the user comes back from granting access
+    // Automation rules can switch night light; the request is cleared once applied
+    val automationNightLight by Automation.nightLight.collectAsState()
+    LaunchedEffect(automationNightLight) {
+        automationNightLight?.let { nightLightEnabled = it; Automation.nightLightApplied() }
+    }
     LaunchedEffect(nightLightEnabled, nightLightStrength) {
         NightLight.apply(context, nightLightEnabled, nightLightStrength)
     }
@@ -2645,6 +2651,7 @@ fun SettingsWindowContent(
         }
         AppearanceSettings()
         NightLightSettings()
+        AutomationSettings(language)
 
         // Core system info inside settings
         Text(strings.aboutSystem, color = Appearance.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
