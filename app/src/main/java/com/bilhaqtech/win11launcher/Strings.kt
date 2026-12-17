@@ -269,7 +269,7 @@ val EnglishStrings = Strings(
     recycleBin = "Recycle Bin",
     readmeFileName = "ReadMe.txt",
     readmeContent = """
-        Welcome to Windows 11 Desktop by Bilhaqtech!
+        Welcome to BDeck by Bilhaqtech!
 
         A Windows 11 style home screen for Android tablets.
 
@@ -361,9 +361,9 @@ val EnglishStrings = Strings(
     saveChangesTo = { "Do you want to save changes to $it?" },
     dontSave = "Don't save",
     cancel = "Cancel",
-    homeBannerTitle = "Make Windows 11 Desktop your home screen",
+    homeBannerTitle = "Make BDeck your home screen",
     homeBannerBody = "The Home button still opens the tablet's original launcher, so you keep landing there. Set this desktop as the default home app to always come back here.",
-    homeBannerSteps = "No choice appears? Open Settings, then Apps, Default apps, Home app, and pick Windows 11 Desktop.",
+    homeBannerSteps = "No choice appears? Open Settings, then Apps, Default apps, Home app, and pick BDeck.",
     setDefault = "Set as default",
     later = "Later",
     restrictedTitle = "Allow restricted settings first",
@@ -521,7 +521,7 @@ val EnglishStrings = Strings(
     shadeEnable = "Use the Windows notification center",
     shadeHint = "On the desktop, swiping down from the top opens the Windows 11 notification center instead of Android's panel. Needs the accessibility service below. In full-screen apps Android's panel still works.",
     powerButtonHint = "Lets Start › Power lock the device, restart and shut down. Uses the same accessibility service as the app title bars.",
-    powerButtonEnable = "Turn on \"Windows 11 Desktop\" in Accessibility",
+    powerButtonEnable = "Turn on \"BDeck\" in Accessibility",
     enabled = "Enabled",
     appWindowsTitle = "App windows",
     openInWindows = "Open apps in windows",
@@ -530,7 +530,7 @@ val EnglishStrings = Strings(
     freeformSteps = "Open Developer options, turn on \"Enable freeform windows\" and \"Force activities to be resizable\", then restart the tablet.",
     developerOptions = "Developer options",
     titleBarsStatus = "Windows 11 title bars",
-    titleBarsHint = "Turn on \"Windows 11 Desktop\" in Accessibility so every app window gets minimize, maximize and close buttons.",
+    titleBarsHint = "Turn on \"BDeck\" in Accessibility so every app window gets minimize, maximize and close buttons.",
     testWindow = "Test: open Settings in a window",
     notActive = "Not active",
     closeWindow = "Close window",
@@ -542,7 +542,7 @@ val IndonesianStrings = Strings(
     recycleBin = "Tempat Sampah",
     readmeFileName = "BacaSaya.txt",
     readmeContent = """
-        Selamat datang di Desktop Windows 11 buatan Bilhaqtech!
+        Selamat datang di BDeck buatan Bilhaqtech!
 
         Layar utama bergaya Windows 11 untuk tablet Android.
 
@@ -634,9 +634,9 @@ val IndonesianStrings = Strings(
     saveChangesTo = { "Simpan perubahan pada $it?" },
     dontSave = "Jangan simpan",
     cancel = "Batal",
-    homeBannerTitle = "Jadikan Desktop Windows 11 layar utama",
+    homeBannerTitle = "Jadikan BDeck layar utama",
     homeBannerBody = "Tombol Home masih membuka launcher bawaan tablet, makanya Anda selalu kembali ke sana. Jadikan desktop ini aplikasi layar utama default agar selalu kembali ke sini.",
-    homeBannerSteps = "Pilihan tidak muncul? Buka Pengaturan, lalu Aplikasi, Aplikasi default, Aplikasi layar utama, dan pilih Desktop Windows 11.",
+    homeBannerSteps = "Pilihan tidak muncul? Buka Pengaturan, lalu Aplikasi, Aplikasi default, Aplikasi layar utama, dan pilih BDeck.",
     setDefault = "Jadikan default",
     later = "Nanti",
     restrictedTitle = "Izinkan setelan terbatas dulu",
@@ -794,7 +794,7 @@ val IndonesianStrings = Strings(
     shadeEnable = "Pakai pusat notifikasi Windows",
     shadeHint = "Di desktop, geser dari atas ke bawah membuka pusat notifikasi Windows 11, bukan panel Android. Butuh layanan aksesibilitas di bawah. Di aplikasi layar penuh, panel Android tetap berfungsi.",
     powerButtonHint = "Membuat Start › Daya bisa mengunci, memulai ulang, dan mematikan perangkat. Memakai layanan aksesibilitas yang sama dengan title bar aplikasi.",
-    powerButtonEnable = "Aktifkan \"Desktop Windows 11\" di Aksesibilitas",
+    powerButtonEnable = "Aktifkan \"BDeck\" di Aksesibilitas",
     enabled = "Aktif",
     appWindowsTitle = "Jendela aplikasi",
     openInWindows = "Buka aplikasi dalam jendela",
@@ -803,7 +803,7 @@ val IndonesianStrings = Strings(
     freeformSteps = "Buka Opsi pengembang, aktifkan \"Aktifkan jendela bentuk bebas\" dan \"Paksa aktivitas agar dapat diubah ukurannya\", lalu mulai ulang tablet.",
     developerOptions = "Opsi pengembang",
     titleBarsStatus = "Title bar Windows 11",
-    titleBarsHint = "Aktifkan \"Desktop Windows 11\" di Aksesibilitas agar setiap jendela aplikasi punya tombol minimize, maximize, dan close.",
+    titleBarsHint = "Aktifkan \"BDeck\" di Aksesibilitas agar setiap jendela aplikasi punya tombol minimize, maximize, dan close.",
     testWindow = "Uji: buka Setelan dalam jendela",
     notActive = "Belum aktif",
     closeWindow = "Tutup jendela",

@@ -4,6 +4,7 @@
 
     <!-- Start menu "Uninstall" -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- Quick Settings: read Wi-Fi/network/Bluetooth state, Do Not Disturb, system brightness & rotation -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />

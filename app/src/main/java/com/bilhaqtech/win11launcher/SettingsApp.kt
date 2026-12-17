@@ -777,7 +777,7 @@ private fun AboutPage(s: SettingsStrings) {
     SectionLabel(s.windowsSpecs)
     InfoCard(
         listOf(
-            strings.productVersion to "Windows 11 Desktop ${BuildConfig.VERSION_NAME}",
+            strings.productVersion to "BDeck ${BuildConfig.VERSION_NAME}",
             strings.developer to "Bilhaqtech",
             strings.framework to "Jetpack Compose",
         )
@@ -823,7 +823,8 @@ internal fun deviceSpecRows(context: Context, strings: Strings): List<Pair<Strin
         strings.deviceName to deviceDisplayName(context),
         strings.model to "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}",
         strings.processor to listOfNotNull(socName(), "${Runtime.getRuntime().availableProcessors()} core", maxGhz).joinToString(", "),
-        (strings.installedRam to formatBytes(memory.totalBytes)).takeIf { memory.totalBytes > 0 },
+        (strings.installedRam to installedRamLabel(memory.totalBytes, if (strings === IndonesianStrings) "dapat digunakan" else "usable"))
+            .takeIf { memory.totalBytes > 0 },
         "Storage" to "${gb(storage.totalGb)} (${gb(storage.freeGb)} free)",
         "Display" to "${metrics.widthPixels} x ${metrics.heightPixels}, ${metrics.densityDpi} dpi",
         strings.systemType to systemTypeLabel(strings),

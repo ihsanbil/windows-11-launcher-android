@@ -1,4 +1,4 @@
-# Windows 11 Desktop — Android launcher
+# BDeck — Windows-style desktop launcher for Android
 
 A Windows 11 style home screen for Android tablets, by **Bilhaqtech**.
 Built with Kotlin and Jetpack Compose, tuned for the Tecno Megapad 11 (2000×1200, landscape).

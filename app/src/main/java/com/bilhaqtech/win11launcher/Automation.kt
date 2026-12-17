@@ -129,6 +129,7 @@ object Automation {
                     Intent.ACTION_TIME_TICK -> {
                         onMinute(app, Date())
                         ThemeSchedule.tick()
+                        Store.checkIfDue(app)
                     }
                     Intent.ACTION_HEADSET_PLUG -> if (!isInitialStickyBroadcast) {
                         fire(app, if (intent.getIntExtra("state", 0) == 1) TriggerKind.HEADPHONES_ON else TriggerKind.HEADPHONES_OFF)

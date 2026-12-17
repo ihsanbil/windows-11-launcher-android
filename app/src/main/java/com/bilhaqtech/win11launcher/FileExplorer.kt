@@ -1,7 +1,6 @@
 package com.bilhaqtech.win11launcher
 
 import android.Manifest
-import android.app.ActivityManager
 import android.app.AppOpsManager
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -290,7 +289,7 @@ private val EnglishExplorer = ExplorerStrings(
     items = { if (it == 1) "1 item" else "$it items" }, selected = { if (it == 1) "1 item selected" else "$it items selected" },
     emptyFolder = "This folder is empty.", noResults = "No items match your search.",
     accessTitle = "Allow access to your files",
-    accessBody = "File Explorer needs \"All files access\" to show the folders on this tablet. Turn it on for Windows 11 Desktop, then come back.",
+    accessBody = "File Explorer needs \"All files access\" to show the folders on this tablet. Turn it on for BDeck, then come back.",
     allowAccess = "Allow access",
     deleteTitle = { if (it == 1) "Delete this item permanently?" else "Delete these $it items permanently?" },
     deleteBody = "Files on the tablet's storage don't go to the Recycle Bin.",
@@ -310,7 +309,7 @@ private val IndonesianExplorer = ExplorerStrings(
     items = { "$it item" }, selected = { "$it item dipilih" },
     emptyFolder = "Folder ini kosong.", noResults = "Tidak ada item yang cocok.",
     accessTitle = "Izinkan akses ke file",
-    accessBody = "File Explorer butuh \"Akses semua file\" untuk menampilkan folder di tablet ini. Aktifkan untuk Desktop Windows 11, lalu kembali ke sini.",
+    accessBody = "File Explorer butuh \"Akses semua file\" untuk menampilkan folder di tablet ini. Aktifkan untuk BDeck, lalu kembali ke sini.",
     allowAccess = "Izinkan akses",
     deleteTitle = { if (it == 1) "Hapus item ini secara permanen?" else "Hapus $it item ini secara permanen?" },
     deleteBody = "File di penyimpanan tablet tidak masuk ke Tempat Sampah.",
@@ -875,12 +874,7 @@ private fun SectionTitle(text: String) {
 private fun DeviceSpecs() {
     val strings = LocalStrings.current
     val context = LocalContext.current
-    val ram = remember {
-        val info = ActivityManager.MemoryInfo()
-        (context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.getMemoryInfo(info)
-        val gb = info.totalMem / (1024 * 1024 * 1024.0)
-        if (gb > 0) String.format(Locale.US, "%.2f GB", gb) else "-"
-    }
+    val ram = remember { installedRamLabel(readMemory(context).totalBytes, if (strings === IndonesianStrings) "dapat digunakan" else "usable") }
     val uptimeMin = SystemClock.elapsedRealtime() / 60000
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(Card).padding(12.dp)) {
         SpecItemRow(strings.deviceName, deviceDisplayName(context))

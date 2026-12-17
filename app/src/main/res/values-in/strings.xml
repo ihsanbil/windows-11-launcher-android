@@ -1,4 +1,4 @@
 <resources>
-    <string name="app_name">Desktop Windows 11</string>
+    <string name="app_name">BDeck</string>
     <string name="power_service_description">Menambahkan title bar Windows 11 (minimize, maximize, close) ke jendela aplikasi, dan membuat tombol daya di menu Start bisa mengunci layar atau membuka menu daya. Saat keyboard terhubung, layanan ini juga menjalankan shortcut Windows (Win, Win+D, Win+E, Alt+F4, dan lainnya) di semua aplikasi. Layanan ini hanya melihat aplikasi mana yang terbuka, letak tombol title bar-nya, dan apakah tombol yang ditekan adalah salah satu shortcut itu; tombol lain diteruskan apa adanya, dan tidak ada yang disimpan atau dikirim ke mana pun.</string>
 </resources>

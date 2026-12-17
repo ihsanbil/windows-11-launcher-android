@@ -1,0 +1,626 @@
+package com.bilhaqtech.win11launcher
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Apps
+import androidx.compose.material.icons.outlined.Build
+import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.automirrored.outlined.LibraryBooks
+import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.SportsEsports
+import androidx.compose.material.icons.outlined.Star
+import androidx.compose.material.icons.outlined.Verified
+import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.material.icons.outlined.Work
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private val StoreBg = Color(0xFF1B1F2A)
+private val StoreCard = Color(0xFF242A38)
+private val StoreBorder = Color(0x1AFFFFFF)
+private val StoreMuted = Color(0xFF9AA4B2)
+
+enum class StorePage { HOME, SEARCH, LIBRARY }
+
+/** The one Store window's navigation, kept while it is closed; [open] brings the window up on a page. */
+object StoreNav {
+    val state = StoreState()
+    val requests = kotlinx.coroutines.flow.MutableSharedFlow<StorePage>(replay = 1, extraBufferCapacity = 1)
+
+    fun open(page: StorePage) {
+        state.page = page
+        state.opened = null
+        requests.tryEmit(page)
+    }
+}
+
+/** Navigation of one Store window; [opened] is the app page shown over the current page. */
+class StoreState(start: StorePage = StorePage.HOME) {
+    var page by mutableStateOf(start)
+    var query by mutableStateOf("")
+    var opened by mutableStateOf<StoreApp?>(null)
+    val searchResults = mutableStateListOf<StoreApp>()
+    var searching by mutableStateOf(false)
+    var searchError by mutableStateOf<String?>(null)
+}
+
+private class StoreText(val id: Boolean) {
+    fun t(en: String, idText: String) = if (id) idText else en
+    fun summary(app: StoreApp) = (if (id) app.summaryId.ifBlank { app.summaryEn } else app.summaryEn.ifBlank { app.summaryId })
+    fun category(c: StoreCategory) = when (c) {
+        StoreCategory.TOOLS -> t("Tools", "Alat")
+        StoreCategory.PRODUCTIVITY -> t("Productivity", "Produktivitas")
+        StoreCategory.MEDIA -> t("Media", "Media")
+        StoreCategory.INTERNET -> t("Internet", "Internet")
+        StoreCategory.DEVELOPER -> t("Developer", "Pengembang")
+        StoreCategory.GAMES -> t("Games and Windows apps", "Game dan aplikasi Windows")
+    }
+    fun error(code: String): String = when {
+        code.startsWith("rate:") -> t(
+            "GitHub's limit for this network was reached. Try again in ${code.removePrefix("rate:")} min.",
+            "Batas GitHub untuk jaringan ini tercapai. Coba lagi dalam ${code.removePrefix("rate:")} menit."
+        )
+        code == "notfound" || code == "norelease" -> t("This project has no release yet.", "Proyek ini belum punya rilis.")
+        code == "noapk" -> t("The latest release has no APK for this tablet.", "Rilis terbaru tidak berisi APK untuk tablet ini.")
+        code == "badapk" -> t("The downloaded file is not a valid app.", "File yang diunduh bukan aplikasi yang valid.")
+        code == "wrongpackage" -> t("The file is not the app listed here, so it was not installed.", "File itu bukan aplikasi yang tercantum di sini, jadi tidak dipasang.")
+        code == "unsigned" || code == "signer" -> t(
+            "The app's signature does not match the original. It was not installed, to keep you safe.",
+            "Tanda tangan aplikasi tidak cocok dengan yang asli. Tidak dipasang demi keamanan."
+        )
+        code == "permission" -> t("Allow BDeck to install apps, then try again.", "Izinkan BDeck memasang aplikasi, lalu coba lagi.")
+        code == "install" -> t("Android could not install the app.", "Android gagal memasang aplikasi.")
+        else -> t("Connection failed. Check the internet and try again.", "Koneksi gagal. Periksa internet lalu coba lagi.")
+    }
+}
+
+@Composable
+private fun storeText() = StoreText(LocalStrings.current === IndonesianStrings)
+
+@Composable
+fun StoreWindow(state: StoreState) {
+    val context = LocalContext.current
+    val s = storeText()
+    val catalog by CatalogHolder.apps.collectAsState()
+    val updates by Store.updates.collectAsState()
+    LaunchedEffect(Unit) {
+        CatalogHolder.ensure(context)
+        runCatching { CatalogHolder.refresh(context) }
+    }
+    Row(Modifier.fillMaxSize().background(StoreBg).testTag("store_window")) {
+        // Left rail like the Windows store
+        Column(
+            Modifier.width(76.dp).fillMaxHeight().padding(vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            RailItem(Icons.Outlined.Home, s.t("Home", "Beranda"), state.page == StorePage.HOME && state.opened == null, "store_nav_home") {
+                state.page = StorePage.HOME; state.opened = null
+            }
+            RailItem(Icons.Outlined.Search, s.t("Search", "Cari"), state.page == StorePage.SEARCH && state.opened == null, "store_nav_search") {
+                state.page = StorePage.SEARCH; state.opened = null
+            }
+            RailItem(
+                Icons.AutoMirrored.Outlined.LibraryBooks, s.t("Library", "Pustaka"), state.page == StorePage.LIBRARY && state.opened == null,
+                "store_nav_library", badge = updates.size
+            ) { state.page = StorePage.LIBRARY; state.opened = null }
+        }
+        Column(Modifier.weight(1f).fillMaxHeight()) {
+            SearchBar(state, s)
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                val opened = state.opened
+                when {
+                    opened != null -> AppPage(opened, s) { state.opened = null }
+                    state.page == StorePage.SEARCH -> SearchPage(state, catalog, s)
+                    state.page == StorePage.LIBRARY -> LibraryPage(state, catalog, s)
+                    else -> HomePage(state, catalog, s)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RailItem(icon: ImageVector, label: String, selected: Boolean, tag: String, badge: Int = 0, onClick: () -> Unit) {
+    Column(
+        Modifier.width(64.dp).clip(RoundedCornerShape(6.dp)).background(if (selected) Color(0x14FFFFFF) else Color.Transparent)
+            .clickable(onClick = onClick).padding(vertical = 8.dp).testTag(tag),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box {
+            Icon(icon, contentDescription = label, tint = if (selected) Appearance.accent else Color.White, modifier = Modifier.size(20.dp))
+            if (badge > 0) Box(
+                Modifier.align(Alignment.TopEnd).padding(start = 14.dp).size(14.dp).clip(RoundedCornerShape(7.dp)).background(Appearance.accent),
+                contentAlignment = Alignment.Center
+            ) { Text(badge.toString(), color = Color(0xFF0B1220), fontSize = 9.sp, fontWeight = FontWeight.Bold) }
+        }
+        Text(label, color = if (selected) Color.White else StoreMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 3.dp))
+    }
+}
+
+@Composable
+private fun SearchBar(state: StoreState, s: StoreText) {
+    val scope = rememberCoroutineScope()
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.Center) {
+        Row(
+            Modifier.widthIn(max = 520.dp).fillMaxWidth().height(34.dp).clip(RoundedCornerShape(17.dp)).background(StoreCard)
+                .border(1.dp, StoreBorder, RoundedCornerShape(17.dp)).padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(Modifier.weight(1f)) {
+                if (state.query.isEmpty()) Text(s.t("Search apps, games and GitHub projects", "Cari aplikasi, game, dan proyek GitHub"), color = StoreMuted, fontSize = 12.sp)
+                BasicTextField(
+                    value = state.query,
+                    onValueChange = { state.query = it; state.page = StorePage.SEARCH; state.opened = null },
+                    singleLine = true,
+                    textStyle = TextStyle(color = Color.White, fontSize = 12.sp),
+                    cursorBrush = SolidColor(Color.White),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { scope.launch { searchGitHub(state) } }),
+                    modifier = Modifier.fillMaxWidth().testTag("store_search")
+                )
+            }
+            Icon(
+                Icons.Outlined.Search, contentDescription = null, tint = StoreMuted,
+                modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable { scope.launch { searchGitHub(state) } }.padding(4.dp).size(16.dp)
+            )
+        }
+    }
+}
+
+private suspend fun searchGitHub(state: StoreState) {
+    val q = state.query.trim()
+    if (q.length < 2) return
+    state.page = StorePage.SEARCH
+    state.opened = null
+    state.searching = true
+    state.searchError = null
+    try {
+        val found = withContext(Dispatchers.IO) { GitHubStore.search(q) }
+        state.searchResults.clear()
+        state.searchResults.addAll(found)
+    } catch (e: StoreException) {
+        state.searchError = e.message
+    } catch (e: Exception) {
+        state.searchError = "net"
+    }
+    state.searching = false
+}
+
+@Composable
+private fun HomePage(state: StoreState, catalog: List<StoreApp>, s: StoreText) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 4.dp)) {
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                .background(Brush.horizontalGradient(listOf(Appearance.accent.copy(alpha = 0.55f), Color(0xFF2B2F7A))))
+                .padding(22.dp)
+        ) {
+            Text(STORE_TITLE, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                s.t(
+                    "Open-source apps from GitHub, checked for BDeck windows. Installs and updates straight from the developers.",
+                    "Aplikasi open-source dari GitHub yang dicek untuk jendela BDeck. Pasang dan update langsung dari pembuatnya."
+                ),
+                color = Color(0xE6FFFFFF), fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp).widthIn(max = 560.dp)
+            )
+        }
+        val featured = catalog.filter { it.featured }
+        if (featured.isNotEmpty()) {
+            SectionTitle(s.t("Featured", "Unggulan"))
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                featured.forEach { AppTile(it, s, 190.dp) { state.opened = it } }
+            }
+        }
+        StoreCategory.entries.forEach { category ->
+            val apps = catalog.filter { it.category == category }
+            if (apps.isEmpty()) return@forEach
+            SectionTitle(s.category(category), categoryIcon(category))
+            AppGrid(apps, s) { state.opened = it }
+        }
+        Spacer(Modifier.height(16.dp))
+    }
+}
+
+private fun categoryIcon(c: StoreCategory) = when (c) {
+    StoreCategory.TOOLS -> Icons.Outlined.Build
+    StoreCategory.PRODUCTIVITY -> Icons.Outlined.Work
+    StoreCategory.MEDIA -> Icons.Outlined.Movie
+    StoreCategory.INTERNET -> Icons.Outlined.Language
+    StoreCategory.DEVELOPER -> Icons.Outlined.Code
+    StoreCategory.GAMES -> Icons.Outlined.SportsEsports
+}
+
+@Composable
+private fun SectionTitle(text: String, icon: ImageVector? = null) {
+    Row(Modifier.padding(top = 18.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        icon?.let { Icon(it, contentDescription = null, tint = Appearance.accent, modifier = Modifier.padding(end = 8.dp).size(18.dp)) }
+        Text(text, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun AppGrid(apps: List<StoreApp>, s: StoreText, onOpen: (StoreApp) -> Unit) {
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val columns = (maxWidth / 250.dp).toInt().coerceAtLeast(1)
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            apps.chunked(columns).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    row.forEach { app -> Box(Modifier.weight(1f)) { AppRow(app, s) { onOpen(app) } } }
+                    repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppIcon(app: StoreApp, size: Dp) {
+    val context = LocalContext.current
+    val bitmap by produceState(StoreIcons.cached(app.iconUrl), app.iconUrl) { value = StoreIcons.load(context, app.iconUrl) }
+    Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.22f)).background(Color(0xFF30384A)), contentAlignment = Alignment.Center) {
+        val b = bitmap
+        if (b != null) Image(b.asImageBitmap(), contentDescription = null, modifier = Modifier.fillMaxSize())
+        else Icon(Icons.Outlined.Apps, contentDescription = null, tint = StoreMuted, modifier = Modifier.size(size * 0.5f))
+    }
+}
+
+@Composable
+private fun AppTile(app: StoreApp, s: StoreText, width: Dp, onClick: () -> Unit) {
+    Column(
+        Modifier.width(width).clip(RoundedCornerShape(8.dp)).background(StoreCard).border(1.dp, StoreBorder, RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick).padding(14.dp).testTag("store_tile_${app.repo}")
+    ) {
+        AppIcon(app, 52.dp)
+        Text(app.name, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.padding(top = 10.dp))
+        Text(s.summary(app), color = StoreMuted, fontSize = 11.sp, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.height(48.dp))
+    }
+}
+
+@Composable
+private fun AppRow(app: StoreApp, s: StoreText, trailing: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(StoreCard).border(1.dp, StoreBorder, RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick).padding(12.dp).testTag("store_app_${app.repo}"),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        AppIcon(app, 40.dp)
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(app.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (app.curated) Icon(Icons.Outlined.Verified, contentDescription = null, tint = Appearance.accent, modifier = Modifier.padding(start = 4.dp).size(13.dp))
+            }
+            Text(s.summary(app).ifBlank { app.repo }, color = StoreMuted, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        trailing?.invoke()
+    }
+}
+
+@Composable
+private fun SearchPage(state: StoreState, catalog: List<StoreApp>, s: StoreText) {
+    val scope = rememberCoroutineScope()
+    val q = state.query.trim()
+    val local = remember(catalog, q) {
+        if (q.isBlank()) emptyList()
+        else catalog.filter { a -> listOf(a.name, a.summaryEn, a.summaryId, a.repo).any { it.contains(q, ignoreCase = true) } }
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+        if (q.isBlank()) {
+            Text(
+                s.t("Type a name, then press Enter to search all of GitHub too.", "Ketik nama, lalu tekan Enter untuk mencari juga di seluruh GitHub."),
+                color = StoreMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp)
+            )
+            return@Column
+        }
+        if (local.isNotEmpty()) {
+            SectionTitle(s.t("Checked by BDeck", "Dicek BDeck"), Icons.Outlined.Verified)
+            AppGrid(local, s) { state.opened = it }
+        }
+        SectionTitle(s.t("From GitHub", "Dari GitHub"), Icons.Outlined.Code)
+        when {
+            state.searching -> LinearProgressIndicator(Modifier.fillMaxWidth(), color = Appearance.accent)
+            state.searchError != null -> Text(s.error(state.searchError!!), color = Color(0xFFFFB454), fontSize = 12.sp)
+            state.searchResults.isEmpty() -> StoreButton(s.t("Search GitHub for \"$q\"", "Cari \"$q\" di GitHub"), primary = true, tag = "store_search_github") {
+                scope.launch { searchGitHub(state) }
+            }
+            else -> {
+                val known = catalog.map { it.repo.lowercase() }.toSet()
+                AppGrid(state.searchResults.filter { it.repo.lowercase() !in known }, s) { state.opened = it }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+    }
+}
+
+@Composable
+private fun LibraryPage(state: StoreState, catalog: List<StoreApp>, s: StoreText) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val updates by Store.updates.collectAsState()
+    val installedVersion by Store.installedVersion.collectAsState()
+    val states by Store.states.collectAsState()
+    var checking by remember { mutableStateOf(false) }
+    val installed = remember(catalog, installedVersion, updates) { Store.installedApps(context, catalog) }
+    LaunchedEffect(catalog.size) {
+        if (catalog.isNotEmpty()) {
+            checking = true
+            runCatching { Store.checkUpdates(context, catalog) }
+            checking = false
+        }
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(s.t("Library", "Pustaka"), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            if (updates.isNotEmpty()) StoreButton(s.t("Update all", "Update semua"), primary = true, tag = "store_update_all") {
+                installed.filter { it.repo in updates }.forEach { Store.install(context, it) }
+            }
+            Spacer(Modifier.width(8.dp))
+            StoreButton(if (checking) s.t("Checking…", "Memeriksa…") else s.t("Check for updates", "Periksa pembaruan"), primary = false, tag = "store_check_updates") {
+                if (!checking) scope.launch {
+                    checking = true
+                    runCatching { Store.checkUpdates(context, catalog) }
+                    checking = false
+                }
+            }
+        }
+        SectionTitle(s.t("Updates available", "Pembaruan tersedia") + if (updates.isNotEmpty()) " (${updates.size})" else "")
+        val withUpdate = installed.filter { it.repo in updates }
+        if (withUpdate.isEmpty()) Text(
+            if (checking) s.t("Looking for new versions…", "Mencari versi baru…") else s.t("Everything is up to date.", "Semua sudah versi terbaru."),
+            color = StoreMuted, fontSize = 12.sp
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            withUpdate.forEach { app ->
+                val release = updates.getValue(app.repo)
+                val current = Store.installedInfo(context, app)?.versionName.orEmpty()
+                AppRow(app.copy(summaryEn = "$current  >  ${release.tag}", summaryId = "$current  >  ${release.tag}"), s, trailing = {
+                    InstallButton(app, states[app.repo], s.t("Update", "Update"))
+                }) { state.opened = app }
+            }
+        }
+        SectionTitle(s.t("Installed from the Store", "Terpasang dari Store"))
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            installed.filter { it.repo !in updates }.forEach { app ->
+                AppRow(app, s, trailing = {
+                    StoreButton(s.t("Open", "Buka"), primary = false, tag = "store_open_${app.repo}") { Store.open(context, app) }
+                }) { state.opened = app }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+    }
+}
+
+@Composable
+private fun AppPage(app: StoreApp, s: StoreText, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val states by Store.states.collectAsState()
+    val updates by Store.updates.collectAsState()
+    val installedVersion by Store.installedVersion.collectAsState()
+    var release by remember(app.repo) { mutableStateOf<StoreRelease?>(null) }
+    var info by remember(app.repo) { mutableStateOf<StoreRepoInfo?>(null) }
+    var error by remember(app.repo) { mutableStateOf<String?>(null) }
+    var loading by remember(app.repo) { mutableStateOf(true) }
+    LaunchedEffect(app.repo) {
+        try {
+            info = withContext(Dispatchers.IO) { runCatching { GitHubStore.repoInfo(app.repo) }.getOrNull() }
+            release = withContext(Dispatchers.IO) { GitHubStore.latestRelease(app.repo) }
+            if (release == null) error = "norelease" else if (release?.apkUrl == null) error = "noapk"
+        } catch (e: StoreException) {
+            error = e.message
+        } catch (e: Exception) {
+            error = "net"
+        }
+        loading = false
+    }
+    // Read again after an install or uninstall, and whenever the window comes back
+    val installed = remember(app.repo, installedVersion, states[app.repo]) { Store.installedInfo(context, app) }
+    val fit = remember(installed) { Store.windowFit(context, app) }
+    val state = states[app.repo]
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).testTag("store_app_page")) {
+        Row(
+            Modifier.clip(RoundedCornerShape(4.dp)).clickable(onClick = onBack).padding(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+            Text(s.t("Back", "Kembali"), color = Color.White, fontSize = 12.sp, modifier = Modifier.padding(start = 6.dp))
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            AppIcon(app, 84.dp)
+            Column(Modifier.weight(1f).padding(horizontal = 18.dp)) {
+                Text(app.name, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+                Text(app.owner, color = Appearance.accent, fontSize = 13.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.padding(top = 6.dp)) {
+                    info?.let { i ->
+                        Meta(Icons.Outlined.Star, "%,d".format(i.stars))
+                        i.license?.let { Meta(Icons.Outlined.Verified, it) }
+                    }
+                    release?.let { r -> Meta(Icons.Outlined.Code, r.tag) }
+                    release?.takeIf { it.apkSize > 0 }?.let { r -> Meta(Icons.Outlined.Apps, formatBytes(r.apkSize)) }
+                }
+            }
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                when {
+                    state != null && state !is InstallState.Failed -> InstallButton(app, state, "")
+                    installed != null -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (app.repo in updates) InstallButton(app, null, s.t("Update", "Update"))
+                        StoreButton(s.t("Open", "Buka"), primary = app.repo !in updates, tag = "store_open") { Store.open(context, app) }
+                        StoreButton(s.t("Uninstall", "Copot"), primary = false, tag = "store_uninstall") { Store.uninstall(context, app) }
+                    }
+                    loading -> LinearProgressIndicator(Modifier.width(120.dp), color = Appearance.accent)
+                    release?.apkUrl != null -> InstallButton(app, null, s.t("Install", "Pasang"))
+                }
+            }
+        }
+        (state as? InstallState.Failed)?.let { f ->
+            Notice(s.error(f.reason), warning = true) {
+                if (f.reason == "permission") StoreButton(s.t("Allow", "Izinkan"), primary = true, tag = "store_allow_install") {
+                    Store.clearFailure(app.repo)
+                    Store.requestInstallPermission(context)
+                }
+            }
+        }
+        if (state == null && error != null && installed == null) Notice(s.error(error!!), warning = true)
+        if (!app.curated) Notice(
+            s.t(
+                "Not checked by BDeck yet. It comes straight from this GitHub project: install it only if you trust the developer.",
+                "Belum dicek BDeck. Aplikasi ini langsung dari proyek GitHub tersebut: pasang hanya jika Anda percaya pembuatnya."
+            ),
+            warning = true
+        )
+        fit?.let {
+            Notice(
+                when (it) {
+                    Store.WindowFit.WINDOWED -> s.t("Runs in BDeck windows: resizable.", "Berjalan di jendela BDeck: bisa diubah ukurannya.")
+                    Store.WindowFit.FORCED -> s.t(
+                        "Runs in BDeck windows: made resizable by BDeck (the app itself prefers one size, so some screens may look stretched).",
+                        "Berjalan di jendela BDeck: dibuat bisa diubah ukurannya oleh BDeck (aplikasinya sendiri memilih satu ukuran, jadi beberapa layar bisa tampak melebar)."
+                    )
+                    Store.WindowFit.NEEDS_SETUP -> s.t(
+                        "To open it in a window, turn on app windows in Settings > System > Shizuku.",
+                        "Untuk membukanya di jendela, aktifkan jendela aplikasi di Pengaturan > Sistem > Shizuku."
+                    )
+                },
+                warning = it == Store.WindowFit.NEEDS_SETUP
+            )
+        }
+        val description = s.summary(app).ifBlank { info?.description.orEmpty() }
+        if (description.isNotBlank()) {
+            SectionTitle(s.t("Description", "Deskripsi"))
+            Text(description, color = Color(0xFFD5DCEA), fontSize = 13.sp)
+            info?.description?.takeIf { it.isNotBlank() && it != description }?.let {
+                Text(it, color = StoreMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+            }
+        }
+        release?.notes?.takeIf { it.isNotBlank() }?.let { notes ->
+            SectionTitle(s.t("What's new in ${release!!.tag}", "Yang baru di ${release!!.tag}"))
+            Text(
+                notes.lines().take(30).joinToString("\n") { it.trim().removePrefix("#").removePrefix("#").trim() },
+                color = Color(0xFFBFC8D6), fontSize = 12.sp
+            )
+        }
+        Row(Modifier.padding(top = 16.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            StoreButton(s.t("View on GitHub", "Lihat di GitHub"), primary = false, tag = "store_github") {
+                HomeEvents.openUrl.tryEmit("https://github.com/${app.repo}")
+            }
+            info?.homepage?.let { home ->
+                StoreButton(s.t("Website", "Situs web"), primary = false, tag = "store_homepage") { HomeEvents.openUrl.tryEmit(home) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Meta(icon: ImageVector, text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, contentDescription = null, tint = StoreMuted, modifier = Modifier.size(13.dp))
+        Text(text, color = StoreMuted, fontSize = 12.sp, modifier = Modifier.padding(start = 4.dp))
+    }
+}
+
+@Composable
+private fun Notice(text: String, warning: Boolean, action: (@Composable () -> Unit)? = null) {
+    Row(
+        Modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(6.dp))
+            .background(if (warning) Color(0x22FFB454) else Color(0x1A60CDFF)).padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            if (warning) Icons.Outlined.WarningAmber else Icons.Outlined.Verified, contentDescription = null,
+            tint = if (warning) Color(0xFFFFB454) else Appearance.accent, modifier = Modifier.size(16.dp)
+        )
+        Text(text, color = Color.White, fontSize = 12.sp, modifier = Modifier.weight(1f).padding(horizontal = 10.dp))
+        action?.invoke()
+    }
+}
+
+/** Install / Update button that turns into the download progress. */
+@Composable
+private fun InstallButton(app: StoreApp, state: InstallState?, label: String) {
+    val context = LocalContext.current
+    val s = storeText()
+    when (state) {
+        is InstallState.Downloading -> Column(Modifier.width(140.dp)) {
+            Text(s.t("Downloading", "Mengunduh") + " ${(state.progress * 100).toInt()}%", color = Color.White, fontSize = 11.sp)
+            LinearProgressIndicator(progress = { state.progress }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp), color = Appearance.accent)
+        }
+        InstallState.Verifying -> Text(s.t("Checking signature…", "Memeriksa tanda tangan…"), color = Color.White, fontSize = 11.sp)
+        InstallState.Installing -> Text(s.t("Installing…", "Memasang…"), color = Color.White, fontSize = 11.sp)
+        InstallState.WaitingForUser -> Text(s.t("Confirm in the Android dialog", "Konfirmasi di dialog Android"), color = Color.White, fontSize = 11.sp)
+        else -> StoreButton(label, primary = true, tag = "store_install") {
+            Store.clearFailure(app.repo)
+            Store.install(context, app)
+        }
+    }
+}
+
+@Composable
+private fun StoreButton(label: String, primary: Boolean, tag: String, onClick: () -> Unit) {
+    Text(
+        label,
+        color = if (primary) Color(0xFF0B1220) else Color.White,
+        fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.clip(RoundedCornerShape(5.dp))
+            .background(if (primary) Appearance.accent else Color(0x1FFFFFFF))
+            .clickable(onClick = onClick).testTag(tag)
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+    )
+}

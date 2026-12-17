@@ -55,7 +55,25 @@ internal data class MemoryState(val totalBytes: Long, val availableBytes: Long, 
 internal fun readMemory(context: Context): MemoryState {
     val info = ActivityManager.MemoryInfo()
     runCatching { (context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(info) }
-    return MemoryState(info.totalMem, info.availMem, info.lowMemory)
+    // Some vendor builds report 0 here: /proc/meminfo is always readable
+    if (info.totalMem > 0) return MemoryState(info.totalMem, info.availMem, info.lowMemory)
+    val meminfo = runCatching { File("/proc/meminfo").readText() }.getOrDefault("")
+    return MemoryState(meminfoKb(meminfo, "MemTotal") * 1024, meminfoKb(meminfo, "MemAvailable") * 1024, false)
+}
+
+/** A "Name:   1234 kB" value from /proc/meminfo, in kB (0 when missing). */
+internal fun meminfoKb(text: String, key: String): Long =
+    Regex("^$key:\\s+(\\d+)", RegexOption.MULTILINE).find(text)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+
+/**
+ * RAM as Windows shows it: the size on the box, then what the system can use
+ * ("8 GB (7.45 GB usable)"). The kernel keeps some memory, so the usable size is a bit smaller.
+ */
+internal fun installedRamLabel(totalBytes: Long, usableWord: String): String {
+    if (totalBytes <= 0) return "-"
+    val gib = totalBytes / (1024.0 * 1024 * 1024)
+    val marketed = listOf(1, 2, 3, 4, 6, 8, 12, 16, 18, 24, 32, 64).firstOrNull { it >= gib } ?: kotlin.math.ceil(gib).toInt()
+    return String.format(Locale.US, "%d GB (%.2f GB %s)", marketed, gib, usableWord)
 }
 
 /** One CPU core's clock: Android hides CPU usage from apps since 8.0, but the clock stays readable. */
@@ -268,7 +286,7 @@ private val EnglishTaskManagerStrings = TaskManagerStrings(
     disk = "Disk", used = "Used", free = "Free", network = "Network", receive = "Receive", send = "Send",
     battery = "Battery", charging = "Charging", onBattery = "On battery", temperature = "Temperature", voltage = "Voltage",
     health = "Health", technology = "Technology", uptime = "Up time", coreLabel = { "Core $it" },
-    sixtySeconds = "60 seconds", good = "Good", desktopName = "Windows 11 Desktop",
+    sixtySeconds = "60 seconds", good = "Good", desktopName = "BDeck",
 )
 
 private val IndonesianTaskManagerStrings = TaskManagerStrings(
@@ -283,7 +301,7 @@ private val IndonesianTaskManagerStrings = TaskManagerStrings(
     disk = "Disk", used = "Terpakai", free = "Kosong", network = "Jaringan", receive = "Terima", send = "Kirim",
     battery = "Baterai", charging = "Mengisi daya", onBattery = "Memakai baterai", temperature = "Suhu", voltage = "Tegangan",
     health = "Kondisi", technology = "Teknologi", uptime = "Waktu aktif", coreLabel = { "Inti $it" },
-    sixtySeconds = "60 detik", good = "Baik", desktopName = "Windows 11 Desktop",
+    sixtySeconds = "60 detik", good = "Baik", desktopName = "BDeck",
 )
 
 @Composable

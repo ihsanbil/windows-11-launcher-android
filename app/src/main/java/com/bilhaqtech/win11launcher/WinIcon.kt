@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.ShoppingBag
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
@@ -496,5 +497,17 @@ fun WebAppIcon(name: String, size: Dp) {
             Icons.Outlined.Public, contentDescription = null, tint = Color.White,
             modifier = Modifier.align(Alignment.BottomEnd).size(size * 0.34f).clip(CircleShape).background(Color(0xFF1F2937)).padding(size * 0.04f)
         )
+    }
+}
+
+/** BDeck Store: a shopping bag on an accent tile. */
+@Composable
+fun WinIconStore(sizeDp: Dp) {
+    Box(
+        Modifier.size(sizeDp).clip(RoundedCornerShape(sizeDp * 0.22f))
+            .background(Brush.linearGradient(listOf(Color(0xFF3AA0FF), Color(0xFF6B4BFF)))),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(Icons.Outlined.ShoppingBag, contentDescription = null, tint = Color.White, modifier = Modifier.size(sizeDp * 0.62f))
     }
 }

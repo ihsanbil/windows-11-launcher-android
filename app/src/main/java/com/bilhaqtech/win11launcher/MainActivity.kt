@@ -166,6 +166,10 @@ class MainActivity : ComponentActivity() {
 
     /** Links opened from other apps (when this is the default browser) open in the built-in browser. */
     private fun handleViewIntent(intent: Intent?) {
+        if (intent?.action == Store.ACTION_OPEN_STORE_UPDATES) {
+            StoreNav.open(StorePage.LIBRARY)
+            return
+        }
         val data = intent?.data ?: return
         if (intent.action == Intent.ACTION_VIEW && (data.scheme == "http" || data.scheme == "https")) {
             HomeEvents.openUrl.tryEmit(data.toString())
@@ -271,7 +275,7 @@ fun defaultWindowSize(screenWidth: Dp, screenHeight: Dp, type: WindowType? = nul
             (screenHeight * 0.78f).coerceAtMost(screenHeight - TaskbarHeight - 16.dp)
         )
     }
-    if (type == WindowType.SETTINGS || type == WindowType.TASK_MANAGER) {
+    if (type == WindowType.SETTINGS || type == WindowType.TASK_MANAGER || type == WindowType.STORE) {
         // Room for the navigation pane beside the page, as these open on Windows
         return DpSize(
             (screenWidth * 0.72f).coerceIn(360.dp, 1040.dp).coerceAtMost(screenWidth - 16.dp),
@@ -928,6 +932,13 @@ fun Windows11SimulatorApp() {
             isActionCenterOpen = false
             isHiddenIconsOpen = false
             showContextMenu = false
+        }
+    }
+    LaunchedEffect(Unit) {
+        StoreNav.requests.collect { _ ->
+            @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+            StoreNav.requests.resetReplayCache()
+            openWindow(WindowType.STORE, null, STORE_TITLE)
         }
     }
     LaunchedEffect(Unit) {
@@ -1888,6 +1899,7 @@ fun windowTitle(window: OpenWindow, strings: Strings): String = when (window.typ
     WindowType.REMOTE_DESKTOP -> strings.remoteDesktop
     WindowType.PHONE_LINK -> strings.phoneLink
     WindowType.TASK_MANAGER -> TASK_MANAGER_TITLE
+    WindowType.STORE -> STORE_TITLE
 }
 
 @Composable
@@ -1902,6 +1914,7 @@ fun WindowTypeIcon(type: WindowType, recycleBinEmpty: Boolean, size: Dp) = when 
     WindowType.REMOTE_DESKTOP -> WinIconRemoteDesktop(sizeDp = size)
     WindowType.PHONE_LINK -> WinIconPhoneLink(sizeDp = size)
     WindowType.TASK_MANAGER -> WinIconTaskManager(sizeDp = size)
+    WindowType.STORE -> WinIconStore(sizeDp = size)
 }
 
 // Window Container Composable (Enables moving, resizing, closing and maximize status)
@@ -2137,6 +2150,7 @@ fun DesktopWindowLayer(
                     WindowType.REMOTE_DESKTOP -> RemoteDesktopContent()
                     WindowType.PHONE_LINK -> PhoneLinkContent()
                     WindowType.TASK_MANAGER -> TaskManagerContent()
+                    WindowType.STORE -> StoreWindow(StoreNav.state)
                 }
             }
         }
