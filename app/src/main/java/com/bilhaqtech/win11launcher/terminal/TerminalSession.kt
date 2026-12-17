@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.bilhaqtech.win11launcher.openCompanion
 import java.io.File
 import java.io.InputStreamReader
 import java.io.OutputStream
@@ -263,6 +264,7 @@ class TerminalSession(
             "history", "get-history", "doskey" ->
                 history.forEachIndexed { i, h -> add("${(i + 1).toString().padStart(4)}  $h", LineKind.OUTPUT) }
             "ipconfig" -> ipconfig()
+            "termux", "winlator" -> if (!openCompanion(app, word)) error(strings.notInstalled(word.replaceFirstChar { it.uppercase() }))
             "systeminfo", "ver", "\$psversiontable" -> systemInfo()
             "start", "open", "start-process" -> {
                 if (arg.isEmpty()) error(strings.startUsage) else onStart(arg.trim('"'))

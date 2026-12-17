@@ -119,12 +119,17 @@ object Automation {
         started = true
         val app = context.applicationContext
         load(app)
+        FocusAssist.load(app)
+        ThemeSchedule.load(app)
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(c: Context, intent: Intent) {
                 when (intent.action) {
                     Intent.ACTION_POWER_CONNECTED -> fire(app, TriggerKind.CHARGER_ON)
                     Intent.ACTION_POWER_DISCONNECTED -> fire(app, TriggerKind.CHARGER_OFF)
-                    Intent.ACTION_TIME_TICK -> onMinute(app, Date())
+                    Intent.ACTION_TIME_TICK -> {
+                        onMinute(app, Date())
+                        ThemeSchedule.tick()
+                    }
                     Intent.ACTION_HEADSET_PLUG -> if (!isInitialStickyBroadcast) {
                         fire(app, if (intent.getIntExtra("state", 0) == 1) TriggerKind.HEADPHONES_ON else TriggerKind.HEADPHONES_OFF)
                     }

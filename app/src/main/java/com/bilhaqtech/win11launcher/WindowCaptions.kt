@@ -273,6 +273,7 @@ class WindowCaptionController(private val service: AccessibilityService) {
                 candidates += WindowCandidate(AppWindowInfo(w.id, pkg, "", b, focused = false, fullscreen = true), hasParent = false)
             }
         }
+        updateFocusAssist(all, candidates.firstOrNull()?.info, dw, dh)
         val apps = captionedWindows(candidates, fullscreenPackages).filter { it.packageName.isNotEmpty() }
         val merged = mergeAppPanes(apps, dw, dh)
         if (merged.any { !it.fullscreen }) AppWindows.lastReport = windowReport(all, dw, dh, merged)
@@ -290,6 +291,18 @@ class WindowCaptionController(private val service: AccessibilityService) {
         // Apps that quit on their own may not send a last window event: look again while a bar is up
         handler.removeCallbacks(recheck)
         if (captions.isNotEmpty()) handler.postDelayed(recheck, 1500)
+    }
+
+    /** A game, or an app that hid the status bar, filling the screen in front: Focus Assist turns on. */
+    private fun updateFocusAssist(all: List<AccessibilityWindowInfo>, top: AppWindowInfo?, dw: Int, dh: Int) {
+        if (!FocusAssist.enabled.value) return
+        val statusBarShown = all.any { w ->
+            val b = Rect().also { w.getBoundsInScreen(it) }
+            w.type == AccessibilityWindowInfo.TYPE_SYSTEM && b.top == 0 && b.height() in 1..dh / 10 && b.width() >= dw / 2
+        }
+        val immersive = top != null && top.fullscreen && top.packageName.isNotEmpty() &&
+            (!statusBarShown || (top.packageName != UNREADABLE_PACKAGE && FocusAssist.isGame(service, top.packageName)))
+        FocusAssist.onForeground(service, immersive)
     }
 
     /** What the service saw when it gave a window a title bar, for bug reports (Settings, copy). */

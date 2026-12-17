@@ -18,6 +18,17 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 
 @Composable
 fun WinIconWindows(sizeDp: Dp = 24.dp) {
@@ -464,6 +475,26 @@ fun WinIconPhoneLink(sizeDp: Dp = 24.dp) {
             topLeft = Offset(w * 0.58f, h * 0.35f),
             size = Size(w * 0.32f, h * 0.48f),
             cornerRadius = CornerRadius(w * 0.05f)
+        )
+    }
+}
+
+/** Icon of a site installed as an app: its first letter on an accent tile, with a small globe. */
+@Composable
+fun WebAppIcon(name: String, size: Dp) {
+    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.size(size * 0.86f).clip(RoundedCornerShape(size * 0.22f)).background(Appearance.accent),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                name.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "?",
+                color = Color(0xFF0B1220), fontSize = (size.value * 0.42f).sp, fontWeight = FontWeight.SemiBold
+            )
+        }
+        Icon(
+            Icons.Outlined.Public, contentDescription = null, tint = Color.White,
+            modifier = Modifier.align(Alignment.BottomEnd).size(size * 0.34f).clip(CircleShape).background(Color(0xFF1F2937)).padding(size * 0.04f)
         )
     }
 }

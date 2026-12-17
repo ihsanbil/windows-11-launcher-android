@@ -7,6 +7,7 @@ import android.view.KeyEvent
 import android.view.ViewGroup
 import android.webkit.WebChromeClient
 import android.widget.Toast
+import com.bilhaqtech.win11launcher.HomeEvents
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -113,6 +114,7 @@ import androidx.compose.material.icons.outlined.FileUpload
 import androidx.compose.material.icons.outlined.FindInPage
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.InstallDesktop
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
@@ -578,7 +580,7 @@ fun BrowserContent(session: BrowserSession, strings: BrowserStrings) {
                 .background(PageBg)
                 .onPreviewKeyEvent { if (it.type == KeyEventType.KeyDown) shortcuts(it.nativeKeyEvent) else false }
         ) {
-            Toolbar(
+            if (session.appMode) WebAppBar(session, tab, strings) else Toolbar(
                 session = session,
                 tab = tab,
                 strings = strings,
@@ -589,7 +591,7 @@ fun BrowserContent(session: BrowserSession, strings: BrowserStrings) {
                 onViewSource = { openSource() },
                 onDownloads = openDownloads,
             )
-            if (session.bookmarks.isNotEmpty()) FavoritesBar(session) { url ->
+            if (session.bookmarks.isNotEmpty() && !session.appMode) FavoritesBar(session) { url ->
                 focusManager.clearFocus()
                 session.navigate(tab, url)
             }
@@ -672,6 +674,36 @@ fun BrowserContent(session: BrowserSession, strings: BrowserStrings) {
             )
         }
     }
+}
+
+/** The host name of a site, as the name of an app made from it. */
+fun webAppName(url: String): String =
+    runCatching { android.net.Uri.parse(url).host?.removePrefix("www.") }.getOrNull()?.takeIf { it.isNotBlank() } ?: url
+
+/** An installed site's slim bar: back, reload, and a way out to the full browser. */
+@Composable
+private fun WebAppBar(session: BrowserSession, tab: BrowserTab, strings: BrowserStrings) {
+    Row(
+        Modifier.fillMaxWidth().height(34.dp).padding(horizontal = 6.dp).testTag("web_app_bar"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        AppBarButton(Icons.AutoMirrored.Outlined.ArrowBack, strings.back, tab.canGoBack) { session.back(tab) }
+        AppBarButton(Icons.Outlined.Refresh, strings.reload, true) { session.reloadOrStop(tab) }
+        Text(
+            webAppName(tab.url), color = Color(0xFF9AA4B2), fontSize = 12.sp, maxLines = 1,
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = 6.dp)
+        )
+        AppBarButton(Icons.Outlined.OpenInNew, strings.openInPortal, true) { HomeEvents.openUrl.tryEmit(tab.url) }
+    }
+}
+
+@Composable
+private fun AppBarButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
+    Icon(
+        icon, contentDescription = label, tint = if (enabled) Color.White else Color(0x55FFFFFF),
+        modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable(enabled = enabled, onClick = onClick).padding(6.dp).size(16.dp)
+    )
 }
 
 /**
@@ -778,6 +810,10 @@ private fun Toolbar(
                         MenuRow(Icons.Outlined.Translate, strings.translate, "", enabled = PageTranslate.canTranslate(tab.url)) { menu = false; session.translate(tab) }
                     }
                     MenuRow(Icons.Outlined.Cast, strings.cast, "") { menu = false; session.showCast = true }
+                    MenuRow(Icons.Outlined.InstallDesktop, strings.installApp, "", enabled = !tab.isNewTab && !tab.isInternal && !session.isIncognito) {
+                        menu = false
+                        session.onInstallApp(tab.title.ifBlank { webAppName(tab.url) }, tab.url)
+                    }
                     MenuRow(Icons.AutoMirrored.Outlined.MenuBook, a11yStrings(strings).readingMode, "", enabled = !tab.isNewTab && !tab.isInternal) {
                         menu = false
                         onPanel(SidePanel.READING_MODE)

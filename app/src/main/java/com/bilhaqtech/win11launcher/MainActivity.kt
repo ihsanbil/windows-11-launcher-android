@@ -147,6 +147,7 @@ class MainActivity : ComponentActivity() {
         }
         keyboardGuard.attach()
         Automation.start(this)
+        StartupApps.runIfBooted(this)
         SecondScreen.start(this)
         PhoneLink.startIfPaired(this)
         handleViewIntent(intent)
@@ -252,6 +253,8 @@ val TaskbarHeight = 48.dp
 
 /** Window id of the first browser window; other profiles open as "BROWSER:<profile id>". */
 const val MAIN_BROWSER = "BROWSER"
+/** Window id prefix of a site installed as an app (a browser window without tabs). */
+const val WEB_APP_PREFIX = "webapp:"
 
 // Default (non-maximized) window size, scaled to the screen: compact on phones,
 // roomy on tablets such as an 11" 2000x1200 panel (~1333x800 dp in landscape).
@@ -314,6 +317,10 @@ fun Windows11SimulatorApp() {
     val appearance = remember { AppearanceState(saved?.accent ?: Appearance.accents.first(), saved?.transparency ?: true) }
     // Spotlight: show the last picture at once, then fetch today's (again each hour until it arrives)
     val spotlightPhoto by Spotlight.image.collectAsState()
+    // Scheduled dark mode swaps the Bloom wallpaper between its light and dark version
+    LaunchedEffect(Unit) {
+        ThemeSchedule.dark.collect { dark -> if (dark != null) wallpaperTheme = ThemeSchedule.wallpaperFor(wallpaperTheme, dark) }
+    }
     LaunchedEffect(wallpaperTheme) {
         if (wallpaperTheme != WallpaperTheme.SPOTLIGHT) return@LaunchedEffect
         val maxWidth = context.resources.displayMetrics.let { maxOf(it.widthPixels, it.heightPixels) }
@@ -370,8 +377,10 @@ fun Windows11SimulatorApp() {
     val openWindows = remember { restored.map { it.window }.toMutableStateList() }
     // Filled in once openWindow exists; sessions call it to open another profile's window
     val openProfileHolder = remember { arrayOf<(BrowserProfile, Boolean) -> Unit>({ _, _ -> }) }
+    val installWebAppHolder = remember { arrayOf<(String, String) -> Unit>({ _, _ -> }) }
     fun newBrowserSession(profile: BrowserProfile, fresh: Boolean) = BrowserSession(context, profile).also { s ->
         s.onOpenProfile = { other -> openProfileHolder[0](other, !other.ephemeral && browserProfiles.account(other) == null) }
+        s.onInstallApp = { name, url -> installWebAppHolder[0](name, url) }
         if (fresh) s.showProfilePanel = true
         if (!profile.ephemeral) browserProfiles.lastUsedId = profile.id
     }
@@ -382,7 +391,10 @@ fun Windows11SimulatorApp() {
         mutableStateMapOf<String, BrowserSession>().apply {
             restored.filter { it.window.type == WindowType.BROWSER }.forEach { w ->
                 val profile = browserProfiles.find(w.profileId!!)!!
-                put(w.window.id, newBrowserSession(profile, false).also { it.restoreTabs(w.tabs, w.pinnedTabs, w.activeTab) })
+                put(w.window.id, newBrowserSession(profile, false).also {
+                    it.restoreTabs(w.tabs, w.pinnedTabs, w.activeTab)
+                    it.appMode = w.window.id.startsWith(WEB_APP_PREFIX)
+                })
             }
         }
     }
@@ -492,6 +504,7 @@ fun Windows11SimulatorApp() {
     var lastToast by remember { mutableStateOf<WinNotification?>(null) } // kept during the exit animation
     LaunchedEffect(Unit) {
         NotificationHub.posted.collect {
+            if (FocusAssist.active.value) return@collect // Focus Assist holds banners back
             notificationToast = it
             lastToast = it
         }
@@ -692,6 +705,31 @@ fun Windows11SimulatorApp() {
             openWindow(WindowType.BROWSER, id.takeIf { it != MAIN_BROWSER }, title)
         }
     }
+    // A site installed as an app opens in its own window, without tabs or address bar
+    val openWebApp: (String, String) -> Unit = { name, url ->
+        val id = WEB_APP_PREFIX + url.hashCode()
+        if (id !in browserSessions) {
+            browserSessions[id] = newBrowserSession(browserProfiles.lastUsed(), false).also {
+                it.appMode = true
+                it.restoreTabs(listOf(url), 0, 0)
+            }
+        }
+        openWindow(WindowType.BROWSER, id, name)
+    }
+    installWebAppHolder[0] = { name, url ->
+        if (desktopFiles.none { it.type == DesktopFileType.WEB_APP && it.content == url }) {
+            desktopFiles.add(
+                DesktopFile(
+                    id = "web_${url.hashCode()}_${System.currentTimeMillis()}",
+                    name = name,
+                    content = url,
+                    type = DesktopFileType.WEB_APP,
+                    modified = System.currentTimeMillis()
+                )
+            )
+        }
+        Toast.makeText(context, strings.fileAddedToast(name), Toast.LENGTH_SHORT).show()
+    }
     val pickProfile: (String, BrowserProfile, Boolean) -> Unit = { windowId, profile, fresh ->
         val existing = browserSessions.entries.firstOrNull { it.value.profile.id == profile.id }?.key
         if (existing != null) {
@@ -848,7 +886,7 @@ fun Windows11SimulatorApp() {
                 }
                 DesktopShortcut.SETTINGS -> { closeMenus(); openWindow(WindowType.SETTINGS, null, strings.settings) }
                 DesktopShortcut.TASK_MANAGER -> { closeMenus(); openWindow(WindowType.TASK_MANAGER, null, TASK_MANAGER_TITLE) }
-                DesktopShortcut.SCREENSHOT -> Shortcuts.takeScreenshot(context)
+                DesktopShortcut.SCREENSHOT -> Snipping.start(context)
                 DesktopShortcut.WIDGETS -> { val open = !isWidgetsOpen; closeMenus(); isWidgetsOpen = open }
                 DesktopShortcut.CLIPBOARD -> { val open = !isClipboardOpen; closeMenus(); isClipboardOpen = open }
                 DesktopShortcut.TERMINAL -> { closeMenus(); openWindow(WindowType.TERMINAL, null, strings.terminal) }
@@ -1072,6 +1110,7 @@ fun Windows11SimulatorApp() {
                             DesktopFileType.APP_SHORTCUT ->
                                 if (shortcutApp != null) launchApp(shortcutApp)
                                 else Toast.makeText(context, strings.appCouldNotOpen(file.name), Toast.LENGTH_SHORT).show()
+                            DesktopFileType.WEB_APP -> openWebApp(file.name, file.content)
                         }
                     }
 
@@ -1145,6 +1184,7 @@ fun Windows11SimulatorApp() {
                                 DesktopFileType.APP_SHORTCUT ->
                                     if (shortcutApp != null) InstalledAppIcon(shortcutApp, iconSize.dp * 0.8f)
                                     else WinIconFolder(sizeDp = iconSize.dp)
+                                DesktopFileType.WEB_APP -> WebAppIcon(file.name, iconSize.dp * 0.8f)
                             }
                         }
                         Spacer(modifier = Modifier.height(4.dp))
@@ -1990,7 +2030,7 @@ fun DesktopWindowLayer(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                if (window.type == WindowType.BROWSER && browserSession != null) {
+                if (window.type == WindowType.BROWSER && browserSession != null && !browserSession.appMode) {
                     // Browser: tabs live in the title bar
                     BrowserTabStrip(browserSession, browserStringsFor(language), Modifier.weight(1f))
                 } else {
@@ -2072,7 +2112,7 @@ fun DesktopWindowLayer(
                     .background(Color(0xFF1E263E))
             ) {
                 when (window.type) {
-                    WindowType.THIS_PC -> FileExplorerWindow(remember(window.id) { ExplorerState(folderPath?.let(::File)) })
+                    WindowType.THIS_PC -> FileExplorerTabsWindow(remember(window.id) { ExplorerTabs(folderPath?.let(::File)) })
                     WindowType.RECYCLE_BIN -> RecycleBinWindowContent(
                         deletedFiles = recycleBinFiles,
                         onEmpty = onEmptyRecycleBin,

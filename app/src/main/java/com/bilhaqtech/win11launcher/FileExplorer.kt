@@ -54,6 +54,10 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.DriveFileRenameOutline
 import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Computer
+import androidx.compose.material.icons.outlined.Tab
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Lan
@@ -81,6 +85,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -270,6 +275,9 @@ class ExplorerStrings(
     val drives: String,
     val specs: String,
     val network: String,
+    val newTab: String,
+    val openInNewTab: String,
+    val closeTab: String,
 )
 
 private val EnglishExplorer = ExplorerStrings(
@@ -289,7 +297,7 @@ private val EnglishExplorer = ExplorerStrings(
     cancel = "Cancel", renameFailed = "That name can't be used here.", noAppToOpen = "No app on this tablet can open this file.",
     pasted = { if (it == 1) "1 item pasted" else "$it items pasted" },
     folders = "Folders", drives = "Devices and drives", specs = "Device specifications",
-    network = "Network",
+    network = "Network", newTab = "New tab", openInNewTab = "Open in new tab", closeTab = "Close tab",
 )
 
 private val IndonesianExplorer = ExplorerStrings(
@@ -309,7 +317,7 @@ private val IndonesianExplorer = ExplorerStrings(
     cancel = "Batal", renameFailed = "Nama itu tidak bisa dipakai di sini.", noAppToOpen = "Tidak ada aplikasi di tablet ini yang bisa membuka file ini.",
     pasted = { "$it item ditempel" },
     folders = "Folder", drives = "Perangkat dan drive", specs = "Spesifikasi perangkat",
-    network = "Jaringan",
+    network = "Jaringan", newTab = "Tab baru", openInNewTab = "Buka di tab baru", closeTab = "Tutup tab",
 )
 
 @Composable
@@ -412,8 +420,79 @@ private fun quickFolders(s: ExplorerStrings): List<QuickFolder> {
 }
 
 /** Windows 11 File Explorer: This PC, quick folders, and the tablet's real storage. */
+/** The tabs of one File Explorer window; cut/copy/paste works across them through [ExplorerClipboard]. */
+class ExplorerTabs(start: File? = null) {
+    val tabs = mutableStateListOf(ExplorerState(start))
+    var current by mutableIntStateOf(0)
+
+    val state get() = tabs[current.coerceIn(0, tabs.lastIndex)]
+
+    fun open(dir: File? = null) {
+        tabs.add(ExplorerState(dir))
+        current = tabs.lastIndex
+    }
+
+    /** The last tab is kept, like closing it in Windows closes the window instead. */
+    fun close(index: Int) {
+        if (tabs.size == 1 || index !in tabs.indices) return
+        tabs.removeAt(index)
+        if (current >= index) current = (current - 1).coerceAtLeast(0)
+    }
+}
+
+/** File Explorer with Windows 11 tabs on top. */
 @Composable
-fun FileExplorerWindow(state: ExplorerState = remember { ExplorerState() }) {
+fun FileExplorerTabsWindow(tabs: ExplorerTabs) {
+    val s = explorerStrings()
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier.fillMaxWidth().background(Pane).padding(start = 6.dp, top = 4.dp, end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            tabs.tabs.forEachIndexed { i, tab ->
+                val selected = i == tabs.current
+                val title = when {
+                    tab.network -> s.network
+                    else -> tab.location?.let { displayName(it, s) } ?: s.home
+                }
+                Row(
+                    Modifier.widthIn(max = 200.dp)
+                        .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
+                        .background(if (selected) Color(0xFF1A2030) else Color.Transparent)
+                        .clickable { tabs.current = i }
+                        .padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)
+                        .testTag("explorer_tab_$i"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        if (tab.location == null && !tab.network) Icons.Outlined.Computer else Icons.Outlined.Folder, null,
+                        tint = if (tab.location == null) Accent else FolderYellow, modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        title, color = if (selected) Color.White else MutedText, fontSize = 12.sp, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 6.dp).weight(1f, fill = false)
+                    )
+                    if (tabs.tabs.size > 1) Icon(
+                        Icons.Outlined.Close, s.closeTab, tint = MutedText,
+                        modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable { tabs.close(i) }.padding(3.dp).size(12.dp)
+                            .testTag("explorer_tab_close_$i")
+                    )
+                }
+            }
+            Icon(
+                Icons.Outlined.Add, s.newTab, tint = MutedText,
+                modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable { tabs.open() }.padding(6.dp).size(16.dp)
+                    .testTag("explorer_new_tab")
+            )
+        }
+        val state = tabs.state
+        key(state) { FileExplorerWindow(state, onOpenInNewTab = tabs::open) }
+    }
+}
+
+@Composable
+fun FileExplorerWindow(state: ExplorerState = remember { ExplorerState() }, onOpenInNewTab: ((File) -> Unit)? = null) {
     val s = explorerStrings()
     val context = LocalContext.current
     var hasAccess by remember { mutableStateOf(StorageAccess.granted(context)) }
@@ -467,6 +546,7 @@ fun FileExplorerWindow(state: ExplorerState = remember { ExplorerState() }) {
         open = ::open, newFolder = ::newFolder, cut = { copy(true) }, copy = { copy(false) }, paste = ::paste,
         rename = { state.selection.singleOrNull()?.let { renaming = it } },
         delete = { if (state.selection.isNotEmpty()) confirmDelete = state.selection.toList() },
+        openInNewTab = onOpenInNewTab,
     )
 
     Box(Modifier.fillMaxSize().testTag("file_explorer")) {
@@ -522,6 +602,7 @@ private class ExplorerActions(
     val paste: () -> Unit,
     val rename: () -> Unit,
     val delete: () -> Unit,
+    val openInNewTab: ((File) -> Unit)?,
 )
 
 /** Opens a file in whatever app the tablet has for it, in a window when windows are on. */
@@ -920,6 +1001,9 @@ private fun FolderListing(state: ExplorerState, s: ExplorerStrings, entries: Lis
                     }
                     DropdownMenu(expanded = menuFor == file, onDismissRequest = { menuFor = null }) {
                         MenuEntry(s.open, Icons.Outlined.Folder) { menuFor = null; a.open(file) }
+                        if (file.isDirectory) a.openInNewTab?.let { newTab ->
+                            MenuEntry(s.openInNewTab, Icons.Outlined.Tab) { menuFor = null; newTab(file) }
+                        }
                         MenuEntry(s.cut, Icons.Outlined.ContentCut) { menuFor = null; a.cut() }
                         MenuEntry(s.copy, Icons.Outlined.ContentCopy) { menuFor = null; a.copy() }
                         if (state.selection.size == 1) MenuEntry(s.rename, Icons.Outlined.DriveFileRenameOutline) { menuFor = null; a.rename() }

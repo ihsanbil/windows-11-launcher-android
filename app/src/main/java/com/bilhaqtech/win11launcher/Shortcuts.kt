@@ -153,7 +153,7 @@ object Shortcuts {
                     else -> AppWindows.minimize(context)
                 }
             }
-            DesktopShortcut.SCREENSHOT -> takeScreenshot(context)
+            DesktopShortcut.SCREENSHOT -> Snipping.start(context)
             else -> toDesktop(context, shortcut)
         }
     }

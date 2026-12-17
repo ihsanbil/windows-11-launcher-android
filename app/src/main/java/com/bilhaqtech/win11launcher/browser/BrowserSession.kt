@@ -119,6 +119,10 @@ class BrowserSession(context: Context, val profile: BrowserProfile = BrowserProf
     val isIncognito: Boolean get() = profile.kind == ProfileKind.INCOGNITO
     var showCast by mutableStateOf(false)
     var showTaskManager by mutableStateOf(false)
+    /** A site installed as an app: its own window without tabs or address bar. */
+    var appMode by mutableStateOf(false)
+    /** Set by the desktop: installs the page as an app (name, address). */
+    var onInstallApp: (String, String) -> Unit = { _, _ -> }
 
     val tabs = mutableStateListOf<BrowserTab>()
     var activeIndex by mutableIntStateOf(0)

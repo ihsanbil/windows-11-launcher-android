@@ -19,7 +19,9 @@ enum class DesktopFileType {
     /** A real folder in storage; `content` holds its absolute path. */
     FOLDER,
     /** Shortcut to an installed Android app; `content` holds the app key ("package/activity"). */
-    APP_SHORTCUT
+    APP_SHORTCUT,
+    /** A site installed from Portal as an app; `content` holds its address. */
+    WEB_APP
 }
 
 // Window state

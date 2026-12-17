@@ -21,6 +21,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.ViewQuilt
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
+import androidx.compose.material.icons.outlined.Terminal
+import androidx.compose.material.icons.outlined.RocketLaunch
+import androidx.compose.material.icons.outlined.DoNotDisturbOn
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.Icon
 import androidx.compose.material3.RadioButton
@@ -67,10 +70,13 @@ internal enum class SettingsSub(val category: SettingsCategory) {
     ABOUT(SettingsCategory.SYSTEM),
     SHIZUKU(SettingsCategory.SYSTEM),
     SOUND(SettingsCategory.SYSTEM),
+    FOCUS(SettingsCategory.SYSTEM),
     COLORS(SettingsCategory.PERSONALIZATION),
     LOCK_SCREEN(SettingsCategory.PERSONALIZATION),
     INSTALLED_APPS(SettingsCategory.APPS),
     AUTOMATION(SettingsCategory.APPS),
+    STARTUP(SettingsCategory.APPS),
+    COMPANIONS(SettingsCategory.APPS),
 }
 
 /** One searchable setting: where "Find a setting" takes the user. */
@@ -111,6 +117,7 @@ internal class SettingsStrings(
     val background: String, val colorsHint: String, val lockScreenHint: String, val desktopIcons: String,
     val installedAppsHint: String, val appsCount: (Int) -> String, val searchApps: String,
     val defaultApps: String, val defaultAppsHint: String, val automationHint: String,
+    val focusHint: String, val startupHint: String, val companionsHint: String, val darkMode: String, val on: String, val off: String,
     val signIn: String, val signInHint: String, val emailAccounts: String, val emailAccountsHint: String,
     val otherUsers: String, val otherUsersHint: String, val yourInfo: String,
     val dateTime: String, val region: String, val regionHint: String, val typing: String, val typingHint: String,
@@ -149,6 +156,9 @@ private val EnglishSettingsStrings = SettingsStrings(
             SettingsSub.LOCK_SCREEN -> "Lock screen"
             SettingsSub.INSTALLED_APPS -> "Installed apps"
             SettingsSub.AUTOMATION -> "Automation"
+            SettingsSub.FOCUS -> "Focus assist"
+            SettingsSub.STARTUP -> "Startup"
+            SettingsSub.COMPANIONS -> "Linux and Windows apps"
         }
     },
     localAccount = "Local account",
@@ -187,6 +197,8 @@ private val EnglishSettingsStrings = SettingsStrings(
     installedAppsHint = "Uninstall, app info, permissions", appsCount = { "$it apps found" }, searchApps = "Search apps",
     defaultApps = "Default apps", defaultAppsHint = "Defaults for files, links, home app",
     automationHint = "Rules that act on their own",
+    focusHint = "Do not disturb while gaming or in full screen", startupHint = "Apps that open when the tablet starts",
+    companionsHint = "Termux and Winlator", darkMode = "Dark mode", on = "On", off = "Off",
     signIn = "Sign-in options", signInHint = "PIN, password, fingerprint, face",
     emailAccounts = "Email & accounts", emailAccountsHint = "Accounts used by email, calendar and contacts",
     otherUsers = "Other users", otherUsersHint = "Guest and other people on this device",
@@ -231,6 +243,9 @@ private val IndonesianSettingsStrings = SettingsStrings(
             SettingsSub.LOCK_SCREEN -> "Layar kunci"
             SettingsSub.INSTALLED_APPS -> "Aplikasi terinstal"
             SettingsSub.AUTOMATION -> "Otomatisasi"
+            SettingsSub.FOCUS -> "Bantuan fokus"
+            SettingsSub.STARTUP -> "Startup"
+            SettingsSub.COMPANIONS -> "Aplikasi Linux dan Windows"
         }
     },
     localAccount = "Akun lokal",
@@ -269,6 +284,8 @@ private val IndonesianSettingsStrings = SettingsStrings(
     installedAppsHint = "Copot, info aplikasi, izin", appsCount = { "$it aplikasi ditemukan" }, searchApps = "Cari aplikasi",
     defaultApps = "Aplikasi default", defaultAppsHint = "Default untuk file, tautan, aplikasi beranda",
     automationHint = "Aturan yang berjalan sendiri",
+    focusHint = "Jangan ganggu saat main game atau layar penuh", startupHint = "Aplikasi yang terbuka saat tablet dinyalakan",
+    companionsHint = "Termux dan Winlator", darkMode = "Mode gelap", on = "Aktif", off = "Mati",
     signIn = "Opsi masuk", signInHint = "PIN, kata sandi, sidik jari, wajah",
     emailAccounts = "Email & akun", emailAccountsHint = "Akun untuk email, kalender dan kontak",
     otherUsers = "Pengguna lain", otherUsersHint = "Tamu dan orang lain di perangkat ini",
@@ -354,10 +371,16 @@ fun SettingsWindowContent(
                         SettingsSub.ABOUT -> AboutPage(s)
                         SettingsSub.SHIZUKU -> ShizukuPage()
                         SettingsSub.SOUND -> SoundPage()
-                        SettingsSub.COLORS -> AppearanceSettings()
+                        SettingsSub.COLORS -> {
+                            AppearanceSettings()
+                            DarkScheduleSettings()
+                        }
                         SettingsSub.LOCK_SCREEN -> LockScreenSettings()
                         SettingsSub.INSTALLED_APPS -> InstalledAppsPage(s)
                         SettingsSub.AUTOMATION -> AutomationSettings(language)
+                        SettingsSub.FOCUS -> FocusAssistPage()
+                        SettingsSub.STARTUP -> StartupAppsPage()
+                        SettingsSub.COMPANIONS -> CompanionAppsPage()
                     }
                 }
             }
@@ -622,6 +645,11 @@ private fun SystemPage(s: SettingsStrings, wallpaper: WallpaperTheme, open: (Set
     SettingsRow(Icons.Outlined.Monitor, s.sub(SettingsSub.DISPLAY), s.displayHint, tag = "settings_display", onClick = { open(SettingsSub.DISPLAY) })
     SettingsRow(Icons.AutoMirrored.Outlined.VolumeUp, s.sound, s.soundHint, tag = "settings_sound", onClick = { open(SettingsSub.SOUND) })
     SystemLink(Icons.Outlined.Notifications, s.notifications, s.notificationsHint, "android.settings.NOTIFICATION_SETTINGS")
+    val focusOn by FocusAssist.enabled.collectAsState()
+    SettingsRow(
+        Icons.Outlined.DoNotDisturbOn, s.sub(SettingsSub.FOCUS), s.focusHint, tag = "settings_focus",
+        onClick = { open(SettingsSub.FOCUS) }
+    ) { TrailingText(if (focusOn) s.on else s.off) }
     SystemLink(Icons.Outlined.BatteryChargingFull, s.power, s.powerHint, Intent.ACTION_POWER_USAGE_SUMMARY) {
         battery?.let { TrailingText("${it.percent}%") }
     }
@@ -897,6 +925,8 @@ private fun AppsPage(s: SettingsStrings, open: (SettingsSub) -> Unit) {
         GuideButton(strings.setAsDefaultLauncher, primary = true, tag = "set_default_home") { requestDefaultHomeApp(context) }
     }
     SettingsRow(Icons.Outlined.AutoMode, s.sub(SettingsSub.AUTOMATION), s.automationHint, tag = "settings_automation", onClick = { open(SettingsSub.AUTOMATION) })
+    SettingsRow(Icons.Outlined.RocketLaunch, s.sub(SettingsSub.STARTUP), s.startupHint, tag = "settings_startup", onClick = { open(SettingsSub.STARTUP) })
+    SettingsRow(Icons.Outlined.Terminal, s.sub(SettingsSub.COMPANIONS), s.companionsHint, tag = "settings_companions", onClick = { open(SettingsSub.COMPANIONS) })
 }
 
 @Composable
@@ -1036,6 +1066,11 @@ private fun settingsIndex(s: SettingsStrings): List<SettingsEntry> {
         SettingsEntry(s.sub(SettingsSub.INSTALLED_APPS), SettingsCategory.APPS, SettingsSub.INSTALLED_APPS),
         SettingsEntry(s.defaultApps, SettingsCategory.APPS), SettingsEntry(strings.defaultLauncher, SettingsCategory.APPS),
         SettingsEntry(s.sub(SettingsSub.AUTOMATION), SettingsCategory.APPS, SettingsSub.AUTOMATION),
+        SettingsEntry(s.sub(SettingsSub.STARTUP), SettingsCategory.APPS, SettingsSub.STARTUP),
+        SettingsEntry(s.sub(SettingsSub.COMPANIONS), SettingsCategory.APPS, SettingsSub.COMPANIONS),
+        SettingsEntry("Termux", SettingsCategory.APPS, SettingsSub.COMPANIONS), SettingsEntry("Winlator", SettingsCategory.APPS, SettingsSub.COMPANIONS),
+        SettingsEntry(s.sub(SettingsSub.FOCUS), SettingsCategory.SYSTEM, SettingsSub.FOCUS),
+        SettingsEntry(s.darkMode, SettingsCategory.PERSONALIZATION, SettingsSub.COLORS),
         SettingsEntry(s.yourInfo, SettingsCategory.ACCOUNTS), SettingsEntry(s.signIn, SettingsCategory.ACCOUNTS),
         SettingsEntry(s.dateTime, SettingsCategory.TIME_LANGUAGE), SettingsEntry(strings.language, SettingsCategory.TIME_LANGUAGE),
         SettingsEntry(s.typing, SettingsCategory.TIME_LANGUAGE),

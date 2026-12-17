@@ -11,6 +11,7 @@ data class TerminalStrings(
     val shellExited: String,
     val shellFailed: (String) -> String,
     val startUsage: String,
+    val notInstalled: (String) -> String,
     val ipconfigTitle: String,
     val noNetwork: String,
     val interrupt: String,
@@ -28,6 +29,7 @@ val EnglishTerminalStrings = TerminalStrings(
           ipconfig             Network addresses
           systeminfo, ver      Device and Android version
           start <link|app>     Open a link in the browser, or an app by name or package
+          termux, winlator     Open the Linux terminal or the Windows program runner
           exit                 Close the terminal
 
         CMD / PowerShell names that map to Android commands
@@ -48,6 +50,7 @@ val EnglishTerminalStrings = TerminalStrings(
     shellExited = "[The shell ended. Press Enter to start a new one.]",
     shellFailed = { "Couldn't start the shell: $it" },
     startUsage = "Usage: start <https://link | app name | package.name>",
+    notInstalled = { "$it is not installed. Get it in Settings > Apps > Linux and Windows apps." },
     ipconfigTitle = "Android IP Configuration",
     noNetwork = "No active network connection.",
     interrupt = "Stop (Ctrl+C)",
@@ -65,6 +68,7 @@ val IndonesianTerminalStrings = TerminalStrings(
           ipconfig             Alamat jaringan
           systeminfo, ver      Perangkat dan versi Android
           start <tautan|app>   Buka tautan di browser, atau aplikasi lewat nama atau paket
+          termux, winlator     Buka terminal Linux atau penjalan program Windows
           exit                 Tutup terminal
 
         Nama CMD / PowerShell yang dipetakan ke perintah Android
@@ -85,6 +89,7 @@ val IndonesianTerminalStrings = TerminalStrings(
     shellExited = "[Shell berhenti. Tekan Enter untuk memulai yang baru.]",
     shellFailed = { "Shell tidak bisa dijalankan: $it" },
     startUsage = "Cara pakai: start <https://tautan | nama aplikasi | nama.paket>",
+    notInstalled = { "$it belum terpasang. Unduh di Pengaturan > Aplikasi > Aplikasi Linux dan Windows." },
     ipconfigTitle = "Konfigurasi IP Android",
     noNetwork = "Tidak ada koneksi jaringan aktif.",
     interrupt = "Hentikan (Ctrl+C)",
