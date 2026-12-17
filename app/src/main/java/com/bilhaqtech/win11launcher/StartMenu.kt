@@ -1,5 +1,9 @@
 package com.bilhaqtech.win11launcher
 
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.isSecondaryPressed
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -416,6 +420,7 @@ private fun AppTile(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(6.dp))
+            .then(if (onLongClick != null) Modifier.onRightClick(onLongClick) else Modifier)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(vertical = 10.dp, horizontal = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally
@@ -445,6 +450,7 @@ private fun AppListRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(6.dp))
+            .then(if (onLongClick != null) Modifier.onRightClick(onLongClick) else Modifier)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = 10.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -615,4 +621,23 @@ fun defaultStartPins(apps: List<InstalledApp>): List<String> {
         .distinctBy { it.key }
         .take(12)
         .map { it.key }
+}
+
+/** A mouse or touchpad right-click does what a long press does (the app's menu), and does not also click. */
+internal fun Modifier.onRightClick(action: () -> Unit): Modifier = pointerInput(action) {
+    awaitPointerEventScope {
+        while (true) {
+            val e = awaitPointerEvent(PointerEventPass.Initial)
+            if (e.type == PointerEventType.Press && e.buttons.isSecondaryPressed) {
+                e.changes.forEach { it.consume() }
+                action()
+                // Swallow the rest of this press so the item is not opened on release
+                while (true) {
+                    val next = awaitPointerEvent(PointerEventPass.Initial)
+                    next.changes.forEach { it.consume() }
+                    if (next.changes.all { !it.pressed }) break
+                }
+            }
+        }
+    }
 }

@@ -10,6 +10,11 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.rightClick
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.bilhaqtech.win11launcher.ui.theme.Win11Theme
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -119,7 +124,7 @@ class WifiTest {
     compose.onNodeWithTag("settings_nav_network").performClick()
     compose.waitForIdle()
     compose.onNodeWithTag("tile_wifi").assertExists()
-    compose.onNodeWithTag("switch_airplane").assertExists()
+    compose.onNodeWithTag("tile_airplane").assertExists()
     compose.onRoot().captureRoboImage(filePath = "build/screenshots/megapad11_settings_network.png")
     compose.onNodeWithTag("settings_nav_devices").performClick()
     compose.waitForIdle()
@@ -133,5 +138,22 @@ class WifiTest {
     compose.onNodeWithTag("settings_nav_accessibility").performClick()
     compose.waitForIdle()
     compose.onNodeWithTag("font_scale_1.15").assertExists()
+  }
+
+  @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
+  @Test fun right_click_opens_the_menu_without_opening_the_app() {
+    var menu = 0
+    var opened = 0
+    compose.setContent {
+      androidx.compose.foundation.layout.Box(
+        Modifier.padding(20.dp).size(80.dp).onRightClick { menu++ }.clickable { opened++ }.testTag("target")
+      )
+    }
+    compose.onNodeWithTag("target").performMouseInput { rightClick() }
+    compose.waitForIdle()
+    assertEquals(1, menu)
+    assertEquals(0, opened)
+    compose.onNodeWithTag("target").performClick()
+    assertEquals(1, opened)
   }
 }
