@@ -219,8 +219,11 @@ internal fun captionedWindows(
     val unreadable = visible.lastOrNull()?.info?.takeIf { it.fullscreen && it.packageName == UNREADABLE_PACKAGE }
     // A new, smaller window on the app's last window: its menu, dropdown, dialog or sheet, also when it
     // hangs over the window's edge (a window the user resized keeps its id)
+    // Only while it is the app's sole window on screen: two panes side by side (Settings on a tablet)
+    // are both reported, and are one app window, not a window and its dialog
     fun opensOver(info: AppWindowInfo) = previous.firstOrNull { p ->
         p.packageName == info.packageName && p.windowId != info.windowId && !info.fullscreen &&
+            visible.none { o -> !o.hasParent && o.info.windowId != info.windowId && o.info.packageName == info.packageName } &&
             Rect.intersects(p.bounds, info.bounds) &&
             info.bounds.width().toLong() * info.bounds.height() < p.bounds.width().toLong() * p.bounds.height()
     }

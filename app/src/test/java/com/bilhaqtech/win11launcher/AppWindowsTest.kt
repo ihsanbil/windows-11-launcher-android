@@ -216,6 +216,20 @@ class AppWindowsTest {
   }
 
   @Test
+  fun two_panes_of_one_app_keep_one_steady_bar() {
+    val full = Rect(0, 0, 2000, 1200)
+    val list = win(40, "com.android.settings", Rect(0, 60, 700, 1160), focused = true)
+    val detail = win(41, "com.android.settings", Rect(700, 60, 2000, 1160))
+    var previous = emptyList<AppWindowInfo>()
+    repeat(4) {
+      val shown = mergeAppPanes(captionedWindows(listOf(detail, list, win(1, "", full)), emptySet(), previous = previous), 2000, 1200)
+      assertEquals(1, shown.size)
+      assertEquals(Rect(0, 60, 2000, 1160), shown.single().bounds)
+      previous = shown
+    }
+  }
+
+  @Test
   fun android_task_list_drops_windows_of_apps_it_no_longer_shows() {
     val dump = """
       * Task{a1b2c3 #12 type=home I=com.bilhaqtech.win11launcher/.MainActivity U=0 visible=true visibleRequested=true mode=fullscreen translucent=false sz=1}
