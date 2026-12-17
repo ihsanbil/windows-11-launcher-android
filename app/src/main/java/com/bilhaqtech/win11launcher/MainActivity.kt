@@ -136,6 +136,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         CrashLog.install(this)
+        ShizukuShell.init(this)
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         hideSystemBars()
@@ -846,6 +847,7 @@ fun Windows11SimulatorApp() {
                 }
                 DesktopShortcut.SETTINGS -> { closeMenus(); openWindow(WindowType.SETTINGS, null, strings.settings) }
                 DesktopShortcut.TASK_MANAGER -> { closeMenus(); openWindow(WindowType.TASK_MANAGER, null, TASK_MANAGER_TITLE) }
+                DesktopShortcut.SCREENSHOT -> Shortcuts.takeScreenshot(context)
                 DesktopShortcut.WIDGETS -> { val open = !isWidgetsOpen; closeMenus(); isWidgetsOpen = open }
                 DesktopShortcut.CLIPBOARD -> { val open = !isClipboardOpen; closeMenus(); isClipboardOpen = open }
                 DesktopShortcut.TERMINAL -> { closeMenus(); openWindow(WindowType.TERMINAL, null, strings.terminal) }
@@ -1536,9 +1538,9 @@ fun Windows11SimulatorApp() {
                     when (action) {
                         // Real lock (screen off + Android keyguard) when the power service is on;
                         // otherwise show the Windows lock screen.
-                        PowerAction.LOCK -> if (!PowerActions.lockDevice()) LockScreenActivity.show(context)
+                        PowerAction.LOCK -> if (!PowerActions.sleep() && !PowerActions.lockDevice()) LockScreenActivity.show(context)
                         PowerAction.SIGN_OUT -> isShuttingDown = true
-                        PowerAction.RESTART, PowerAction.SHUT_DOWN -> if (!PowerActions.openPowerMenu()) {
+                        PowerAction.RESTART, PowerAction.SHUT_DOWN -> if (!PowerActions.reboot(action == PowerAction.SHUT_DOWN) && !PowerActions.openPowerMenu()) {
                             Toast.makeText(context, strings.powerNeedsAccessibility, Toast.LENGTH_LONG).show()
                             openWindow(WindowType.SETTINGS, null, strings.settings)
                         }

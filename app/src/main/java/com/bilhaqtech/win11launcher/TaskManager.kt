@@ -129,6 +129,45 @@ internal fun formatRate(bytesPerSecond: Float): String {
     }
 }
 
+/** Busy and total jiffies from the first ("cpu ") line of /proc/stat. */
+internal data class CpuTimes(val busy: Long, val total: Long)
+
+internal fun parseProcStat(text: String): CpuTimes? {
+    val line = text.lineSequence().firstOrNull { it.startsWith("cpu ") } ?: return null
+    val f = line.split(' ').filter { it.isNotBlank() }.drop(1).mapNotNull { it.toLongOrNull() }
+    if (f.size < 4) return null
+    val idle = f[3] + (f.getOrNull(4) ?: 0) // idle + iowait
+    val total = f.take(8).sum()
+    return CpuTimes(total - idle, total)
+}
+
+/** CPU usage between two /proc/stat readings, as Windows shows it. */
+internal fun cpuUsage(before: CpuTimes, after: CpuTimes): Float {
+    val total = after.total - before.total
+    if (total <= 0) return 0f
+    return ((after.busy - before.busy).toFloat() / total).coerceIn(0f, 1f)
+}
+
+/** One process's memory from dumpsys meminfo. */
+internal data class ProcessMemory(val name: String, val pid: Int, val pssKb: Long) {
+    /** The app it belongs to: "com.app:remote" runs for "com.app". */
+    val packageName: String get() = name.substringBefore(':')
+}
+
+/** The "Total PSS by process" list of dumpsys meminfo (RSS where a device only lists that). */
+internal fun parseMeminfo(text: String): List<ProcessMemory> {
+    val row = Regex("""^\s*([\d,]+)K: (\S+) \(pid (\d+)""")
+    fun section(title: String): List<ProcessMemory> {
+        val lines = text.lines()
+        val start = lines.indexOfFirst { it.trim().startsWith(title) }
+        if (start < 0) return emptyList()
+        return lines.drop(start + 1).takeWhile { it.isNotBlank() }.mapNotNull { line ->
+            row.find(line)?.destructured?.let { (kb, name, pid) -> ProcessMemory(name, pid.toInt(), kb.replace(",", "").toLong()) }
+        }
+    }
+    return section("Total PSS by process").ifEmpty { section("Total RSS by process") }
+}
+
 /** One second's readings plus the last minute of history, as the pages draw them. */
 private data class MonitorSnapshot(
     val cores: List<CpuCore> = emptyList(),
@@ -138,6 +177,9 @@ private data class MonitorSnapshot(
     val rx: Float = 0f,
     val tx: Float = 0f,
     val ownPssKb: Int = 0,
+    /** True when the CPU graph is real usage (Shizuku), false when it is clock speed. */
+    val realCpu: Boolean = false,
+    val processes: List<ProcessMemory> = emptyList(),
     val cpuHistory: FloatArray = FloatArray(0),
     val memoryHistory: FloatArray = FloatArray(0),
     val networkHistory: FloatArray = FloatArray(0),
@@ -152,6 +194,8 @@ private class SystemMonitor(private val context: Context) {
     var snapshot by mutableStateOf(MonitorSnapshot())
         private set
     private var samples = 0
+    private var lastCpu: CpuTimes? = null
+    private var usage = 0f
     private var lastRx = -1L
     private var lastTx = -1L
     private var lastAt = 0L
@@ -176,10 +220,20 @@ private class SystemMonitor(private val context: Context) {
                 tx = (t - lastTx) / secs
             }
             lastRx = r; lastTx = t; lastAt = now
-            MonitorSnapshot(cores, mem, storage, batteryDetails, rx, tx, pss)
+            // With Shizuku: real CPU usage and every process's memory, as on Windows
+            val times = ShizukuShell.run("cat /proc/stat")?.let(::parseProcStat)
+            val real = times != null
+            if (times != null) {
+                lastCpu?.let { usage = cpuUsage(it, times) }
+                lastCpu = times
+            }
+            val processes = if (real && samples % 5 == 0) {
+                ShizukuShell.run("dumpsys meminfo")?.let(::parseMeminfo)?.sortedByDescending { it.pssKb } ?: previous.processes
+            } else previous.processes
+            MonitorSnapshot(cores, mem, storage, batteryDetails, rx, tx, pss, real, processes)
         }
         samples++
-        cpu.add(cpuSpeedFraction(next.cores))
+        cpu.add(if (next.realCpu) usage else cpuSpeedFraction(next.cores))
         memory.add(next.mem.usedFraction)
         network.add(next.rx + next.tx)
         battery.add((next.battery?.percent ?: 0) / 100f)
@@ -194,7 +248,7 @@ internal class TaskManagerStrings(
     val processes: String, val performance: String, val specs: String,
     val name: String, val status: String, val memory: String,
     val apps: String, val windowsProcesses: String, val running: String, val endTask: String,
-    val noAppsHint: String, val cpu: String, val cpuNote: String, val speed: String, val maxSpeed: String, val cores: String,
+    val noAppsHint: String, val utilization: String, val backgroundProcesses: String, val cpu: String, val cpuNote: String, val speed: String, val maxSpeed: String, val cores: String,
     val inUse: String, val available: String, val total: String, val lowMemory: String, val yes: String, val no: String,
     val disk: String, val used: String, val free: String, val network: String, val receive: String, val send: String,
     val battery: String, val charging: String, val onBattery: String, val temperature: String, val voltage: String,
@@ -207,7 +261,8 @@ private val EnglishTaskManagerStrings = TaskManagerStrings(
     name = "Name", status = "Status", memory = "Memory",
     apps = "Apps", windowsProcesses = "Windows processes", running = "Running", endTask = "End task",
     noAppsHint = "Turn on the desktop service in Settings > Accessibility to see the Android apps you opened.",
-    cpu = "CPU", cpuNote = "Android does not let apps read CPU usage, so this shows how fast the cores run.",
+    utilization = "Utilization", backgroundProcesses = "Background processes",
+    cpu = "CPU", cpuNote = "Android does not let apps read CPU usage, so this shows how fast the cores run. Turn on Shizuku in Settings > System > Shizuku for real usage.",
     speed = "Speed", maxSpeed = "Max speed", cores = "Cores",
     inUse = "In use", available = "Available", total = "Total", lowMemory = "Low memory", yes = "Yes", no = "No",
     disk = "Disk", used = "Used", free = "Free", network = "Network", receive = "Receive", send = "Send",
@@ -221,7 +276,8 @@ private val IndonesianTaskManagerStrings = TaskManagerStrings(
     name = "Nama", status = "Status", memory = "Memori",
     apps = "Aplikasi", windowsProcesses = "Proses Windows", running = "Berjalan", endTask = "Akhiri tugas",
     noAppsHint = "Aktifkan layanan desktop di Pengaturan > Aksesibilitas untuk melihat aplikasi Android yang Anda buka.",
-    cpu = "CPU", cpuNote = "Android tidak mengizinkan aplikasi membaca pemakaian CPU, jadi ini menampilkan kecepatan inti.",
+    utilization = "Pemakaian", backgroundProcesses = "Proses latar belakang",
+    cpu = "CPU", cpuNote = "Android tidak mengizinkan aplikasi membaca pemakaian CPU, jadi ini menampilkan kecepatan inti. Aktifkan Shizuku di Pengaturan > Sistem > Shizuku untuk pemakaian asli.",
     speed = "Kecepatan", maxSpeed = "Kecepatan maks", cores = "Inti",
     inUse = "Terpakai", available = "Tersedia", total = "Total", lowMemory = "Memori rendah", yes = "Ya", no = "Tidak",
     disk = "Disk", used = "Terpakai", free = "Kosong", network = "Jaringan", receive = "Terima", send = "Kirim",
@@ -321,11 +377,28 @@ private fun ProcessesPage(monitor: MonitorSnapshot, s: TaskManagerStrings) {
             if (running.isEmpty()) Text(s.noAppsHint, color = TmMuted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp))
             running.forEach { pkg ->
                 val app = apps.firstOrNull { it.packageName == pkg }
+                val kb = monitor.processes.filter { it.packageName == pkg }.sumOf { it.pssKb }
                 ProcessRow(
-                    icon = { app?.icon?.let { Image(it, null, Modifier.size(20.dp)) } ?: Icon(Icons.Outlined.Android, null, tint = TmMuted, modifier = Modifier.size(20.dp)) },
-                    name = app?.label ?: pkg, status = s.running, memory = "-",
+                    icon = { AppIcon(app) },
+                    name = app?.label ?: pkg, status = s.running, memory = if (kb > 0) formatBytes(kb * 1024) else "-",
                     action = s.endTask, tag = "end_task_$pkg"
                 ) { AppWindows.close(pkg) }
+            }
+            // Shizuku lists every process, as Windows does under "Background processes"
+            val background = monitor.processes
+                .filter { p -> p.packageName !in running && p.packageName.contains('.') && p.packageName != LocalContext.current.packageName }
+                .groupBy { it.packageName }.map { (pkg, list) -> pkg to list.sumOf { it.pssKb } }
+                .sortedByDescending { it.second }.take(30)
+            if (background.isNotEmpty()) {
+                GroupLabel("${s.backgroundProcesses} (${background.size})")
+                background.forEach { (pkg, kb) ->
+                    val app = apps.firstOrNull { it.packageName == pkg }
+                    ProcessRow(
+                        icon = { AppIcon(app) },
+                        name = app?.label ?: pkg, status = s.running, memory = formatBytes(kb * 1024),
+                        action = s.endTask.takeIf { ShizukuShell.isReady && ShizukuShell.canForceStop(pkg) }, tag = "end_task_$pkg"
+                    ) { ShizukuShell.forceStop(pkg) }
+                }
             }
             GroupLabel("${s.windowsProcesses} (1)")
             ProcessRow(
@@ -336,6 +409,11 @@ private fun ProcessesPage(monitor: MonitorSnapshot, s: TaskManagerStrings) {
             )
         }
     }
+}
+
+@Composable
+private fun AppIcon(app: InstalledApp?) {
+    app?.icon?.let { Image(it, null, Modifier.size(20.dp)) } ?: Icon(Icons.Outlined.Android, null, tint = TmMuted, modifier = Modifier.size(20.dp))
 }
 
 @Composable
@@ -399,14 +477,14 @@ private fun PerformancePage(monitor: MonitorSnapshot, s: TaskManagerStrings, com
         ) {
             when (selected) {
                 Resource.CPU -> ResourceDetail(
-                    s.cpu, socName(), s.speed, CpuColor, monitor.cpuHistory, 1f, s,
+                    s.cpu, socName(), if (monitor.realCpu) s.utilization else s.speed, CpuColor, monitor.cpuHistory, 1f, s,
                     listOf(
                         s.speed to ghz(avgKhz),
                         s.maxSpeed to (monitor.cores.maxOfOrNull { it.maxKhz }?.let(::ghz) ?: "-"),
                         s.cores to monitor.cores.size.toString(),
                         s.uptime to uptimeText(),
                     ),
-                    note = s.cpuNote
+                    note = if (monitor.realCpu) null else s.cpuNote
                 ) { CoreGrid(monitor.cores, s) }
                 Resource.MEMORY -> ResourceDetail(
                     s.memory, formatBytes(monitor.mem.totalBytes), s.inUse, MemoryColor, monitor.memoryHistory, 1f, s,

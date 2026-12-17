@@ -15,3 +15,6 @@
 -dontwarn org.slf4j.**
 -dontwarn javax.**
 -dontwarn org.ietf.jgss.**
+
+# Shizuku starts the shell service by class name in its own process
+-keep class com.bilhaqtech.win11launcher.ShellService { <init>(...); *; }

@@ -30,6 +30,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.DesktopWindows
 import androidx.compose.material.icons.outlined.Info
@@ -518,6 +519,13 @@ fun AppContextMenu(
         }
         HorizontalDivider(color = Color(0x22FFFFFF))
         MenuEntry(strings.appInfo, onDismiss, icon = Icons.Outlined.Info) { onAppInfo(app) }
+        val shizuku by ShizukuShell.state.collectAsState()
+        if (shizuku == ShizukuShell.State.READY) {
+            MenuEntry(
+                if (strings === IndonesianStrings) "Paksa berhenti" else "Force stop", onDismiss,
+                icon = Icons.Outlined.Block, tag = "app_menu_force_stop"
+            ) { ShizukuShell.forceStop(app.packageName); AppWindows.markClosed(app.packageName) }
+        }
         MenuEntry(strings.uninstall, onDismiss, color = Color(0xFFFF8A80), icon = Icons.Outlined.Delete) { onUninstall(app) }
     }
 }

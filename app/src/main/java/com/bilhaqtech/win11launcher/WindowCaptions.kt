@@ -120,7 +120,7 @@ object AppWindows {
     /** Taskbar "close window": asks the service to close it; otherwise just forgets it. */
     fun close(packageName: String) {
         val service = WinPowerService.instance
-        if (service != null) service.captions.close(packageName) else markClosed(packageName)
+        if (service != null) service.captions.close(packageName) else { ShizukuShell.forceStop(packageName); markClosed(packageName) }
     }
 
     fun isFullscreen(bounds: Rect, displayWidth: Int, displayHeight: Int): Boolean =
@@ -466,7 +466,7 @@ class WindowCaptionController(private val service: AccessibilityService) {
 
     fun close(packageName: String) {
         val info = AppWindows.visible.value.firstOrNull { it.packageName == packageName }
-        if (info == null) { AppWindows.markClosed(packageName); return }
+        if (info == null) { ShizukuShell.forceStop(packageName); AppWindows.markClosed(packageName); return }
         closeWindow(info)
     }
 
@@ -474,6 +474,8 @@ class WindowCaptionController(private val service: AccessibilityService) {
         // Gone at once, as on Windows: Android's own close button where the window has one, otherwise
         // the app goes behind the desktop. Either way it leaves the taskbar (like closing it there).
         if (!clickSystemButton(info, SystemCaptionButton.CLOSE)) AppWindows.minimize(service)
+        // With Shizuku the app really ends (am force-stop), as End task does on Windows
+        ShizukuShell.forceStop(info.packageName)
         AppWindows.markClosed(info.packageName)
         captions.remove(info.windowId)?.let { removeCaption(it) }
         handler.postDelayed({ onWindowsChanged() }, 1200)

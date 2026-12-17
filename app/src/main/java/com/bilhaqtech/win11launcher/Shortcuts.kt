@@ -2,6 +2,7 @@ package com.bilhaqtech.win11launcher
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.view.KeyEvent
 import kotlinx.coroutines.flow.MutableSharedFlow
 
@@ -34,6 +35,8 @@ enum class DesktopShortcut {
     CLOSE_WINDOW,
     /** Ctrl+Shift+Esc */
     TASK_MANAGER,
+    /** Win+Shift+S */
+    SCREENSHOT,
     /** Win+arrows: snap the desktop's focused window */
     SNAP_LEFT,
     SNAP_RIGHT,
@@ -79,7 +82,11 @@ class ShortcutDetector {
         val shortcut = when {
             win -> {
                 winUsed = true
-                if (ctrl) desktopShortcut(keyCode) else winShortcut(keyCode)
+                when {
+                    ctrl -> desktopShortcut(keyCode)
+                    metaState and KeyEvent.META_SHIFT_ON != 0 && keyCode == KeyEvent.KEYCODE_S -> DesktopShortcut.SCREENSHOT
+                    else -> winShortcut(keyCode)
+                }
             }
             alt && keyCode == KeyEvent.KEYCODE_F4 -> DesktopShortcut.CLOSE_WINDOW
             alt && keyCode == KeyEvent.KEYCODE_TAB -> DesktopShortcut.TASK_VIEW
@@ -139,7 +146,28 @@ object Shortcuts {
                 // Only the desktop's own windows snap; an Android app in front keeps its place
                 if (AppWindows.visible.value.none { it.focused }) toDesktop(context, shortcut)
             }
+            DesktopShortcut.SCREENSHOT -> takeScreenshot(context)
             else -> toDesktop(context, shortcut)
+        }
+    }
+
+    /**
+     * Saves the whole screen to Pictures/Screenshots: silently through Shizuku (screencap), else
+     * with Android's own screenshot through the accessibility service.
+     */
+    fun takeScreenshot(context: Context) {
+        val app = context.applicationContext
+        if (ShizukuShell.isReady) {
+            val name = "Screenshot_${java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date())}.png"
+            val path = "/sdcard/Pictures/Screenshots/$name"
+            ShizukuShell.launch("mkdir -p /sdcard/Pictures/Screenshots && screencap -p $path && echo ok") { out ->
+                if (out?.contains("ok") == true) {
+                    android.media.MediaScannerConnection.scanFile(app, arrayOf(path), arrayOf("image/png"), null)
+                    android.widget.Toast.makeText(app, name, android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            WinPowerService.instance?.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT)
         }
     }
 

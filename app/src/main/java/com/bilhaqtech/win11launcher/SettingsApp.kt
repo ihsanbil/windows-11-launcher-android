@@ -65,6 +65,7 @@ internal enum class SettingsSub(val category: SettingsCategory) {
     STORAGE(SettingsCategory.SYSTEM),
     MULTITASKING(SettingsCategory.SYSTEM),
     ABOUT(SettingsCategory.SYSTEM),
+    SHIZUKU(SettingsCategory.SYSTEM),
     COLORS(SettingsCategory.PERSONALIZATION),
     LOCK_SCREEN(SettingsCategory.PERSONALIZATION),
     INSTALLED_APPS(SettingsCategory.APPS),
@@ -141,6 +142,7 @@ private val EnglishSettingsStrings = SettingsStrings(
             SettingsSub.STORAGE -> "Storage"
             SettingsSub.MULTITASKING -> "Multitasking"
             SettingsSub.ABOUT -> "About"
+            SettingsSub.SHIZUKU -> "Shizuku"
             SettingsSub.COLORS -> "Colors"
             SettingsSub.LOCK_SCREEN -> "Lock screen"
             SettingsSub.INSTALLED_APPS -> "Installed apps"
@@ -221,6 +223,7 @@ private val IndonesianSettingsStrings = SettingsStrings(
             SettingsSub.STORAGE -> "Penyimpanan"
             SettingsSub.MULTITASKING -> "Multitasking"
             SettingsSub.ABOUT -> "Tentang"
+            SettingsSub.SHIZUKU -> "Shizuku"
             SettingsSub.COLORS -> "Warna"
             SettingsSub.LOCK_SCREEN -> "Layar kunci"
             SettingsSub.INSTALLED_APPS -> "Aplikasi terinstal"
@@ -346,6 +349,7 @@ fun SettingsWindowContent(
                         SettingsSub.STORAGE -> StoragePage(s)
                         SettingsSub.MULTITASKING -> MultitaskingPage(s)
                         SettingsSub.ABOUT -> AboutPage(s)
+                        SettingsSub.SHIZUKU -> ShizukuPage()
                         SettingsSub.COLORS -> AppearanceSettings()
                         SettingsSub.LOCK_SCREEN -> LockScreenSettings()
                         SettingsSub.INSTALLED_APPS -> InstalledAppsPage(s)
@@ -623,6 +627,11 @@ private fun SystemPage(s: SettingsStrings, wallpaper: WallpaperTheme, open: (Set
         Icons.Outlined.Insights, s.taskManager, s.taskManagerHint, tag = "settings_task_manager",
         onClick = { Shortcuts.events.tryEmit(DesktopShortcut.TASK_MANAGER) }
     )
+    val shizuku by ShizukuShell.state.collectAsState()
+    SettingsRow(
+        Icons.Outlined.DeveloperMode, "Shizuku", shizukuStrings().rowHint, tag = "settings_shizuku",
+        onClick = { open(SettingsSub.SHIZUKU) }
+    ) { StatusChip(shizuku == ShizukuShell.State.READY, s) }
     SettingsRow(Icons.Outlined.Info, s.sub(SettingsSub.ABOUT), s.aboutHint, tag = "settings_about", onClick = { open(SettingsSub.ABOUT) })
 }
 
@@ -1006,6 +1015,8 @@ private fun settingsIndex(s: SettingsStrings): List<SettingsEntry> {
         SettingsEntry(strings.shadeEnable, sys, SettingsSub.MULTITASKING),
         SettingsEntry(s.taskManager, sys),
         SettingsEntry(s.sub(SettingsSub.ABOUT), sys, SettingsSub.ABOUT),
+        SettingsEntry("Shizuku", sys, SettingsSub.SHIZUKU),
+        SettingsEntry("DPI", sys, SettingsSub.SHIZUKU),
         SettingsEntry(s.deviceSpecs, sys, SettingsSub.ABOUT),
         SettingsEntry(s.bluetooth, SettingsCategory.DEVICES), SettingsEntry(s.keyboard, SettingsCategory.DEVICES),
         SettingsEntry(s.cast, SettingsCategory.DEVICES), SettingsEntry(s.printers, SettingsCategory.DEVICES),
@@ -1040,5 +1051,162 @@ private fun SearchResults(query: String, s: SettingsStrings, go: (SettingsCatego
             listOfNotNull(s.category(e.category), e.sub?.let(s.sub)).joinToString("  >  "),
             onClick = { go(e.category, e.sub) }
         )
+    }
+}
+
+internal class ShizukuStrings(
+    val rowHint: String, val intro: String, val status: (ShizukuShell.State) -> String, val action: (ShizukuShell.State) -> String,
+    val unlocks: String, val unlockList: String,
+    val freeform: String, val freeformHint: String, val apply: String, val freeformDone: String,
+    val landscape: String, val landscapeHint: String,
+    val density: String, val densityHint: String, val densityDefault: String, val densityRoomy: String, val densityRoomiest: String,
+    val battery: String, val batteryHint: String, val batteryDone: String,
+)
+
+private val EnglishShizukuStrings = ShizukuStrings(
+    rowHint = "Shell access without root: real End task, CPU usage, sleep, screenshots",
+    intro = "Shizuku gives the desktop the same access as a computer connected over ADB, without root. Start it once after each restart with Wireless debugging, then allow this app.",
+    status = {
+        when (it) {
+            ShizukuShell.State.NOT_INSTALLED -> "Shizuku is not installed"
+            ShizukuShell.State.NOT_RUNNING -> "Shizuku is installed but not running"
+            ShizukuShell.State.NO_PERMISSION -> "Shizuku is running; this app is not allowed yet"
+            ShizukuShell.State.READY -> "Connected"
+        }
+    },
+    action = {
+        when (it) {
+            ShizukuShell.State.NOT_INSTALLED -> "Get Shizuku"
+            ShizukuShell.State.NOT_RUNNING -> "Open Shizuku"
+            ShizukuShell.State.NO_PERMISSION -> "Allow"
+            ShizukuShell.State.READY -> ""
+        }
+    },
+    unlocks = "What it turns on",
+    unlockList = "Close (X), End task and Force stop really end apps\nTask Manager shows real CPU usage and every process's memory\nLock in Start turns the screen off like the power key, fingerprint keeps working\nRestart and Shut down act at once\nWin+Shift+S saves a screenshot without asking",
+    freeform = "Turn on app windows (freeform)", freeformHint = "Sets enable_freeform_support and force_resizable_activities. Restart the tablet once afterwards.",
+    apply = "Apply", freeformDone = "Done. Restart the tablet to finish.",
+    landscape = "Keep every app in landscape", landscapeHint = "Apps that lock themselves to portrait follow the desktop instead. Resets when the tablet restarts.",
+    density = "Display density (DPI)", densityHint = "A lower density fits more on screen, like a PC. Default puts it back.",
+    densityDefault = "Default", densityRoomy = "Roomy", densityRoomiest = "Roomiest",
+    battery = "Keep the desktop running", batteryHint = "Leaves the desktop out of battery optimization so Android does not stop it.",
+    batteryDone = "The desktop is no longer battery optimized.",
+)
+
+private val IndonesianShizukuStrings = ShizukuStrings(
+    rowHint = "Akses shell tanpa root: Akhiri tugas sungguhan, pemakaian CPU, tidur, tangkapan layar",
+    intro = "Shizuku memberi desktop akses yang sama seperti komputer yang tersambung lewat ADB, tanpa root. Jalankan sekali setiap habis restart lewat Debugging nirkabel, lalu izinkan aplikasi ini.",
+    status = {
+        when (it) {
+            ShizukuShell.State.NOT_INSTALLED -> "Shizuku belum terpasang"
+            ShizukuShell.State.NOT_RUNNING -> "Shizuku terpasang tapi belum berjalan"
+            ShizukuShell.State.NO_PERMISSION -> "Shizuku berjalan; aplikasi ini belum diizinkan"
+            ShizukuShell.State.READY -> "Tersambung"
+        }
+    },
+    action = {
+        when (it) {
+            ShizukuShell.State.NOT_INSTALLED -> "Unduh Shizuku"
+            ShizukuShell.State.NOT_RUNNING -> "Buka Shizuku"
+            ShizukuShell.State.NO_PERMISSION -> "Izinkan"
+            ShizukuShell.State.READY -> ""
+        }
+    },
+    unlocks = "Yang diaktifkan",
+    unlockList = "Tombol tutup (X), Akhiri tugas dan Paksa berhenti benar-benar mematikan aplikasi\nTask Manager menampilkan pemakaian CPU asli dan memori setiap proses\nKunci di Start mematikan layar seperti tombol power, sidik jari tetap berfungsi\nMulai ulang dan Matikan langsung dijalankan\nWin+Shift+S menyimpan tangkapan layar tanpa bertanya",
+    freeform = "Aktifkan jendela aplikasi (freeform)", freeformHint = "Mengatur enable_freeform_support dan force_resizable_activities. Restart tablet sekali setelahnya.",
+    apply = "Terapkan", freeformDone = "Selesai. Restart tablet untuk menuntaskan.",
+    landscape = "Paksa semua aplikasi landscape", landscapeHint = "Aplikasi yang terkunci potret ikut orientasi desktop. Kembali normal setelah tablet restart.",
+    density = "Kepadatan layar (DPI)", densityHint = "Kepadatan lebih rendah memuat lebih banyak di layar, seperti PC. Default mengembalikannya.",
+    densityDefault = "Default", densityRoomy = "Lega", densityRoomiest = "Paling lega",
+    battery = "Biarkan desktop tetap berjalan", batteryHint = "Mengecualikan desktop dari optimasi baterai agar Android tidak menghentikannya.",
+    batteryDone = "Desktop tidak lagi dioptimasi baterai.",
+)
+
+@Composable
+internal fun shizukuStrings(): ShizukuStrings =
+    if (LocalStrings.current === IndonesianStrings) IndonesianShizukuStrings else EnglishShizukuStrings
+
+/** "wm density" prints the panel's own density, and the override when one is set. */
+internal fun parsePhysicalDensity(output: String): Int? =
+    Regex("""Physical density: (\d+)""").find(output)?.groupValues?.get(1)?.toIntOrNull()
+
+@Composable
+private fun ShizukuPage() {
+    val t = shizukuStrings()
+    val s = settingsStrings()
+    val context = LocalContext.current
+    val state by ShizukuShell.state.collectAsState()
+    val ready = state == ShizukuShell.State.READY
+    LaunchedEffect(Unit) { ShizukuShell.refresh() }
+    Row(
+        Modifier.fillMaxWidth().padding(bottom = 6.dp).clip(RoundedCornerShape(6.dp)).background(SettingsCardColor)
+            .border(1.dp, SettingsCardBorder, RoundedCornerShape(6.dp)).padding(18.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            Icons.Outlined.DeveloperMode, contentDescription = null,
+            tint = if (ready) Color(0xFF6CCB5F) else Color(0xFFFFB454), modifier = Modifier.size(34.dp)
+        )
+        Column(Modifier.weight(1f).padding(start = 16.dp, end = 12.dp)) {
+            Text(t.status(state), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text(t.intro, color = PageMuted, fontSize = 11.sp)
+        }
+        if (!ready) GuideButton(t.action(state), primary = true, tag = "shizuku_action") { ShizukuShell.requestAccess(context) }
+    }
+    SectionLabel(t.unlocks)
+    SettingsCard {
+        t.unlockList.lines().forEach { line ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Outlined.Check, contentDescription = null, tint = if (ready) Color(0xFF6CCB5F) else PageMuted, modifier = Modifier.size(14.dp))
+                Text(line, color = Color.White, fontSize = 12.sp, modifier = Modifier.padding(start = 8.dp))
+            }
+        }
+    }
+    if (!ready) return
+    val toast = { text: String -> android.widget.Toast.makeText(context, text, android.widget.Toast.LENGTH_SHORT).show() }
+    SectionLabel(s.sub(SettingsSub.MULTITASKING))
+    SettingsRow(Icons.Outlined.Fullscreen, t.freeform, t.freeformHint) {
+        GuideButton(t.apply, primary = false, tag = "shizuku_freeform") {
+            ShizukuShell.launch(
+                "settings put global enable_freeform_support 1; settings put global force_resizable_activities 1; " +
+                    "settings put global enable_non_resizable_multi_window 1"
+            ) { toast(t.freeformDone) }
+        }
+    }
+    var landscape by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        landscape = ShizukuShell.run("wm get-ignore-orientation-request")?.contains("true") == true
+    }
+    SettingsRow(Icons.Outlined.ScreenRotation, t.landscape, t.landscapeHint) {
+        androidx.compose.material3.Switch(
+            checked = landscape,
+            onCheckedChange = { on ->
+                landscape = on
+                ShizukuShell.launch("wm set-ignore-orientation-request $on")
+            },
+            colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = Appearance.accent, checkedThumbColor = Color(0xFF0B1220)),
+            modifier = Modifier.testTag("shizuku_landscape")
+        )
+    }
+    var physical by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(Unit) { physical = ShizukuShell.run("wm density")?.let(::parsePhysicalDensity) }
+    val current = context.resources.displayMetrics.densityDpi
+    physical?.let { base ->
+        SettingsRow(Icons.Outlined.ZoomOut, t.density, t.densityHint) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(t.densityDefault to base, t.densityRoomy to base * 85 / 100, t.densityRoomiest to base * 72 / 100).forEach { (label, dpi) ->
+                    ChoiceChip("$label ($dpi)", current == dpi, "shizuku_density_$dpi") {
+                        ShizukuShell.launch(if (dpi == base) "wm density reset" else "wm density $dpi")
+                    }
+                }
+            }
+        }
+    }
+    SectionLabel(s.power)
+    SettingsRow(Icons.Outlined.BatterySaver, t.battery, t.batteryHint) {
+        GuideButton(t.apply, primary = false, tag = "shizuku_battery") {
+            ShizukuShell.launch("dumpsys deviceidle whitelist +${context.packageName}") { toast(t.batteryDone) }
+        }
     }
 }

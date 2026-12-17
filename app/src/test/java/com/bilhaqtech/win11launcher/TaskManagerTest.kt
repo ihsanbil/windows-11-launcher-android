@@ -76,4 +76,35 @@ class TaskManagerTest {
     compose.onNodeWithText("Night light").performClick()
     compose.onNodeWithTag("night_light_switch").assertIsDisplayed()
   }
+
+  @Test fun shizuku_readings_parse_like_the_shell_prints_them() {
+    val a = parseProcStat("cpu  100 0 100 700 100 0 0 0 0 0\ncpu0 1 2 3 4")!!
+    val b = parseProcStat("cpu  200 0 200 800 100 0 0 0 0 0\n")!!
+    assertEquals(2f / 3, cpuUsage(a, b), 0.001f)
+    assertEquals(null, parseProcStat("garbage"))
+
+    val meminfo = """
+      Applications Memory Usage (in Kilobytes):
+
+      Total PSS by process:
+          312,345K: system (pid 1234)
+          123,456K: com.example.app (pid 5678 / activities)
+           12,000K: com.example.app:remote (pid 91)
+
+      Total PSS by OOM adjustment:
+    """.trimIndent()
+    val list = parseMeminfo(meminfo)
+    assertEquals(3, list.size)
+    assertEquals(ProcessMemory("com.example.app", 5678, 123456), list[1])
+    assertEquals("com.example.app", list[2].packageName)
+
+    assertEquals(240, parsePhysicalDensity("Physical density: 240\nOverride density: 200"))
+  }
+
+  @Test fun win_shift_s_is_the_snipping_shortcut() {
+    val d = ShortcutDetector()
+    val meta = KeyEvent.META_META_ON or KeyEvent.META_SHIFT_ON
+    assertEquals(DesktopShortcut.SCREENSHOT, d.onKey(KeyEvent.KEYCODE_S, KeyEvent.ACTION_DOWN, meta).shortcut)
+    assertEquals(DesktopShortcut.SEARCH, ShortcutDetector().onKey(KeyEvent.KEYCODE_S, KeyEvent.ACTION_DOWN, KeyEvent.META_META_ON).shortcut)
+  }
 }

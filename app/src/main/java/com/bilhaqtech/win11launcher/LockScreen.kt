@@ -553,6 +553,7 @@ class WinPowerService : AccessibilityService() {
         private set
 
     override fun onServiceConnected() {
+        ShizukuShell.init(this)
         captions = WindowCaptionController(this)
         instance = this
         captions.onWindowsChanged()
@@ -615,6 +616,23 @@ object PowerActions {
     fun lockDevice(): Boolean =
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&
             WinPowerService.instance?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN) == true
+
+    /**
+     * Screen off like the power key, through Shizuku: the fingerprint keeps working and Android asks
+     * for the PIN only when its own lock timer says so. False when Shizuku is off.
+     */
+    fun sleep(): Boolean {
+        if (!ShizukuShell.isReady) return false
+        ShizukuShell.launch("input keyevent ${android.view.KeyEvent.KEYCODE_SLEEP}")
+        return true
+    }
+
+    /** Restarts or shuts down at once through Shizuku, as Windows does. False when Shizuku is off. */
+    fun reboot(shutDown: Boolean): Boolean {
+        if (!ShizukuShell.isReady) return false
+        ShizukuShell.launch(if (shutDown) "svc power shutdown" else "svc power reboot")
+        return true
+    }
 
     /** Opens Android's power menu (Power off / Restart). Returns false if the service is off. */
     fun openPowerMenu(): Boolean {

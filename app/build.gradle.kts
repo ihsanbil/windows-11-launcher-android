@@ -13,8 +13,8 @@ android {
     minSdk = 24
     targetSdk = 36
     // versionCode = major * 10000 + minor * 100 + patch, so every release installs over the last
-    versionCode = 10105
-    versionName = "1.1.5"
+    versionCode = 10106
+    versionName = "1.1.6"
   }
 
   signingConfigs {
@@ -54,6 +54,8 @@ android {
   buildFeatures {
     compose = true
     buildConfig = true
+    // The shell service Shizuku runs for the desktop (IShellService)
+    aidl = true
   }
   testOptions { unitTests { isIncludeAndroidResources = true } }
 }
@@ -72,6 +74,9 @@ dependencies {
   implementation(libs.kotlinx.coroutines.android)
   // SMB 2/3 client for network shares in File Explorer
   implementation(libs.smbj)
+  // Shizuku: shell (ADB) level access without root, for force stop, freeform setup and more
+  implementation(libs.shizuku.api)
+  implementation(libs.shizuku.provider)
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.test.core)
   testImplementation(libs.junit)
