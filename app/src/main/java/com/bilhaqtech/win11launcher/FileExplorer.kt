@@ -57,6 +57,7 @@ import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Lan
+import androidx.compose.material.icons.outlined.Usb
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.PhotoCamera
@@ -75,6 +76,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -685,6 +687,10 @@ private fun Sidebar(state: ExplorerState, s: ExplorerStrings) {
         HorizontalDivider(color = Color(0x228FA0B2), modifier = Modifier.padding(vertical = 4.dp))
         SidebarItem(Icons.Outlined.Storage, s.internalStorage, !state.network && here == StorageAccess.root.canonicalPath, "explorer_nav_storage") {
             state.go(StorageAccess.root)
+        }
+        val drives by RemovableDrives.drives.collectAsState()
+        drives.forEach { d ->
+            SidebarItem(Icons.Outlined.Usb, d.label, !state.network && here == d.dir.canonicalPath, "explorer_nav_drive_${d.dir.name}") { state.go(d.dir) }
         }
         SidebarItem(Icons.Outlined.Lan, s.network, state.network, "explorer_nav_network") { state.showNetwork() }
     }

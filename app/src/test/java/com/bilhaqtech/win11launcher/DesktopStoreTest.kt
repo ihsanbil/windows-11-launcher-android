@@ -37,6 +37,19 @@ class DesktopStoreTest {
   }
 
   @Test
+  fun `backup restores the desktop and rejects other files`() {
+    val store = DesktopStore(context)
+    val snapshot = DesktopStore.Snapshot(desktopFiles = listOf(DesktopFile("b1", "Cadangan.txt", "isi", type = DesktopFileType.NOTEPAD)), recycleBinFiles = emptyList(), wallpaperTheme = WallpaperTheme.WAVES_EMERALD, iconSize = IconSize.LARGE, nightLightEnabled = false, language = AppLanguage.INDONESIAN)
+    store.save(snapshot)
+    val backup = store.exportJson()!!
+    store.save(snapshot.copy(desktopFiles = emptyList()))
+    org.junit.Assert.assertFalse(store.importJson("{\"bukan\":1}"))
+    org.junit.Assert.assertFalse(store.importJson("bukan json"))
+    org.junit.Assert.assertTrue(store.importJson(backup))
+    assertEquals(snapshot.desktopFiles, DesktopStore(context).load()!!.desktopFiles)
+  }
+
+  @Test
   fun `open windows and desktops survive save and reload`() {
     val snapshot =
       DesktopStore.Snapshot(

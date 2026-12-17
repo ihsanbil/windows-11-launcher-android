@@ -29,6 +29,8 @@ data class WinNotification(
     val appIcon: ImageBitmap?,
     val clearable: Boolean,
     val contentIntent: PendingIntent?,
+    /** The notification's free-text reply action (messaging apps), if it has one. */
+    val reply: Notification.Action? = null,
 )
 
 /** Shared state between the notification listener service and the desktop UI. */
@@ -108,6 +110,16 @@ object NotificationHub {
         if (n.clearable) dismiss(n)
     }
 
+    /** Sends [text] through the notification's reply action, like the inline reply in the status bar. */
+    fun reply(context: Context, n: WinNotification, text: String): Boolean {
+        val action = n.reply ?: return false
+        val inputs = action.remoteInputs ?: return false
+        val results = android.os.Bundle().apply { inputs.forEach { putCharSequence(it.resultKey, text) } }
+        val intent = Intent().addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+        android.app.RemoteInput.addResultsToIntent(inputs, intent, results)
+        return runCatching { action.actionIntent.send(context, 0, intent) }.isSuccess
+    }
+
     fun dismiss(n: WinNotification) {
         val s = service?.get()
         if (s != null) runCatching { s.cancelNotification(n.key) } else remove(n.key)
@@ -166,6 +178,7 @@ class WinNotificationListener : NotificationListenerService() {
             appIcon = runCatching { appInfo?.loadIcon(pm)?.toBitmap(64, 64)?.asImageBitmap() }.getOrNull(),
             clearable = isClearable,
             contentIntent = n.contentIntent,
+            reply = n.actions?.firstOrNull { a -> a.remoteInputs?.any { it.allowFreeFormInput } == true },
         )
     }
 }

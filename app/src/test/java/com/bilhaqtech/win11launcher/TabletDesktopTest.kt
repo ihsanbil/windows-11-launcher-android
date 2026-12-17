@@ -30,6 +30,7 @@ import com.bilhaqtech.win11launcher.ui.theme.Win11Theme
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import org.junit.Rule
+import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -323,6 +324,26 @@ class TabletDesktopTest {
     composeTestRule.onNodeWithTag("taskbar_clock").performClick()
     composeTestRule.onNodeWithText("Budi").assertIsDisplayed()
     composeTestRule.onRoot().captureRoboImage(filePath = "build/screenshots/megapad11_action_center.png")
+    NotificationHub.replaceAll(emptyList())
+  }
+
+  @Test
+  fun notification_quick_reply_sends_text() {
+    grantNotificationAccess()
+    val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+    val pending = android.app.PendingIntent.getBroadcast(
+      context, 7, android.content.Intent("test.REPLY").setPackage(context.packageName), android.app.PendingIntent.FLAG_MUTABLE
+    )
+    val input = android.app.RemoteInput.Builder("reply_text").setLabel("Balas").build()
+    val action = android.app.Notification.Action.Builder(null, "Balas", pending).addRemoteInput(input).build()
+    NotificationHub.replaceAll(listOf(fakeNotification("r1", "WhatsApp", "Budi", "Jadi futsal?", 1).copy(reply = action)))
+    composeTestRule.setContent { Win11Theme { Windows11SimulatorApp() } }
+    composeTestRule.onNodeWithTag("taskbar_clock").performClick()
+    composeTestRule.onNodeWithTag("notification_reply_field").performTextInput("Jadi, jam 8")
+    composeTestRule.onNodeWithTag("notification_reply_send").performClick()
+    composeTestRule.waitForIdle()
+    val sent = org.robolectric.Shadows.shadowOf(context as android.app.Application).broadcastIntents.last()
+    assertEquals("Jadi, jam 8", android.app.RemoteInput.getResultsFromIntent(sent)?.getCharSequence("reply_text")?.toString())
     NotificationHub.replaceAll(emptyList())
   }
 

@@ -101,6 +101,19 @@ class DesktopStore(context: Context) {
         prefs.edit().putString(KEY_STATE, json.toString()).apply()
     }
 
+    /** The whole saved desktop as JSON, for Settings > Accounts > Backup. Null before the first save. */
+    fun exportJson(): String? = prefs.getString(KEY_STATE, null)
+
+    /** Replaces the saved desktop with a backup; false (and nothing changed) when it is not one. */
+    fun importJson(raw: String): Boolean {
+        if (!runCatching { JSONObject(raw).has("desktopFiles") }.getOrDefault(false)) return false
+        val previous = prefs.getString(KEY_STATE, null)
+        prefs.edit().putString(KEY_STATE, raw).commit()
+        if (load() != null) return true
+        prefs.edit().putString(KEY_STATE, previous).commit()
+        return false
+    }
+
     private fun List<DesktopFile>.toJson(): JSONArray = JSONArray().also { array ->
         forEach { file ->
             array.put(

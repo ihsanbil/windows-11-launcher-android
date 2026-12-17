@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.AirplanemodeActive
 import androidx.compose.material.icons.outlined.Bluetooth
@@ -61,6 +62,12 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -375,6 +382,50 @@ private fun NotificationBody(n: WinNotification, onOpen: () -> Unit, onDismiss: 
         Spacer(Modifier.height(4.dp))
         if (n.title.isNotBlank()) Text(n.title, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (n.text.isNotBlank()) Text(n.text, color = Color(0xFFD5DCEA), fontSize = 11.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        if (n.reply != null) QuickReply(n)
+    }
+}
+
+/** Inline reply box for messaging notifications, sent through the app's own reply action. */
+@Composable
+private fun QuickReply(n: WinNotification) {
+    val context = LocalContext.current
+    val indonesian = LocalStrings.current === IndonesianStrings
+    var text by remember(n.key) { mutableStateOf("") }
+    val send = {
+        val message = text.trim()
+        if (message.isNotEmpty() && NotificationHub.reply(context, n, message)) {
+            text = ""
+            android.widget.Toast.makeText(context, if (indonesian) "Balasan terkirim" else "Reply sent", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+    Row(
+        modifier = Modifier
+            .padding(top = 8.dp)
+            .fillMaxWidth()
+            .background(Color(0x1FFFFFFF), RoundedCornerShape(6.dp))
+            .padding(start = 10.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.weight(1f).padding(vertical = 8.dp)) {
+            if (text.isEmpty()) Text(if (indonesian) "Balas" else "Reply", color = Muted, fontSize = 11.sp)
+            BasicTextField(
+                value = text,
+                onValueChange = { text = it },
+                singleLine = true,
+                textStyle = TextStyle(color = Color.White, fontSize = 11.sp),
+                cursorBrush = SolidColor(Color.White),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = { send() }),
+                modifier = Modifier.fillMaxWidth().testTag("notification_reply_field")
+            )
+        }
+        Icon(
+            Icons.AutoMirrored.Outlined.Send, contentDescription = if (indonesian) "Kirim" else "Send",
+            tint = if (text.isBlank()) Muted else Color(0xFF60CDFF),
+            modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable(enabled = text.isNotBlank()) { send() }
+                .padding(6.dp).size(16.dp).testTag("notification_reply_send")
+        )
     }
 }
 

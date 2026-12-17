@@ -299,6 +299,7 @@ fun clampWindowPosition(x: Dp, y: Dp, size: DpSize, screenWidth: Dp, screenHeigh
 fun Windows11SimulatorApp() {
     val context = LocalContext.current
     val userName by remember { UserProfile.name(context) }.collectAsState()
+    RemovableDrives.Watch()
     var renamingUser by remember { mutableStateOf(false) }
     val density = LocalDensity.current
     val configuration = LocalConfiguration.current

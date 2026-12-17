@@ -66,6 +66,7 @@ internal enum class SettingsSub(val category: SettingsCategory) {
     MULTITASKING(SettingsCategory.SYSTEM),
     ABOUT(SettingsCategory.SYSTEM),
     SHIZUKU(SettingsCategory.SYSTEM),
+    SOUND(SettingsCategory.SYSTEM),
     COLORS(SettingsCategory.PERSONALIZATION),
     LOCK_SCREEN(SettingsCategory.PERSONALIZATION),
     INSTALLED_APPS(SettingsCategory.APPS),
@@ -143,6 +144,7 @@ private val EnglishSettingsStrings = SettingsStrings(
             SettingsSub.MULTITASKING -> "Multitasking"
             SettingsSub.ABOUT -> "About"
             SettingsSub.SHIZUKU -> "Shizuku"
+            SettingsSub.SOUND -> "Sound"
             SettingsSub.COLORS -> "Colors"
             SettingsSub.LOCK_SCREEN -> "Lock screen"
             SettingsSub.INSTALLED_APPS -> "Installed apps"
@@ -224,6 +226,7 @@ private val IndonesianSettingsStrings = SettingsStrings(
             SettingsSub.MULTITASKING -> "Multitasking"
             SettingsSub.ABOUT -> "Tentang"
             SettingsSub.SHIZUKU -> "Shizuku"
+            SettingsSub.SOUND -> "Suara"
             SettingsSub.COLORS -> "Warna"
             SettingsSub.LOCK_SCREEN -> "Layar kunci"
             SettingsSub.INSTALLED_APPS -> "Aplikasi terinstal"
@@ -350,6 +353,7 @@ fun SettingsWindowContent(
                         SettingsSub.MULTITASKING -> MultitaskingPage(s)
                         SettingsSub.ABOUT -> AboutPage(s)
                         SettingsSub.SHIZUKU -> ShizukuPage()
+                        SettingsSub.SOUND -> SoundPage()
                         SettingsSub.COLORS -> AppearanceSettings()
                         SettingsSub.LOCK_SCREEN -> LockScreenSettings()
                         SettingsSub.INSTALLED_APPS -> InstalledAppsPage(s)
@@ -616,7 +620,7 @@ private fun SystemPage(s: SettingsStrings, wallpaper: WallpaperTheme, open: (Set
         if (memory.totalBytes > 0) HeroTile(Icons.Outlined.Memory, s.ram, formatBytes(memory.totalBytes))
     }
     SettingsRow(Icons.Outlined.Monitor, s.sub(SettingsSub.DISPLAY), s.displayHint, tag = "settings_display", onClick = { open(SettingsSub.DISPLAY) })
-    SystemLink(Icons.AutoMirrored.Outlined.VolumeUp, s.sound, s.soundHint, Settings.ACTION_SOUND_SETTINGS)
+    SettingsRow(Icons.AutoMirrored.Outlined.VolumeUp, s.sound, s.soundHint, tag = "settings_sound", onClick = { open(SettingsSub.SOUND) })
     SystemLink(Icons.Outlined.Notifications, s.notifications, s.notificationsHint, "android.settings.NOTIFICATION_SETTINGS")
     SystemLink(Icons.Outlined.BatteryChargingFull, s.power, s.powerHint, Intent.ACTION_POWER_USAGE_SUMMARY) {
         battery?.let { TrailingText("${it.percent}%") }
@@ -940,6 +944,7 @@ private fun AccountsPage(s: SettingsStrings, name: String, onRename: () -> Unit)
     SystemLink(Icons.Outlined.Key, s.signIn, s.signInHint, Settings.ACTION_SECURITY_SETTINGS)
     SystemLink(Icons.Outlined.Email, s.emailAccounts, s.emailAccountsHint, Settings.ACTION_SYNC_SETTINGS)
     SystemLink(Icons.Outlined.Group, s.otherUsers, s.otherUsersHint, "android.settings.USER_SETTINGS")
+    BackupSection()
 }
 
 @Composable
@@ -1008,7 +1013,7 @@ private fun settingsIndex(s: SettingsStrings): List<SettingsEntry> {
     return listOf(
         SettingsEntry(s.sub(SettingsSub.DISPLAY), sys, SettingsSub.DISPLAY),
         SettingsEntry(strings.nightLight, sys, SettingsSub.DISPLAY),
-        SettingsEntry(s.sound, sys), SettingsEntry(s.notifications, sys), SettingsEntry(s.power, sys),
+        SettingsEntry(s.sound, sys, SettingsSub.SOUND), SettingsEntry("Volume", sys, SettingsSub.SOUND), SettingsEntry(s.notifications, sys), SettingsEntry(s.power, sys),
         SettingsEntry(s.sub(SettingsSub.STORAGE), sys, SettingsSub.STORAGE),
         SettingsEntry(s.sub(SettingsSub.MULTITASKING), sys, SettingsSub.MULTITASKING),
         SettingsEntry(strings.openInWindows, sys, SettingsSub.MULTITASKING),
