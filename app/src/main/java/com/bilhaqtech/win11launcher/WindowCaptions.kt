@@ -471,9 +471,9 @@ class WindowCaptionController(private val service: AccessibilityService) {
     }
 
     private fun closeWindow(info: AppWindowInfo) {
-        // Like Windows, closing ends the app: Android's own close button only closes the window
-        clickSystemButton(info, SystemCaptionButton.CLOSE)
-        AppKiller.kill(service, info.packageName)
+        // Gone at once, as on Windows: Android's own close button where the window has one, otherwise
+        // the app goes behind the desktop. Either way it leaves the taskbar (like closing it there).
+        if (!clickSystemButton(info, SystemCaptionButton.CLOSE)) AppWindows.minimize(service)
         AppWindows.markClosed(info.packageName)
         captions.remove(info.windowId)?.let { removeCaption(it) }
         handler.postDelayed({ onWindowsChanged() }, 1200)
