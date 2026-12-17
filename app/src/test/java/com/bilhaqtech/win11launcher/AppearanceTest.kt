@@ -33,6 +33,8 @@ class AppearanceTest {
   @Test fun accent_and_transparency_are_saved() {
     compose.setContent { Win11Theme { Windows11SimulatorApp() } }
     emit(DesktopShortcut.SETTINGS)
+    compose.onNodeWithTag("settings_nav_personalization").performClick()
+    compose.onNodeWithTag("settings_colors").performClick()
     compose.onNodeWithTag("accent_7", useUnmergedTree = true).performScrollTo().performClick()
     compose.onNodeWithTag("transparency_switch", useUnmergedTree = true).performScrollTo().performClick()
     compose.mainClock.advanceTimeBy(1_000)

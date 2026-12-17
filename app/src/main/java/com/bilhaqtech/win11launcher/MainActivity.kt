@@ -267,6 +267,13 @@ fun defaultWindowSize(screenWidth: Dp, screenHeight: Dp, type: WindowType? = nul
             (screenHeight * 0.78f).coerceAtMost(screenHeight - TaskbarHeight - 16.dp)
         )
     }
+    if (type == WindowType.SETTINGS || type == WindowType.TASK_MANAGER) {
+        // Room for the navigation pane beside the page, as these open on Windows
+        return DpSize(
+            (screenWidth * 0.72f).coerceIn(360.dp, 1040.dp).coerceAtMost(screenWidth - 16.dp),
+            (screenHeight * 0.84f).coerceIn(400.dp, 720.dp).coerceAtMost(screenHeight - TaskbarHeight - 16.dp)
+        )
+    }
     if (type == WindowType.BROWSER) {
         return DpSize(
             (screenWidth * 0.75f).coerceIn(360.dp, 1100.dp).coerceAtMost(screenWidth - 16.dp),
@@ -838,6 +845,7 @@ fun Windows11SimulatorApp() {
                     isActionCenterOpen = open
                 }
                 DesktopShortcut.SETTINGS -> { closeMenus(); openWindow(WindowType.SETTINGS, null, strings.settings) }
+                DesktopShortcut.TASK_MANAGER -> { closeMenus(); openWindow(WindowType.TASK_MANAGER, null, TASK_MANAGER_TITLE) }
                 DesktopShortcut.WIDGETS -> { val open = !isWidgetsOpen; closeMenus(); isWidgetsOpen = open }
                 DesktopShortcut.CLIPBOARD -> { val open = !isClipboardOpen; closeMenus(); isClipboardOpen = open }
                 DesktopShortcut.TERMINAL -> { closeMenus(); openWindow(WindowType.TERMINAL, null, strings.terminal) }
@@ -1835,6 +1843,7 @@ fun windowTitle(window: OpenWindow, strings: Strings): String = when (window.typ
     WindowType.TERMINAL -> strings.terminal
     WindowType.REMOTE_DESKTOP -> strings.remoteDesktop
     WindowType.PHONE_LINK -> strings.phoneLink
+    WindowType.TASK_MANAGER -> TASK_MANAGER_TITLE
 }
 
 @Composable
@@ -1848,6 +1857,7 @@ fun WindowTypeIcon(type: WindowType, recycleBinEmpty: Boolean, size: Dp) = when 
     WindowType.TERMINAL -> WinIconTerminal(sizeDp = size)
     WindowType.REMOTE_DESKTOP -> WinIconRemoteDesktop(sizeDp = size)
     WindowType.PHONE_LINK -> WinIconPhoneLink(sizeDp = size)
+    WindowType.TASK_MANAGER -> WinIconTaskManager(sizeDp = size)
 }
 
 // Window Container Composable (Enables moving, resizing, closing and maximize status)
@@ -2082,6 +2092,7 @@ fun DesktopWindowLayer(
                     WindowType.TERMINAL -> terminalSession?.let { TerminalContent(it, terminalStringsFor(language)) }
                     WindowType.REMOTE_DESKTOP -> RemoteDesktopContent()
                     WindowType.PHONE_LINK -> PhoneLinkContent()
+                    WindowType.TASK_MANAGER -> TaskManagerContent()
                 }
             }
         }
@@ -2591,192 +2602,6 @@ internal fun formatCalculatorResult(value: Double): String =
     } else {
         String.format(Locale.US, "%.8f", value).trimEnd('0').trimEnd('.')
     }
-
-// 5. Windows 11 Fluent Settings Content - Dynamic Personalization
-@Composable
-fun SettingsWindowContent(
-    language: AppLanguage,
-    onLanguageChange: (AppLanguage) -> Unit,
-    wallpaperTheme: WallpaperTheme,
-    onWallpaperChange: (WallpaperTheme) -> Unit,
-    iconSize: IconSize,
-    onIconSizeChange: (IconSize) -> Unit,
-) {
-    val strings = LocalStrings.current
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            WinIconSettings(sizeDp = 32.dp)
-            Text(strings.settings, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-        }
-
-        HorizontalDivider(color = Color(0x1AFFFFFF))
-
-        // Language selection
-        Text(strings.language, color = Appearance.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
-                .background(Color(0xFF131824))
-                .padding(4.dp)
-        ) {
-            AppLanguage.entries.forEach { option ->
-                val selected = option == language
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(if (selected) Color(0x1A00ADEF) else Color.Transparent)
-                        .clickable { onLanguageChange(option) }
-                        .testTag("language_${option.name.lowercase()}")
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    RadioButton(
-                        selected = selected,
-                        onClick = { onLanguageChange(option) },
-                        colors = RadioButtonDefaults.colors(
-                            selectedColor = Appearance.accent,
-                            unselectedColor = Color(0xFF8FA0B2)
-                        )
-                    )
-                    Text(
-                        option.nativeName,
-                        color = Color.White,
-                        fontSize = 13.sp,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
-                    )
-                }
-            }
-        }
-
-        // Last crash, if the desktop closed on its own: shown so it can be copied and reported
-        val crashContext = LocalContext.current
-        var crash by remember { mutableStateOf(CrashLog.read(crashContext)) }
-        crash?.let { report ->
-            val clipboard = LocalClipboardManager.current
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(Color(0x33EF5350))
-                    .testTag("crash_report")
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(strings.crashTitle, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                Text(strings.crashHint, color = Color(0xFFD0D0D0), fontSize = 11.sp)
-                Text(report.lineSequence().take(8).joinToString("\n"), color = Color(0xFFB4BED0), fontSize = 10.sp, fontFamily = FontFamily.Monospace)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GuideButton(strings.copyReport, primary = true, tag = "crash_copy") { clipboard.setText(AnnotatedString(report)) }
-                    GuideButton(strings.dismiss, primary = false, tag = "crash_dismiss") { CrashLog.clear(crashContext); crash = null }
-                }
-            }
-        }
-
-        // Title bar bugs: what the accessibility service saw, so it can be pasted into a report
-        AppWindows.lastReport?.let { report ->
-            val clipboard = LocalClipboardManager.current
-            val indonesian = strings === IndonesianStrings
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    if (indonesian) "Info jendela terakhir yang diberi title bar, untuk laporan bug" else "Last window given a title bar, for bug reports",
-                    color = Color(0xFF8FA0B2), fontSize = 11.sp, modifier = Modifier.weight(1f)
-                )
-                GuideButton(if (indonesian) "Salin info jendela" else "Copy window info", primary = false, tag = "copy_window_report") {
-                    clipboard.setText(AnnotatedString(report))
-                }
-            }
-        }
-
-        // Default home app
-        Text(strings.defaultLauncher, color = Appearance.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-        Text(strings.defaultLauncherHint, color = Color(0xFF8FA0B2), fontSize = 11.sp)
-        val settingsContext = LocalContext.current
-        Button(
-            onClick = { requestDefaultHomeApp(settingsContext) },
-            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0067C0)),
-            shape = RoundedCornerShape(4.dp),
-            modifier = Modifier.testTag("set_default_home")
-        ) {
-            Text(strings.setAsDefaultLauncher, color = Color.White, fontSize = 12.sp)
-        }
-
-        SystemIntegrationSettings()
-
-        // Personalization info
-        Text(strings.personalization, color = Appearance.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-        Text(strings.wallpaper, color = Color(0xFF8FA0B2), fontSize = 11.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(
-                WallpaperTheme.BLOOM_DARK to strings.wallpaperBloomDark,
-                WallpaperTheme.BLOOM_LIGHT to strings.wallpaperBloomLight,
-                WallpaperTheme.GLOW_PURPLE to strings.wallpaperAuraPurple,
-                WallpaperTheme.WAVES_EMERALD to strings.wallpaperEmerald,
-                WallpaperTheme.SPOTLIGHT to strings.wallpaperSpotlight,
-            ).forEach { (theme, label) ->
-                SettingsChoiceChip(label, theme == wallpaperTheme) { onWallpaperChange(theme) }
-            }
-        }
-        Text(strings.iconSizeTitle, color = Color(0xFF8FA0B2), fontSize = 11.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(IconSize.SMALL to strings.small, IconSize.MEDIUM to strings.medium, IconSize.LARGE to strings.large)
-                .forEach { (size, label) -> SettingsChoiceChip(label, size == iconSize) { onIconSizeChange(size) } }
-        }
-        AppearanceSettings()
-        NightLightSettings()
-        AutomationSettings(language)
-
-        // Core system info inside settings
-        Text(strings.aboutSystem, color = Appearance.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
-                .background(Color(0xFF131824))
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            SettingsInfoRow(strings.productVersion, "Windows 11 Desktop ${BuildConfig.VERSION_NAME}")
-            SettingsInfoRow(strings.developer, "Bilhaqtech")
-            SettingsInfoRow(strings.framework, "Jetpack Compose")
-        }
-    }
-}
-
-@Composable
-private fun SettingsChoiceChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    Text(
-        label,
-        color = if (selected) Color(0xFF0B1220) else Color.White,
-        fontSize = 11.sp,
-        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-        modifier = Modifier
-            .clip(RoundedCornerShape(4.dp))
-            .background(if (selected) Appearance.accent else Color(0xFF2D3850))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp)
-    )
-}
-
-@Composable
-private fun SettingsInfoRow(label: String, value: String) {
-    Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-        Text(label, color = Color(0xFF8FA0B2), fontSize = 11.sp)
-        Text(value, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-    }
-}
-
 
 // --- Windows 11 Shutdown Animating Sequence Screen Overlay ---
 @Composable

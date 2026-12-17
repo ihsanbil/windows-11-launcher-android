@@ -1,0 +1,1044 @@
+package com.bilhaqtech.win11launcher
+
+import android.content.Context
+import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.Build
+import android.provider.Settings
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.automirrored.outlined.ViewQuilt
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material3.Icon
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.util.Locale
+
+/** The Settings app's categories, in the order Windows 11 lists them. */
+internal enum class SettingsCategory(val tag: String, val icon: ImageVector, val tint: Color) {
+    SYSTEM("system", Icons.Outlined.Computer, Color(0xFF4CC2FF)),
+    DEVICES("devices", Icons.Outlined.Bluetooth, Color(0xFF4C9AFF)),
+    NETWORK("network", Icons.Outlined.Wifi, Color(0xFF60CDFF)),
+    PERSONALIZATION("personalization", Icons.Outlined.Brush, Color(0xFFFFA25F)),
+    APPS("apps", Icons.Outlined.Apps, Color(0xFFB4A0FF)),
+    ACCOUNTS("accounts", Icons.Outlined.AccountCircle, Color(0xFF6CCB5F)),
+    TIME_LANGUAGE("time_language", Icons.Outlined.Language, Color(0xFF4CC2FF)),
+    ACCESSIBILITY("accessibility", Icons.Outlined.Accessibility, Color(0xFF7FB3FF)),
+    PRIVACY("privacy", Icons.Outlined.Shield, Color(0xFF9AA8B8)),
+}
+
+/** Pages one level down, opened from a row in their category (System > About). */
+internal enum class SettingsSub(val category: SettingsCategory) {
+    DISPLAY(SettingsCategory.SYSTEM),
+    STORAGE(SettingsCategory.SYSTEM),
+    MULTITASKING(SettingsCategory.SYSTEM),
+    ABOUT(SettingsCategory.SYSTEM),
+    COLORS(SettingsCategory.PERSONALIZATION),
+    LOCK_SCREEN(SettingsCategory.PERSONALIZATION),
+    INSTALLED_APPS(SettingsCategory.APPS),
+    AUTOMATION(SettingsCategory.APPS),
+}
+
+/** One searchable setting: where "Find a setting" takes the user. */
+internal data class SettingsEntry(val title: String, val category: SettingsCategory, val sub: SettingsSub? = null)
+
+/** Entries whose title or category matches every word of [query], case and accents aside. */
+internal fun searchSettings(entries: List<SettingsEntry>, query: String, categoryName: (SettingsCategory) -> String): List<SettingsEntry> {
+    val words = query.lowercase(Locale.ROOT).split(' ').filter { it.isNotBlank() }
+    if (words.isEmpty()) return emptyList()
+    return entries.filter { e ->
+        val text = "${e.title} ${categoryName(e.category)}".lowercase(Locale.ROOT)
+        words.all { it in text }
+    }
+}
+
+internal class SettingsStrings(
+    val category: (SettingsCategory) -> String,
+    val sub: (SettingsSub) -> String,
+    val localAccount: String,
+    val findSetting: String,
+    val noResults: String,
+    val rename: String,
+    val sound: String, val soundHint: String,
+    val notifications: String, val notificationsHint: String,
+    val power: String, val powerHint: String,
+    val displayHint: String, val storageHint: String, val multitaskingHint: String, val aboutHint: String,
+    val taskManager: String, val taskManagerHint: String,
+    val androidDisplay: String, val androidDisplayHint: String,
+    val resolution: String, val scale: String, val refreshRate: String,
+    val used: String, val free: String, val total: String, val manageStorage: String,
+    val appWindows: String, val systemPanels: String,
+    val deviceSpecs: String, val copy: String, val windowsSpecs: String, val reportProblem: String,
+    val androidAbout: String, val windowReportHint: String, val copyWindowInfo: String,
+    val bluetooth: String, val bluetoothHint: String, val keyboard: String, val keyboardHint: String,
+    val cast: String, val castHint: String, val printers: String, val printersHint: String, val nfc: String, val nfcHint: String,
+    val connected: String, val notConnected: String, val wifi: String, val wifiHint: String, val mobile: String, val mobileHint: String,
+    val vpn: String, val vpnHint: String, val airplane: String, val airplaneHint: String, val advancedNetwork: String, val advancedNetworkHint: String,
+    val background: String, val colorsHint: String, val lockScreenHint: String, val desktopIcons: String,
+    val installedAppsHint: String, val appsCount: (Int) -> String, val searchApps: String,
+    val defaultApps: String, val defaultAppsHint: String, val automationHint: String,
+    val signIn: String, val signInHint: String, val emailAccounts: String, val emailAccountsHint: String,
+    val otherUsers: String, val otherUsersHint: String, val yourInfo: String,
+    val dateTime: String, val region: String, val regionHint: String, val typing: String, val typingHint: String,
+    val desktopService: String, val textSize: String, val textSizeHint: String, val androidAccessibility: String,
+    val androidAccessibilityHint: String, val captions: String, val captionsHint: String,
+    val appPermissions: String, val notificationAccess: String, val usageAccess: String, val overlayAccess: String,
+    val accessibilityAccess: String, val granted: String, val notGranted: String,
+    val location: String, val locationHint: String, val permissionManager: String, val permissionManagerHint: String,
+    val security: String, val securityHint: String,
+    val battery: String, val charging: String, val ram: String, val storage: String,
+)
+
+private val EnglishSettingsStrings = SettingsStrings(
+    category = {
+        when (it) {
+            SettingsCategory.SYSTEM -> "System"
+            SettingsCategory.DEVICES -> "Bluetooth & devices"
+            SettingsCategory.NETWORK -> "Network & internet"
+            SettingsCategory.PERSONALIZATION -> "Personalization"
+            SettingsCategory.APPS -> "Apps"
+            SettingsCategory.ACCOUNTS -> "Accounts"
+            SettingsCategory.TIME_LANGUAGE -> "Time & language"
+            SettingsCategory.ACCESSIBILITY -> "Accessibility"
+            SettingsCategory.PRIVACY -> "Privacy & security"
+        }
+    },
+    sub = {
+        when (it) {
+            SettingsSub.DISPLAY -> "Display"
+            SettingsSub.STORAGE -> "Storage"
+            SettingsSub.MULTITASKING -> "Multitasking"
+            SettingsSub.ABOUT -> "About"
+            SettingsSub.COLORS -> "Colors"
+            SettingsSub.LOCK_SCREEN -> "Lock screen"
+            SettingsSub.INSTALLED_APPS -> "Installed apps"
+            SettingsSub.AUTOMATION -> "Automation"
+        }
+    },
+    localAccount = "Local account",
+    findSetting = "Find a setting",
+    noResults = "No results",
+    rename = "Rename",
+    sound = "Sound", soundHint = "Volume levels, output, input, sound devices",
+    notifications = "Notifications", notificationsHint = "Alerts from apps and system, do not disturb",
+    power = "Power & battery", powerHint = "Sleep, battery usage, battery saver",
+    displayHint = "Monitors, brightness, night light, display profile",
+    storageHint = "Storage space, drives, configuration rules",
+    multitaskingHint = "App windows, title bars, desktop panels",
+    aboutHint = "Device specifications, rename PC, Windows specifications",
+    taskManager = "Task Manager", taskManagerHint = "Memory, storage, CPU speed, network and battery live",
+    androidDisplay = "Brightness & display", androidDisplayHint = "Brightness, screen timeout, font size",
+    resolution = "Display resolution", scale = "Scale", refreshRate = "Refresh rate",
+    used = "Used", free = "Free", total = "Total", manageStorage = "Manage storage",
+    appWindows = "App windows", systemPanels = "System panels",
+    deviceSpecs = "Device specifications", copy = "Copy", windowsSpecs = "Windows specifications",
+    reportProblem = "Problem reports", androidAbout = "Android device info", windowReportHint = "Last window given a title bar, for bug reports",
+    copyWindowInfo = "Copy window info",
+    bluetooth = "Bluetooth", bluetoothHint = "Discoverable, pair new devices",
+    keyboard = "Keyboard", keyboardHint = "Physical keyboard layout and shortcuts",
+    cast = "Cast to a display", castHint = "Wireless displays and projection",
+    printers = "Printers & scanners", printersHint = "Print services, preferences",
+    nfc = "NFC", nfcHint = "Contactless payments and sharing",
+    connected = "Connected", notConnected = "Not connected",
+    wifi = "Wi-Fi", wifiHint = "Connect, manage known networks, metered network",
+    mobile = "Mobile network & hotspot", mobileHint = "SIM, data usage, share your connection",
+    vpn = "VPN", vpnHint = "Add, connect, manage",
+    airplane = "Airplane mode", airplaneHint = "Stop all wireless communication",
+    advancedNetwork = "Advanced network settings", advancedNetworkHint = "All network adapters, private DNS, reset",
+    background = "Background", colorsHint = "Accent color, transparency effects",
+    lockScreenHint = "Lock screen, sign-in screen, preview",
+    desktopIcons = "Desktop icon size",
+    installedAppsHint = "Uninstall, app info, permissions", appsCount = { "$it apps found" }, searchApps = "Search apps",
+    defaultApps = "Default apps", defaultAppsHint = "Defaults for files, links, home app",
+    automationHint = "Rules that act on their own",
+    signIn = "Sign-in options", signInHint = "PIN, password, fingerprint, face",
+    emailAccounts = "Email & accounts", emailAccountsHint = "Accounts used by email, calendar and contacts",
+    otherUsers = "Other users", otherUsersHint = "Guest and other people on this device",
+    yourInfo = "Your info",
+    dateTime = "Date & time", region = "Region", regionHint = "Country, regional format",
+    typing = "Typing", typingHint = "On-screen keyboard, spelling, suggestions",
+    desktopService = "Desktop service", textSize = "Text size", textSizeHint = "Text and display size across Android",
+    androidAccessibility = "Android accessibility", androidAccessibilityHint = "Vision, hearing, interaction",
+    captions = "Captions", captionsHint = "Caption style and size",
+    appPermissions = "App permissions", notificationAccess = "Notification access", usageAccess = "Usage access",
+    overlayAccess = "Display over other apps", accessibilityAccess = "Accessibility service",
+    granted = "Allowed", notGranted = "Not allowed",
+    location = "Location", locationHint = "Location services, app access",
+    permissionManager = "Permission manager", permissionManagerHint = "Camera, microphone, files and more",
+    security = "Device security", securityHint = "Screen lock, encryption, updates",
+    battery = "Battery", charging = "charging", ram = "Memory", storage = "Storage",
+)
+
+private val IndonesianSettingsStrings = SettingsStrings(
+    category = {
+        when (it) {
+            SettingsCategory.SYSTEM -> "Sistem"
+            SettingsCategory.DEVICES -> "Bluetooth & perangkat"
+            SettingsCategory.NETWORK -> "Jaringan & internet"
+            SettingsCategory.PERSONALIZATION -> "Personalisasi"
+            SettingsCategory.APPS -> "Aplikasi"
+            SettingsCategory.ACCOUNTS -> "Akun"
+            SettingsCategory.TIME_LANGUAGE -> "Waktu & bahasa"
+            SettingsCategory.ACCESSIBILITY -> "Aksesibilitas"
+            SettingsCategory.PRIVACY -> "Privasi & keamanan"
+        }
+    },
+    sub = {
+        when (it) {
+            SettingsSub.DISPLAY -> "Tampilan"
+            SettingsSub.STORAGE -> "Penyimpanan"
+            SettingsSub.MULTITASKING -> "Multitasking"
+            SettingsSub.ABOUT -> "Tentang"
+            SettingsSub.COLORS -> "Warna"
+            SettingsSub.LOCK_SCREEN -> "Layar kunci"
+            SettingsSub.INSTALLED_APPS -> "Aplikasi terinstal"
+            SettingsSub.AUTOMATION -> "Otomatisasi"
+        }
+    },
+    localAccount = "Akun lokal",
+    findSetting = "Temukan pengaturan",
+    noResults = "Tidak ada hasil",
+    rename = "Ganti nama",
+    sound = "Suara", soundHint = "Volume, output, input, perangkat suara",
+    notifications = "Notifikasi", notificationsHint = "Peringatan dari aplikasi dan sistem, jangan ganggu",
+    power = "Daya & baterai", powerHint = "Tidur, pemakaian baterai, penghemat baterai",
+    displayHint = "Monitor, kecerahan, lampu malam, profil tampilan",
+    storageHint = "Ruang penyimpanan, drive, aturan konfigurasi",
+    multitaskingHint = "Jendela aplikasi, title bar, panel desktop",
+    aboutHint = "Spesifikasi perangkat, ganti nama PC, spesifikasi Windows",
+    taskManager = "Task Manager", taskManagerHint = "Memori, penyimpanan, kecepatan CPU, jaringan dan baterai secara langsung",
+    androidDisplay = "Kecerahan & layar", androidDisplayHint = "Kecerahan, batas waktu layar, ukuran font",
+    resolution = "Resolusi layar", scale = "Skala", refreshRate = "Kecepatan refresh",
+    used = "Terpakai", free = "Kosong", total = "Total", manageStorage = "Kelola penyimpanan",
+    appWindows = "Jendela aplikasi", systemPanels = "Panel sistem",
+    deviceSpecs = "Spesifikasi perangkat", copy = "Salin", windowsSpecs = "Spesifikasi Windows",
+    reportProblem = "Laporan masalah", androidAbout = "Info perangkat Android", windowReportHint = "Info jendela terakhir yang diberi title bar, untuk laporan bug",
+    copyWindowInfo = "Salin info jendela",
+    bluetooth = "Bluetooth", bluetoothHint = "Dapat ditemukan, pasangkan perangkat baru",
+    keyboard = "Keyboard", keyboardHint = "Tata letak keyboard fisik dan pintasan",
+    cast = "Transmisi ke layar", castHint = "Layar nirkabel dan proyeksi",
+    printers = "Printer & pemindai", printersHint = "Layanan cetak, preferensi",
+    nfc = "NFC", nfcHint = "Pembayaran dan berbagi nirsentuh",
+    connected = "Tersambung", notConnected = "Tidak tersambung",
+    wifi = "Wi-Fi", wifiHint = "Sambungkan, kelola jaringan dikenal, jaringan terukur",
+    mobile = "Jaringan seluler & hotspot", mobileHint = "SIM, pemakaian data, bagikan koneksi",
+    vpn = "VPN", vpnHint = "Tambah, sambungkan, kelola",
+    airplane = "Mode pesawat", airplaneHint = "Hentikan semua komunikasi nirkabel",
+    advancedNetwork = "Pengaturan jaringan lanjutan", advancedNetworkHint = "Semua adaptor jaringan, DNS pribadi, reset",
+    background = "Latar belakang", colorsHint = "Warna aksen, efek transparansi",
+    lockScreenHint = "Layar kunci, layar masuk, pratinjau",
+    desktopIcons = "Ukuran ikon desktop",
+    installedAppsHint = "Copot, info aplikasi, izin", appsCount = { "$it aplikasi ditemukan" }, searchApps = "Cari aplikasi",
+    defaultApps = "Aplikasi default", defaultAppsHint = "Default untuk file, tautan, aplikasi beranda",
+    automationHint = "Aturan yang berjalan sendiri",
+    signIn = "Opsi masuk", signInHint = "PIN, kata sandi, sidik jari, wajah",
+    emailAccounts = "Email & akun", emailAccountsHint = "Akun untuk email, kalender dan kontak",
+    otherUsers = "Pengguna lain", otherUsersHint = "Tamu dan orang lain di perangkat ini",
+    yourInfo = "Info Anda",
+    dateTime = "Tanggal & waktu", region = "Wilayah", regionHint = "Negara, format wilayah",
+    typing = "Mengetik", typingHint = "Keyboard layar, ejaan, saran",
+    desktopService = "Layanan desktop", textSize = "Ukuran teks", textSizeHint = "Ukuran teks dan tampilan di Android",
+    androidAccessibility = "Aksesibilitas Android", androidAccessibilityHint = "Penglihatan, pendengaran, interaksi",
+    captions = "Teks", captionsHint = "Gaya dan ukuran teks",
+    appPermissions = "Izin aplikasi", notificationAccess = "Akses notifikasi", usageAccess = "Akses penggunaan",
+    overlayAccess = "Tampil di atas aplikasi lain", accessibilityAccess = "Layanan aksesibilitas",
+    granted = "Diizinkan", notGranted = "Belum diizinkan",
+    location = "Lokasi", locationHint = "Layanan lokasi, akses aplikasi",
+    permissionManager = "Pengelola izin", permissionManagerHint = "Kamera, mikrofon, file dan lainnya",
+    security = "Keamanan perangkat", securityHint = "Kunci layar, enkripsi, pembaruan",
+    battery = "Baterai", charging = "mengisi daya", ram = "Memori", storage = "Penyimpanan",
+)
+
+@Composable
+internal fun settingsStrings(): SettingsStrings =
+    if (LocalStrings.current === IndonesianStrings) IndonesianSettingsStrings else EnglishSettingsStrings
+
+/** Opens an Android settings screen, falling back to the main one where a device lacks it. */
+internal fun openSystemSettings(context: Context, action: String) {
+    if (!WindowMode.start(context, Intent(action))) WindowMode.start(context, Intent(Settings.ACTION_SETTINGS))
+}
+
+private val PageMuted = Color(0xFFA9B4C0)
+
+// 5. Windows 11 Settings: navigation on the left, a page of cards on the right
+@Composable
+fun SettingsWindowContent(
+    language: AppLanguage,
+    onLanguageChange: (AppLanguage) -> Unit,
+    wallpaperTheme: WallpaperTheme,
+    onWallpaperChange: (WallpaperTheme) -> Unit,
+    iconSize: IconSize,
+    onIconSizeChange: (IconSize) -> Unit,
+) {
+    val s = settingsStrings()
+    val strings = LocalStrings.current
+    val context = LocalContext.current
+    var category by rememberSaveable { mutableStateOf(SettingsCategory.SYSTEM) }
+    var sub by rememberSaveable { mutableStateOf<SettingsSub?>(null) }
+    var query by remember { mutableStateOf("") }
+    var renaming by remember { mutableStateOf(false) }
+    val userName by remember { UserProfile.name(context) }.collectAsState()
+    val name = userName ?: strings.user
+    val go = { c: SettingsCategory, page: SettingsSub? -> category = c; sub = page; query = "" }
+
+    BoxWithConstraints(Modifier.fillMaxSize().testTag("settings_app")) {
+        val compact = maxWidth < 640.dp
+        Row(Modifier.fillMaxSize()) {
+            SettingsNavPane(
+                compact = compact, name = name, selected = category, query = query,
+                onQuery = { query = it }, onSelect = { go(it, null) }
+            )
+            Column(Modifier.weight(1f).fillMaxHeight()) {
+                SettingsHeader(category, sub, query.isNotBlank(), s) { sub = null }
+                Column(
+                    Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                        .padding(start = 24.dp, end = 24.dp, bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (query.isNotBlank()) {
+                        SearchResults(query, s, go)
+                    } else when (sub) {
+                        null -> when (category) {
+                            SettingsCategory.SYSTEM -> SystemPage(s, wallpaperTheme) { sub = it }
+                            SettingsCategory.DEVICES -> DevicesPage(s)
+                            SettingsCategory.NETWORK -> NetworkPage(s)
+                            SettingsCategory.PERSONALIZATION ->
+                                PersonalizationPage(s, wallpaperTheme, onWallpaperChange, iconSize, onIconSizeChange) { sub = it }
+                            SettingsCategory.APPS -> AppsPage(s) { sub = it }
+                            SettingsCategory.ACCOUNTS -> AccountsPage(s, name) { renaming = true }
+                            SettingsCategory.TIME_LANGUAGE -> TimeLanguagePage(s, language, onLanguageChange)
+                            SettingsCategory.ACCESSIBILITY -> AccessibilityPage(s)
+                            SettingsCategory.PRIVACY -> PrivacyPage(s)
+                        }
+                        SettingsSub.DISPLAY -> DisplayPage(s)
+                        SettingsSub.STORAGE -> StoragePage(s)
+                        SettingsSub.MULTITASKING -> MultitaskingPage(s)
+                        SettingsSub.ABOUT -> AboutPage(s)
+                        SettingsSub.COLORS -> AppearanceSettings()
+                        SettingsSub.LOCK_SCREEN -> LockScreenSettings()
+                        SettingsSub.INSTALLED_APPS -> InstalledAppsPage(s)
+                        SettingsSub.AUTOMATION -> AutomationSettings(language)
+                    }
+                }
+            }
+        }
+        if (renaming) {
+            UserNameDialog(
+                initial = userName.orEmpty(),
+                onDone = { UserProfile.setName(context, it); renaming = false },
+                onCancel = { renaming = false }
+            )
+        }
+    }
+}
+
+// --- Navigation pane ---
+
+@Composable
+private fun SettingsNavPane(
+    compact: Boolean,
+    name: String,
+    selected: SettingsCategory,
+    query: String,
+    onQuery: (String) -> Unit,
+    onSelect: (SettingsCategory) -> Unit,
+) {
+    val s = settingsStrings()
+    Column(
+        Modifier.width(if (compact) 60.dp else 270.dp).fillMaxHeight()
+            .verticalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp))
+                .clickable { onSelect(SettingsCategory.ACCOUNTS) }
+                .testTag("settings_account_card").padding(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Avatar(name, if (compact) 36.dp else 56.dp)
+            if (!compact) {
+                Column(Modifier.padding(start = 12.dp)) {
+                    Text(name, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(s.localAccount, color = PageMuted, fontSize = 12.sp)
+                }
+            }
+        }
+        if (!compact) {
+            Spacer(Modifier.height(10.dp))
+            SearchBox(query, s.findSetting, "settings_search", onQuery)
+            Spacer(Modifier.height(10.dp))
+        }
+        SettingsCategory.entries.forEach { c ->
+            val active = c == selected && query.isBlank()
+            Row(
+                Modifier.fillMaxWidth().height(38.dp).clip(RoundedCornerShape(5.dp))
+                    .background(if (active) Color(0x14FFFFFF) else Color.Transparent)
+                    .clickable { onSelect(c) }
+                    .testTag("settings_nav_${c.tag}"),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    Modifier.width(3.dp).height(16.dp).clip(RoundedCornerShape(2.dp))
+                        .background(if (active) Appearance.accent else Color.Transparent)
+                )
+                Icon(
+                    c.icon, contentDescription = s.category(c), tint = c.tint,
+                    modifier = Modifier.padding(start = if (compact) 14.dp else 10.dp).size(18.dp)
+                )
+                if (!compact) {
+                    Text(s.category(c), color = Color.White, fontSize = 13.sp, modifier = Modifier.padding(start = 14.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Avatar(name: String, size: androidx.compose.ui.unit.Dp) {
+    Box(
+        Modifier.size(size).clip(CircleShape).background(Color(0xFF3A6EA5)),
+        contentAlignment = Alignment.Center
+    ) {
+        val initial = name.trim().firstOrNull()?.uppercaseChar()
+        if (initial != null) Text(initial.toString(), color = Color.White, fontSize = (size.value * 0.42f).sp, fontWeight = FontWeight.SemiBold)
+        else Icon(Icons.Outlined.Person, contentDescription = null, tint = Color.White, modifier = Modifier.size(size * 0.55f))
+    }
+}
+
+@Composable
+internal fun SearchBox(value: String, hint: String, tag: String, onChange: (String) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().height(34.dp).clip(RoundedCornerShape(5.dp)).background(Color(0x0FFFFFFF))
+            .border(1.dp, Color(0x14FFFFFF), RoundedCornerShape(5.dp)).padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.weight(1f)) {
+            if (value.isEmpty()) Text(hint, color = Color(0xFF8A96A3), fontSize = 13.sp)
+            BasicTextField(
+                value = value, onValueChange = onChange, singleLine = true,
+                textStyle = TextStyle(color = Color.White, fontSize = 13.sp),
+                cursorBrush = SolidColor(Appearance.accent),
+                modifier = Modifier.fillMaxWidth().testTag(tag)
+            )
+        }
+        Icon(
+            if (value.isEmpty()) Icons.Outlined.Search else Icons.Outlined.Close, contentDescription = null,
+            tint = PageMuted,
+            modifier = Modifier.size(16.dp).clickable(enabled = value.isNotEmpty()) { onChange("") }
+        )
+    }
+}
+
+@Composable
+private fun SettingsHeader(category: SettingsCategory, sub: SettingsSub?, searching: Boolean, s: SettingsStrings, onBack: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 14.dp, bottom = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        val title = if (searching) s.findSetting else s.category(category)
+        if (sub == null || searching) {
+            Text(title, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
+        } else {
+            Text(
+                title, color = PageMuted, fontSize = 26.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.clickable(onClick = onBack).testTag("settings_breadcrumb_parent")
+            )
+            Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = PageMuted, modifier = Modifier.padding(horizontal = 6.dp).size(22.dp))
+            Text(s.sub(sub), color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+// --- Building blocks ---
+
+@Composable
+private fun SectionLabel(text: String) {
+    Text(text, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
+}
+
+/** A Windows 11 settings row: icon, title, description, and a control or a chevron. */
+@Composable
+private fun SettingsRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String? = null,
+    tag: String? = null,
+    external: Boolean = false,
+    onClick: (() -> Unit)? = null,
+    trailing: (@Composable RowScope.() -> Unit)? = null,
+) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 62.dp).clip(RoundedCornerShape(6.dp))
+            .background(SettingsCardColor).border(1.dp, SettingsCardBorder, RoundedCornerShape(6.dp))
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(if (tag != null) Modifier.testTag(tag) else Modifier)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+        Column(Modifier.weight(1f).padding(start = 16.dp, end = 12.dp)) {
+            Text(title, color = Color.White, fontSize = 13.sp)
+            if (subtitle != null) Text(subtitle, color = PageMuted, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        trailing?.invoke(this)
+        if (onClick != null) {
+            Icon(
+                if (external) Icons.AutoMirrored.Outlined.OpenInNew else Icons.Outlined.ChevronRight,
+                contentDescription = null, tint = PageMuted,
+                modifier = Modifier.padding(start = 8.dp).size(if (external) 15.dp else 18.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun SystemLink(icon: ImageVector, title: String, subtitle: String, action: String, trailing: (@Composable RowScope.() -> Unit)? = null) {
+    val context = LocalContext.current
+    SettingsRow(icon, title, subtitle, external = true, onClick = { openSystemSettings(context, action) }, trailing = trailing)
+}
+
+@Composable
+private fun TrailingText(text: String) {
+    Text(text, color = PageMuted, fontSize = 12.sp)
+}
+
+@Composable
+private fun StatusChip(ok: Boolean, s: SettingsStrings) {
+    val color = if (ok) Color(0xFF6CCB5F) else Color(0xFFFFB454)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Icon(if (ok) Icons.Outlined.CheckCircle else Icons.Outlined.ErrorOutline, contentDescription = null, tint = color, modifier = Modifier.size(14.dp))
+        Text(if (ok) s.granted else s.notGranted, color = color, fontSize = 12.sp)
+    }
+}
+
+@Composable
+private fun InfoCard(rows: List<Pair<String, String>>) {
+    SettingsCard {
+        rows.forEach { (label, value) ->
+            Row(Modifier.fillMaxWidth()) {
+                Text(label, color = PageMuted, fontSize = 12.sp, modifier = Modifier.width(170.dp))
+                Text(value, color = Color.White, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChoiceChip(label: String, selected: Boolean, tag: String, onClick: () -> Unit) {
+    Text(
+        label,
+        color = if (selected) Color(0xFF0B1220) else Color.White,
+        fontSize = 12.sp,
+        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+        modifier = Modifier.clip(RoundedCornerShape(4.dp))
+            .background(if (selected) Appearance.accent else Color(0x1AFFFFFF))
+            .clickable(onClick = onClick).testTag(tag)
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+    )
+}
+
+// --- Live device state, read cheaply when a page opens ---
+
+private fun networkLabel(context: Context, s: SettingsStrings): Pair<Boolean, String> {
+    val cm = context.getSystemService(ConnectivityManager::class.java) ?: return false to s.notConnected
+    val caps = runCatching { cm.getNetworkCapabilities(cm.activeNetwork) }.getOrNull() ?: return false to s.notConnected
+    val kind = when {
+        caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> s.wifi
+        caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> s.mobile.substringBefore(" &")
+        caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
+        caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) -> s.vpn
+        else -> s.connected
+    }
+    return true to kind
+}
+
+private fun gb(value: Double) = String.format(Locale.US, "%.1f GB", value)
+
+// --- Pages ---
+
+@Composable
+private fun SystemPage(s: SettingsStrings, wallpaper: WallpaperTheme, open: (SettingsSub) -> Unit) {
+    val context = LocalContext.current
+    val battery = remember { readBatteryDetails(context) }
+    val storage = remember { readInternalStorage() }
+    val memory = remember { readMemory(context) }
+    Row(
+        Modifier.fillMaxWidth().padding(bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        DesktopThumbnail(wallpaper, Modifier.width(150.dp).height(94.dp))
+        Column(Modifier.weight(1f).padding(start = 18.dp)) {
+            Text(deviceDisplayName(context), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Text("${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}", color = PageMuted, fontSize = 12.sp)
+            Text(
+                s.rename, color = Appearance.accent, fontSize = 12.sp,
+                modifier = Modifier.padding(top = 4.dp).clickable { openSystemSettings(context, Settings.ACTION_DEVICE_INFO_SETTINGS) }
+            )
+        }
+        battery?.let { HeroTile(Icons.Outlined.BatteryStd, s.battery, "${it.percent}%" + if (it.charging) ", ${s.charging}" else "") }
+        HeroTile(Icons.Outlined.Storage, s.storage, "${gb(storage.freeGb)} ${s.free.lowercase()}")
+        if (memory.totalBytes > 0) HeroTile(Icons.Outlined.Memory, s.ram, formatBytes(memory.totalBytes))
+    }
+    SettingsRow(Icons.Outlined.Monitor, s.sub(SettingsSub.DISPLAY), s.displayHint, tag = "settings_display", onClick = { open(SettingsSub.DISPLAY) })
+    SystemLink(Icons.AutoMirrored.Outlined.VolumeUp, s.sound, s.soundHint, Settings.ACTION_SOUND_SETTINGS)
+    SystemLink(Icons.Outlined.Notifications, s.notifications, s.notificationsHint, "android.settings.NOTIFICATION_SETTINGS")
+    SystemLink(Icons.Outlined.BatteryChargingFull, s.power, s.powerHint, Intent.ACTION_POWER_USAGE_SUMMARY) {
+        battery?.let { TrailingText("${it.percent}%") }
+    }
+    SettingsRow(Icons.Outlined.Storage, s.sub(SettingsSub.STORAGE), s.storageHint, tag = "settings_storage", onClick = { open(SettingsSub.STORAGE) })
+    SettingsRow(Icons.AutoMirrored.Outlined.ViewQuilt, s.sub(SettingsSub.MULTITASKING), s.multitaskingHint, tag = "settings_multitasking", onClick = { open(SettingsSub.MULTITASKING) })
+    SettingsRow(
+        Icons.Outlined.Insights, s.taskManager, s.taskManagerHint, tag = "settings_task_manager",
+        onClick = { Shortcuts.events.tryEmit(DesktopShortcut.TASK_MANAGER) }
+    )
+    SettingsRow(Icons.Outlined.Info, s.sub(SettingsSub.ABOUT), s.aboutHint, tag = "settings_about", onClick = { open(SettingsSub.ABOUT) })
+}
+
+@Composable
+private fun HeroTile(icon: ImageVector, label: String, value: String) {
+    Row(
+        Modifier.padding(start = 8.dp).clip(RoundedCornerShape(6.dp)).background(SettingsCardColor)
+            .border(1.dp, SettingsCardBorder, RoundedCornerShape(6.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null, tint = Appearance.accent, modifier = Modifier.size(20.dp))
+        Column(Modifier.padding(start = 10.dp)) {
+            Text(label, color = PageMuted, fontSize = 11.sp)
+            Text(value, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+/** The desktop in miniature: the wallpaper with a taskbar, as on Windows' System and Personalization pages. */
+@Composable
+private fun DesktopThumbnail(theme: WallpaperTheme, modifier: Modifier) {
+    Canvas(modifier.clip(RoundedCornerShape(6.dp)).border(2.dp, Color(0xFF1C1C1C), RoundedCornerShape(6.dp))) {
+        drawWallpaper(theme, size.width, size.height)
+        val bar = size.height * 0.12f
+        drawRect(Color(0xCC1C1C1C), topLeft = androidx.compose.ui.geometry.Offset(0f, size.height - bar), size = androidx.compose.ui.geometry.Size(size.width, bar))
+        val icon = bar * 0.5f
+        for (i in -2..2) {
+            drawRoundRect(
+                if (i == -2) Color(0xFF4CC2FF) else Color(0x99FFFFFF),
+                topLeft = androidx.compose.ui.geometry.Offset(size.width / 2 + i * icon * 1.6f - icon / 2, size.height - bar / 2 - icon / 2),
+                size = androidx.compose.ui.geometry.Size(icon, icon),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(icon * 0.2f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun DisplayPage(s: SettingsStrings) {
+    val context = LocalContext.current
+    val strings = LocalStrings.current
+    val metrics = context.resources.displayMetrics
+    @Suppress("DEPRECATION") // Display.refreshRate is still the plain way to read it from a context
+    val refresh = remember {
+        runCatching { (context.getSystemService(Context.WINDOW_SERVICE) as android.view.WindowManager).defaultDisplay.refreshRate }.getOrDefault(0f)
+    }
+    SectionLabel(strings.nightLight)
+    NightLightSettings()
+    SectionLabel(s.sub(SettingsSub.DISPLAY))
+    SettingsRow(Icons.Outlined.AspectRatio, s.resolution, null) { TrailingText("${metrics.widthPixels} x ${metrics.heightPixels}") }
+    SettingsRow(Icons.Outlined.ZoomIn, s.scale, null) { TrailingText("${(metrics.density * 100).toInt()}% (${metrics.densityDpi} dpi)") }
+    if (refresh > 0f) SettingsRow(Icons.Outlined.Speed, s.refreshRate, null) { TrailingText("${refresh.toInt()} Hz") }
+    SystemLink(Icons.Outlined.LightMode, s.androidDisplay, s.androidDisplayHint, Settings.ACTION_DISPLAY_SETTINGS)
+}
+
+@Composable
+private fun StoragePage(s: SettingsStrings) {
+    val storage = remember { readInternalStorage() }
+    SettingsCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.Storage, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+            Text("Local Disk (C:)", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 12.dp).weight(1f))
+            Text("${gb(storage.totalGb - storage.freeGb)} / ${gb(storage.totalGb)}", color = PageMuted, fontSize = 12.sp)
+        }
+        UsageBar(storage.usedFraction, Appearance.accent)
+        Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+            Legend(Appearance.accent, "${s.used}: ${gb(storage.totalGb - storage.freeGb)}")
+            Legend(Color(0x33FFFFFF), "${s.free}: ${gb(storage.freeGb)}")
+        }
+    }
+    SystemLink(Icons.Outlined.CleaningServices, s.manageStorage, s.storageHint, Settings.ACTION_INTERNAL_STORAGE_SETTINGS)
+}
+
+@Composable
+internal fun UsageBar(fraction: Float, color: Color) {
+    Box(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(Color(0x22FFFFFF))) {
+        Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).fillMaxHeight().clip(RoundedCornerShape(4.dp)).background(color))
+    }
+}
+
+@Composable
+private fun Legend(color: Color, text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(10.dp).clip(CircleShape).background(color))
+        Text(text, color = PageMuted, fontSize = 11.sp, modifier = Modifier.padding(start = 6.dp))
+    }
+}
+
+@Composable
+private fun MultitaskingPage(s: SettingsStrings) {
+    SectionLabel(s.appWindows)
+    AppWindowsSettings()
+    SectionLabel(s.systemPanels)
+    SystemPanelsSettings()
+}
+
+@Composable
+private fun AboutPage(s: SettingsStrings) {
+    val context = LocalContext.current
+    val strings = LocalStrings.current
+    val clipboard = LocalClipboardManager.current
+    val specs = remember { deviceSpecRows(context, strings) }
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        SectionLabel(s.deviceSpecs)
+        Spacer(Modifier.weight(1f))
+        GuideButton(s.copy, primary = false, tag = "settings_copy_specs") {
+            clipboard.setText(AnnotatedString(specs.joinToString("\n") { "${it.first}: ${it.second}" }))
+        }
+    }
+    InfoCard(specs)
+    SectionLabel(s.windowsSpecs)
+    InfoCard(
+        listOf(
+            strings.productVersion to "Windows 11 Desktop ${BuildConfig.VERSION_NAME}",
+            strings.developer to "Bilhaqtech",
+            strings.framework to "Jetpack Compose",
+        )
+    )
+    SystemLink(Icons.Outlined.PhoneAndroid, s.androidAbout, "Android ${Build.VERSION.RELEASE}", Settings.ACTION_DEVICE_INFO_SETTINGS)
+
+    // Last crash, if the desktop closed on its own: shown so it can be copied and reported
+    var crash by remember { mutableStateOf(CrashLog.read(context)) }
+    val report = AppWindows.lastReport
+    if (crash != null || report != null) SectionLabel(s.reportProblem)
+    crash?.let { text ->
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(Color(0x33EF5350))
+                .testTag("crash_report").padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(strings.crashTitle, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            Text(strings.crashHint, color = Color(0xFFD0D0D0), fontSize = 11.sp)
+            Text(text.lineSequence().take(8).joinToString("\n"), color = Color(0xFFB4BED0), fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GuideButton(strings.copyReport, primary = true, tag = "crash_copy") { clipboard.setText(AnnotatedString(text)) }
+                GuideButton(strings.dismiss, primary = false, tag = "crash_dismiss") { CrashLog.clear(context); crash = null }
+            }
+        }
+    }
+    // Title bar bugs: what the accessibility service saw, so it can be pasted into a report
+    report?.let {
+        SettingsRow(Icons.Outlined.BugReport, s.copyWindowInfo, s.windowReportHint) {
+            GuideButton(s.copy, primary = false, tag = "copy_window_report") { clipboard.setText(AnnotatedString(it)) }
+        }
+    }
+}
+
+/** The device's real specifications, as Settings > System > About lists them. */
+internal fun deviceSpecRows(context: Context, strings: Strings): List<Pair<String, String>> {
+    val memory = readMemory(context)
+    val cpu = readCpuSpeeds()
+    val maxGhz = cpu.maxOfOrNull { it.maxKhz }?.takeIf { it > 0 }?.let { String.format(Locale.US, "%.2f GHz", it / 1_000_000.0) }
+    val storage = readInternalStorage()
+    val metrics = context.resources.displayMetrics
+    val uptimeMin = android.os.SystemClock.elapsedRealtime() / 60000
+    return listOfNotNull(
+        strings.deviceName to deviceDisplayName(context),
+        strings.model to "${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}",
+        strings.processor to listOfNotNull(socName(), "${Runtime.getRuntime().availableProcessors()} core", maxGhz).joinToString(", "),
+        (strings.installedRam to formatBytes(memory.totalBytes)).takeIf { memory.totalBytes > 0 },
+        "Storage" to "${gb(storage.totalGb)} (${gb(storage.freeGb)} free)",
+        "Display" to "${metrics.widthPixels} x ${metrics.heightPixels}, ${metrics.densityDpi} dpi",
+        strings.systemType to systemTypeLabel(strings),
+        strings.version to "Android ${Build.VERSION.RELEASE}",
+        strings.build to strings.apiLevel(Build.VERSION.SDK_INT),
+        ("Security patch" to Build.VERSION.SECURITY_PATCH).takeIf { Build.VERSION.SECURITY_PATCH.isNotBlank() },
+        ("Kernel" to System.getProperty("os.version").orEmpty()).takeIf { !System.getProperty("os.version").isNullOrBlank() },
+        strings.uptime to strings.uptimeValue(uptimeMin / 60, uptimeMin % 60),
+    )
+}
+
+@Composable
+private fun DevicesPage(s: SettingsStrings) {
+    SystemLink(Icons.Outlined.Bluetooth, s.bluetooth, s.bluetoothHint, Settings.ACTION_BLUETOOTH_SETTINGS)
+    SystemLink(Icons.Outlined.Keyboard, s.keyboard, s.keyboardHint, Settings.ACTION_HARD_KEYBOARD_SETTINGS)
+    SystemLink(Icons.Outlined.Cast, s.cast, s.castHint, Settings.ACTION_CAST_SETTINGS)
+    SystemLink(Icons.Outlined.Print, s.printers, s.printersHint, Settings.ACTION_PRINT_SETTINGS)
+    SystemLink(Icons.Outlined.Nfc, s.nfc, s.nfcHint, Settings.ACTION_NFC_SETTINGS)
+}
+
+@Composable
+private fun NetworkPage(s: SettingsStrings) {
+    val context = LocalContext.current
+    val (online, kind) = rememberPolled(2000) { networkLabel(context, s) }
+    Row(
+        Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(6.dp)).background(SettingsCardColor)
+            .border(1.dp, SettingsCardBorder, RoundedCornerShape(6.dp)).padding(18.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            if (online) Icons.Outlined.Wifi else Icons.Outlined.WifiOff, contentDescription = null,
+            tint = if (online) Appearance.accent else PageMuted, modifier = Modifier.size(34.dp)
+        )
+        Column(Modifier.padding(start = 16.dp)) {
+            Text(kind, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text(if (online) s.connected else s.notConnected, color = PageMuted, fontSize = 12.sp)
+        }
+    }
+    SystemLink(Icons.Outlined.Wifi, s.wifi, s.wifiHint, Settings.ACTION_WIFI_SETTINGS)
+    SystemLink(Icons.Outlined.SignalCellularAlt, s.mobile, s.mobileHint, Settings.ACTION_WIRELESS_SETTINGS)
+    SystemLink(Icons.Outlined.VpnKey, s.vpn, s.vpnHint, Settings.ACTION_VPN_SETTINGS)
+    SystemLink(Icons.Outlined.AirplanemodeActive, s.airplane, s.airplaneHint, Settings.ACTION_AIRPLANE_MODE_SETTINGS)
+    SystemLink(Icons.Outlined.SettingsEthernet, s.advancedNetwork, s.advancedNetworkHint, Settings.ACTION_WIRELESS_SETTINGS)
+}
+
+@Composable
+private fun PersonalizationPage(
+    s: SettingsStrings,
+    wallpaper: WallpaperTheme,
+    onWallpaperChange: (WallpaperTheme) -> Unit,
+    iconSize: IconSize,
+    onIconSizeChange: (IconSize) -> Unit,
+    open: (SettingsSub) -> Unit,
+) {
+    val strings = LocalStrings.current
+    Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.Top) {
+        DesktopThumbnail(wallpaper, Modifier.width(220.dp).height(138.dp))
+        Column(Modifier.weight(1f).padding(start = 18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(s.background, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            val themes = listOf(
+                WallpaperTheme.BLOOM_DARK to strings.wallpaperBloomDark,
+                WallpaperTheme.BLOOM_LIGHT to strings.wallpaperBloomLight,
+                WallpaperTheme.GLOW_PURPLE to strings.wallpaperAuraPurple,
+                WallpaperTheme.WAVES_EMERALD to strings.wallpaperEmerald,
+                WallpaperTheme.SPOTLIGHT to strings.wallpaperSpotlight,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                themes.forEach { (theme, _) ->
+                    val selected = theme == wallpaper
+                    Canvas(
+                        Modifier.size(width = 64.dp, height = 42.dp).clip(RoundedCornerShape(4.dp))
+                            .border(2.dp, if (selected) Appearance.accent else Color.Transparent, RoundedCornerShape(4.dp))
+                            .clickable { onWallpaperChange(theme) }
+                            .testTag("wallpaper_${theme.name.lowercase()}")
+                    ) { drawWallpaper(theme, size.width, size.height) }
+                }
+            }
+            Text(themes.first { it.first == wallpaper }.second, color = PageMuted, fontSize = 12.sp)
+        }
+    }
+    SettingsRow(Icons.Outlined.Palette, s.sub(SettingsSub.COLORS), s.colorsHint, tag = "settings_colors", onClick = { open(SettingsSub.COLORS) })
+    SettingsRow(Icons.Outlined.Lock, s.sub(SettingsSub.LOCK_SCREEN), s.lockScreenHint, tag = "settings_lock_screen", onClick = { open(SettingsSub.LOCK_SCREEN) })
+    SettingsRow(Icons.Outlined.GridView, s.desktopIcons, null) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(IconSize.SMALL to strings.small, IconSize.MEDIUM to strings.medium, IconSize.LARGE to strings.large).forEach { (size, label) ->
+                ChoiceChip(label, size == iconSize, "icon_size_${size.name.lowercase()}") { onIconSizeChange(size) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppsPage(s: SettingsStrings, open: (SettingsSub) -> Unit) {
+    val context = LocalContext.current
+    val strings = LocalStrings.current
+    SettingsRow(Icons.Outlined.Apps, s.sub(SettingsSub.INSTALLED_APPS), s.installedAppsHint, tag = "settings_installed_apps", onClick = { open(SettingsSub.INSTALLED_APPS) })
+    SystemLink(Icons.Outlined.TaskAlt, s.defaultApps, s.defaultAppsHint, Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)
+    SettingsRow(Icons.Outlined.Home, strings.defaultLauncher, strings.defaultLauncherHint) {
+        GuideButton(strings.setAsDefaultLauncher, primary = true, tag = "set_default_home") { requestDefaultHomeApp(context) }
+    }
+    SettingsRow(Icons.Outlined.AutoMode, s.sub(SettingsSub.AUTOMATION), s.automationHint, tag = "settings_automation", onClick = { open(SettingsSub.AUTOMATION) })
+}
+
+@Composable
+private fun InstalledAppsPage(s: SettingsStrings) {
+    val context = LocalContext.current
+    val apps = rememberInstalledApps()
+    var query by remember { mutableStateOf("") }
+    val shown = remember(apps, query) { apps.filter { query.isBlank() || it.label.contains(query, ignoreCase = true) } }
+    Box(Modifier.widthIn(max = 360.dp)) { SearchBox(query, s.searchApps, "settings_app_search") { query = it } }
+    Text(s.appsCount(shown.size), color = PageMuted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 6.dp))
+    shown.forEach { app ->
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 54.dp).clip(RoundedCornerShape(6.dp)).background(SettingsCardColor)
+                .border(1.dp, SettingsCardBorder, RoundedCornerShape(6.dp))
+                .clickable { AppsRepository.openAppInfo(context, app) }
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            app.icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(28.dp)) }
+                ?: Icon(Icons.Outlined.Android, contentDescription = null, tint = PageMuted, modifier = Modifier.size(28.dp))
+            Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                Text(app.label, color = Color.White, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(app.packageName, color = PageMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Icon(Icons.Outlined.MoreHoriz, contentDescription = null, tint = PageMuted, modifier = Modifier.size(18.dp))
+        }
+    }
+}
+
+@Composable
+private fun AccountsPage(s: SettingsStrings, name: String, onRename: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(6.dp)).background(SettingsCardColor)
+            .border(1.dp, SettingsCardBorder, RoundedCornerShape(6.dp)).padding(18.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Avatar(name, 72.dp)
+        Column(Modifier.weight(1f).padding(start = 18.dp)) {
+            Text(name.uppercase(), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Text(s.localAccount, color = PageMuted, fontSize = 12.sp)
+        }
+        GuideButton(s.rename, primary = false, tag = "settings_rename_user", onClick = onRename)
+    }
+    SettingsRow(Icons.Outlined.Badge, s.yourInfo, name, onClick = onRename)
+    SystemLink(Icons.Outlined.Key, s.signIn, s.signInHint, Settings.ACTION_SECURITY_SETTINGS)
+    SystemLink(Icons.Outlined.Email, s.emailAccounts, s.emailAccountsHint, Settings.ACTION_SYNC_SETTINGS)
+    SystemLink(Icons.Outlined.Group, s.otherUsers, s.otherUsersHint, "android.settings.USER_SETTINGS")
+}
+
+@Composable
+private fun TimeLanguagePage(s: SettingsStrings, language: AppLanguage, onLanguageChange: (AppLanguage) -> Unit) {
+    val strings = LocalStrings.current
+    val time = rememberPolled(15_000) {
+        java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date())
+    }
+    SystemLink(Icons.Outlined.Schedule, s.dateTime, time, Settings.ACTION_DATE_SETTINGS)
+    SectionLabel(strings.language)
+    SettingsCard {
+        AppLanguage.entries.forEach { option ->
+            val selected = option == language
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(5.dp))
+                    .clickable { onLanguageChange(option) }
+                    .testTag("language_${option.name.lowercase()}"),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                RadioButton(
+                    selected = selected, onClick = { onLanguageChange(option) },
+                    colors = RadioButtonDefaults.colors(selectedColor = Appearance.accent, unselectedColor = PageMuted)
+                )
+                Text(option.nativeName, color = Color.White, fontSize = 13.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+            }
+        }
+    }
+    SectionLabel(s.region)
+    SystemLink(Icons.Outlined.Public, s.region, s.regionHint, Settings.ACTION_LOCALE_SETTINGS)
+    SystemLink(Icons.Outlined.Keyboard, s.typing, s.typingHint, Settings.ACTION_INPUT_METHOD_SETTINGS)
+}
+
+@Composable
+private fun AccessibilityPage(s: SettingsStrings) {
+    SectionLabel(s.desktopService)
+    PowerServiceSettings()
+    SectionLabel(s.category(SettingsCategory.ACCESSIBILITY))
+    SystemLink(Icons.Outlined.TextFields, s.textSize, s.textSizeHint, Settings.ACTION_DISPLAY_SETTINGS)
+    SystemLink(Icons.Outlined.Accessibility, s.androidAccessibility, s.androidAccessibilityHint, Settings.ACTION_ACCESSIBILITY_SETTINGS)
+    SystemLink(Icons.Outlined.ClosedCaption, s.captions, s.captionsHint, Settings.ACTION_CAPTIONING_SETTINGS)
+}
+
+@Composable
+private fun PrivacyPage(s: SettingsStrings) {
+    val context = LocalContext.current
+    val notifications = rememberPolled { NotificationHub.isAccessGranted(context) }
+    val usage = rememberPolled { RecentAppsProvider.hasUsageAccess(context) }
+    val overlay = rememberPolled { LockScreenPrefs.canShowOverOtherApps(context) }
+    val service = rememberPolled { PowerActions.isAccessibilityEnabled(context) }
+    SectionLabel(s.appPermissions)
+    SettingsRow(Icons.Outlined.Notifications, s.notificationAccess, null, onClick = { NotificationHub.requestAccess(context) }) { StatusChip(notifications, s) }
+    SettingsRow(Icons.Outlined.QueryStats, s.usageAccess, null, onClick = { RecentAppsProvider.requestUsageAccess(context) }) { StatusChip(usage, s) }
+    SettingsRow(Icons.Outlined.Layers, s.overlayAccess, null, onClick = { LockScreenPrefs.requestOverlayPermission(context) }) { StatusChip(overlay, s) }
+    SettingsRow(Icons.Outlined.Accessibility, s.accessibilityAccess, null, onClick = { PermissionGuide.request(context, SystemAccess.ACCESSIBILITY) }) { StatusChip(service, s) }
+    SectionLabel(s.security)
+    SystemLink(Icons.Outlined.LocationOn, s.location, s.locationHint, Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+    SystemLink(Icons.Outlined.AdminPanelSettings, s.permissionManager, s.permissionManagerHint, Settings.ACTION_PRIVACY_SETTINGS)
+    SystemLink(Icons.Outlined.Security, s.security, s.securityHint, Settings.ACTION_SECURITY_SETTINGS)
+}
+
+/** Everything "Find a setting" can reach. */
+@Composable
+private fun settingsIndex(s: SettingsStrings): List<SettingsEntry> {
+    val strings = LocalStrings.current
+    val sys = SettingsCategory.SYSTEM
+    return listOf(
+        SettingsEntry(s.sub(SettingsSub.DISPLAY), sys, SettingsSub.DISPLAY),
+        SettingsEntry(strings.nightLight, sys, SettingsSub.DISPLAY),
+        SettingsEntry(s.sound, sys), SettingsEntry(s.notifications, sys), SettingsEntry(s.power, sys),
+        SettingsEntry(s.sub(SettingsSub.STORAGE), sys, SettingsSub.STORAGE),
+        SettingsEntry(s.sub(SettingsSub.MULTITASKING), sys, SettingsSub.MULTITASKING),
+        SettingsEntry(strings.openInWindows, sys, SettingsSub.MULTITASKING),
+        SettingsEntry(strings.shadeEnable, sys, SettingsSub.MULTITASKING),
+        SettingsEntry(s.taskManager, sys),
+        SettingsEntry(s.sub(SettingsSub.ABOUT), sys, SettingsSub.ABOUT),
+        SettingsEntry(s.deviceSpecs, sys, SettingsSub.ABOUT),
+        SettingsEntry(s.bluetooth, SettingsCategory.DEVICES), SettingsEntry(s.keyboard, SettingsCategory.DEVICES),
+        SettingsEntry(s.cast, SettingsCategory.DEVICES), SettingsEntry(s.printers, SettingsCategory.DEVICES),
+        SettingsEntry(s.wifi, SettingsCategory.NETWORK), SettingsEntry(s.vpn, SettingsCategory.NETWORK),
+        SettingsEntry(s.airplane, SettingsCategory.NETWORK), SettingsEntry(s.mobile, SettingsCategory.NETWORK),
+        SettingsEntry(s.background, SettingsCategory.PERSONALIZATION), SettingsEntry(strings.wallpaper, SettingsCategory.PERSONALIZATION),
+        SettingsEntry(s.sub(SettingsSub.COLORS), SettingsCategory.PERSONALIZATION, SettingsSub.COLORS),
+        SettingsEntry(strings.accentColor, SettingsCategory.PERSONALIZATION, SettingsSub.COLORS),
+        SettingsEntry(strings.transparencyEffects, SettingsCategory.PERSONALIZATION, SettingsSub.COLORS),
+        SettingsEntry(s.sub(SettingsSub.LOCK_SCREEN), SettingsCategory.PERSONALIZATION, SettingsSub.LOCK_SCREEN),
+        SettingsEntry(s.desktopIcons, SettingsCategory.PERSONALIZATION),
+        SettingsEntry(s.sub(SettingsSub.INSTALLED_APPS), SettingsCategory.APPS, SettingsSub.INSTALLED_APPS),
+        SettingsEntry(s.defaultApps, SettingsCategory.APPS), SettingsEntry(strings.defaultLauncher, SettingsCategory.APPS),
+        SettingsEntry(s.sub(SettingsSub.AUTOMATION), SettingsCategory.APPS, SettingsSub.AUTOMATION),
+        SettingsEntry(s.yourInfo, SettingsCategory.ACCOUNTS), SettingsEntry(s.signIn, SettingsCategory.ACCOUNTS),
+        SettingsEntry(s.dateTime, SettingsCategory.TIME_LANGUAGE), SettingsEntry(strings.language, SettingsCategory.TIME_LANGUAGE),
+        SettingsEntry(s.typing, SettingsCategory.TIME_LANGUAGE),
+        SettingsEntry(s.desktopService, SettingsCategory.ACCESSIBILITY), SettingsEntry(s.textSize, SettingsCategory.ACCESSIBILITY),
+        SettingsEntry(s.notificationAccess, SettingsCategory.PRIVACY), SettingsEntry(s.usageAccess, SettingsCategory.PRIVACY),
+        SettingsEntry(s.location, SettingsCategory.PRIVACY), SettingsEntry(s.security, SettingsCategory.PRIVACY),
+    )
+}
+
+@Composable
+private fun SearchResults(query: String, s: SettingsStrings, go: (SettingsCategory, SettingsSub?) -> Unit) {
+    val index = settingsIndex(s)
+    val results = remember(query, index) { searchSettings(index, query, s.category) }
+    if (results.isEmpty()) Text(s.noResults, color = PageMuted, fontSize = 13.sp)
+    results.forEach { e ->
+        SettingsRow(
+            e.category.icon, e.title,
+            listOfNotNull(s.category(e.category), e.sub?.let(s.sub)).joinToString("  >  "),
+            onClick = { go(e.category, e.sub) }
+        )
+    }
+}

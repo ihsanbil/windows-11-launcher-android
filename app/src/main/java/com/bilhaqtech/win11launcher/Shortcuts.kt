@@ -32,6 +32,8 @@ enum class DesktopShortcut {
     LOCK,
     /** Alt+F4 */
     CLOSE_WINDOW,
+    /** Ctrl+Shift+Esc */
+    TASK_MANAGER,
     /** Win+arrows: snap the desktop's focused window */
     SNAP_LEFT,
     SNAP_RIGHT,
@@ -81,6 +83,7 @@ class ShortcutDetector {
             }
             alt && keyCode == KeyEvent.KEYCODE_F4 -> DesktopShortcut.CLOSE_WINDOW
             alt && keyCode == KeyEvent.KEYCODE_TAB -> DesktopShortcut.TASK_VIEW
+            ctrl && metaState and KeyEvent.META_SHIFT_ON != 0 && keyCode == KeyEvent.KEYCODE_ESCAPE -> DesktopShortcut.TASK_MANAGER
             else -> null
         } ?: return Result(consume = false)
         swallowedUps += keyCode

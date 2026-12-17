@@ -73,6 +73,7 @@ class NightLightTest {
     compose.onNodeWithTag("taskbar_start_button").performClick()
     compose.onNodeWithText("Settings").performClick()
     compose.waitForIdle()
+    compose.onNodeWithTag("settings_display").performClick()
     compose.onNodeWithTag("night_light_switch", useUnmergedTree = true).performScrollTo().assertIsOff().performClick()
     compose.waitForIdle()
     compose.onNodeWithTag("night_light_switch", useUnmergedTree = true).assertIsOn()

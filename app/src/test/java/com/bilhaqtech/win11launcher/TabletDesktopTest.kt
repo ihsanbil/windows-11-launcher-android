@@ -223,6 +223,7 @@ class TabletDesktopTest {
     composeTestRule
       .onNode(hasText("Settings") and hasAnyAncestor(hasTestTag("start_menu")))
       .performClick()
+    composeTestRule.onNodeWithTag("settings_nav_time_language").performClick()
     composeTestRule.onNodeWithTag("language_indonesian").performClick()
     composeTestRule.waitForIdle()
     // UI switched instantly, including the window title and the desktop icons
@@ -352,10 +353,15 @@ class TabletDesktopTest {
     composeTestRule.onNodeWithTag("taskbar_start_button").performClick()
     composeTestRule.onNode(hasText("Settings") and hasAnyAncestor(hasTestTag("start_menu"))).performClick()
     composeTestRule.onNodeWithTag("caption_maximize").performClick()
-    composeTestRule.onNodeWithTag("lockscreen_switch").assertExists()
+    composeTestRule.onRoot().captureRoboImage(filePath = "build/screenshots/megapad11_settings_full.png")
+    composeTestRule.onNodeWithTag("settings_multitasking").performClick()
     composeTestRule.onNodeWithTag("window_mode_switch").assertExists()
     composeTestRule.onNodeWithText("App windows").assertExists()
-    composeTestRule.onRoot().captureRoboImage(filePath = "build/screenshots/megapad11_settings_full.png")
+    composeTestRule.onRoot().captureRoboImage(filePath = "build/screenshots/megapad11_settings_multitasking.png")
+    composeTestRule.onNodeWithTag("settings_nav_personalization").performClick()
+    composeTestRule.onRoot().captureRoboImage(filePath = "build/screenshots/megapad11_settings_personalization.png")
+    composeTestRule.onNodeWithTag("settings_lock_screen").performClick()
+    composeTestRule.onNodeWithTag("lockscreen_switch").assertExists()
   }
 
   @Test

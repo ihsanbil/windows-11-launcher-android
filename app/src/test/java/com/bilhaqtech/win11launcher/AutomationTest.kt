@@ -82,6 +82,8 @@ class AutomationTest {
   @Test fun rules_are_made_in_settings_and_switch_night_light() {
     compose.setContent { Win11Theme { Windows11SimulatorApp() } }
     compose.runOnIdle { Shortcuts.events.tryEmit(DesktopShortcut.SETTINGS) }
+    compose.onNodeWithTag("settings_nav_apps").performClick()
+    compose.onNodeWithTag("settings_automation").performClick()
     compose.onNodeWithTag("automation_add", useUnmergedTree = true).performScrollTo().performClick()
     compose.onNodeWithTag("trigger_CHARGER_ON").performClick()
     compose.onNodeWithTag("action_NIGHT_LIGHT").performClick()
@@ -92,6 +94,8 @@ class AutomationTest {
 
     compose.runOnIdle { Automation.fire(context, TriggerKind.CHARGER_ON) }
     compose.waitForIdle()
+    compose.onNodeWithTag("settings_nav_system").performClick()
+    compose.onNodeWithTag("settings_display").performClick()
     compose.onNodeWithTag("night_light_switch", useUnmergedTree = true).performScrollTo().assertIsOn()
     assertNull(Automation.nightLight.value)
   }

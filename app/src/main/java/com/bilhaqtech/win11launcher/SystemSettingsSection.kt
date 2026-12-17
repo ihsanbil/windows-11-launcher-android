@@ -51,104 +51,77 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.delay
 
 private val Accent @Composable get() = Appearance.accent
-private val Muted = Color(0xFF8FA0B2)
+private val Muted = Color(0xFFA9B4C0)
+internal val SettingsCardColor = Color(0x0FFFFFFF)
+internal val SettingsCardBorder = Color(0x14FFFFFF)
 
-/** Settings window section: Windows lock screen and the Start menu power button. */
+/** Polls a value the user changes in a system screen, so it is current when they come back. */
 @Composable
-fun SystemIntegrationSettings() {
+internal fun <T> rememberPolled(intervalMs: Long = 1000, read: () -> T): T {
+    var value by remember { mutableStateOf(read()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(intervalMs)
+            value = read()
+        }
+    }
+    return value
+}
+
+/** Personalization > Lock screen: the Windows lock screen and its permissions. */
+@Composable
+fun LockScreenSettings() {
     val strings = LocalStrings.current
     val context = LocalContext.current
     var lockEnabled by remember { mutableStateOf(LockScreenPrefs.isEnabled(context)) }
-    var overlayGranted by remember { mutableStateOf(LockScreenPrefs.canShowOverOtherApps(context)) }
-    var powerEnabled by remember { mutableStateOf(PowerActions.isAccessibilityEnabled(context)) }
-    // Permissions are granted in system screens: refresh when the user comes back.
-    LaunchedEffect(Unit) {
-        while (true) {
-            overlayGranted = LockScreenPrefs.canShowOverOtherApps(context)
-            powerEnabled = PowerActions.isAccessibilityEnabled(context)
-            delay(1000)
-        }
-    }
+    val overlayGranted = rememberPolled { LockScreenPrefs.canShowOverOtherApps(context) }
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
-
-    AppWindowsSettings(powerEnabled)
-
-    Text(strings.lockScreenTitle, color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
     SettingsCard {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(strings.lockScreenEnable, color = Color.White, fontSize = 12.sp)
-                Text(strings.lockScreenHint, color = Muted, fontSize = 10.sp)
+        SwitchLine(strings.lockScreenEnable, strings.lockScreenHint, lockEnabled, "lockscreen_switch") { on ->
+            lockEnabled = on
+            LockScreenPrefs.setEnabled(context, on)
+            if (on && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            ) {
+                notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
-            Switch(
-                checked = lockEnabled,
-                onCheckedChange = { on ->
-                    lockEnabled = on
-                    LockScreenPrefs.setEnabled(context, on)
-                    if (on && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                    ) {
-                        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    }
-                },
-                colors = SwitchDefaults.colors(checkedTrackColor = Accent),
-                modifier = Modifier.testTag("lockscreen_switch")
-            )
         }
         if (lockEnabled && !overlayGranted) {
             PermissionRow(strings.overlayHint, strings.allow) { LockScreenPrefs.requestOverlayPermission(context) }
         }
         PermissionRow(strings.previewLockScreen, strings.open) { LockScreenActivity.show(context) }
     }
+}
 
+/** System > Multitasking: the Windows panels that stand in for Android's shade and recents. */
+@Composable
+fun SystemPanelsSettings() {
+    val strings = LocalStrings.current
+    val context = LocalContext.current
+    val powerEnabled = rememberPolled { PowerActions.isAccessibilityEnabled(context) }
     var replaceShade by remember { mutableStateOf(ShadeGuard.isEnabled(context)) }
-    Text(strings.shadeTitle, color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+    var replaceRecents by remember { mutableStateOf(ShadeGuard.isRecentsReplaced(context)) }
     SettingsCard {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(strings.shadeEnable, color = Color.White, fontSize = 12.sp)
-                Text(strings.shadeHint, color = Muted, fontSize = 10.sp)
-            }
-            Switch(
-                checked = replaceShade,
-                onCheckedChange = { on -> replaceShade = on; ShadeGuard.setEnabled(context, on) },
-                colors = SwitchDefaults.colors(checkedTrackColor = Accent),
-                modifier = Modifier.testTag("shade_switch")
-            )
+        SwitchLine(strings.shadeEnable, strings.shadeHint, replaceShade, "shade_switch") { on ->
+            replaceShade = on; ShadeGuard.setEnabled(context, on)
         }
-        var replaceRecents by remember { mutableStateOf(ShadeGuard.isRecentsReplaced(context)) }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(strings.recentsEnable, color = Color.White, fontSize = 12.sp)
-                Text(strings.recentsHint, color = Muted, fontSize = 10.sp)
-            }
-            Switch(
-                checked = replaceRecents,
-                onCheckedChange = { on -> replaceRecents = on; ShadeGuard.setRecentsReplaced(context, on) },
-                colors = SwitchDefaults.colors(checkedTrackColor = Accent),
-                modifier = Modifier.testTag("recents_switch")
-            )
+        SwitchLine(strings.recentsEnable, strings.recentsHint, replaceRecents, "recents_switch") { on ->
+            replaceRecents = on; ShadeGuard.setRecentsReplaced(context, on)
         }
         if ((replaceShade || replaceRecents) && !powerEnabled) {
             PermissionRow(strings.powerButtonEnable, strings.allow) { PermissionGuide.request(context, SystemAccess.ACCESSIBILITY) }
         }
     }
+}
 
-    Text(strings.powerButtonTitle, color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+/** Accessibility: the service behind the power button, title bars and keyboard shortcuts. */
+@Composable
+fun PowerServiceSettings() {
+    val strings = LocalStrings.current
+    val context = LocalContext.current
+    val powerEnabled = rememberPolled { PowerActions.isAccessibilityEnabled(context) }
     SettingsCard {
-        Text(strings.powerButtonHint, color = Muted, fontSize = 10.sp)
+        Text(strings.powerButtonHint, color = Muted, fontSize = 11.sp)
         if (powerEnabled) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = Color(0xFF6CCB5F), modifier = Modifier.size(14.dp))
@@ -161,39 +134,18 @@ fun SystemIntegrationSettings() {
     }
 }
 
+/** System > Multitasking: Android apps in desktop windows, freeform and title bars. */
 @Composable
-private fun AppWindowsSettings(titleBarsEnabled: Boolean) {
+fun AppWindowsSettings() {
     val strings = LocalStrings.current
     val context = LocalContext.current
     var openInWindows by remember { mutableStateOf(WindowMode.isOpenInWindowsEnabled(context)) }
-    var freeform by remember { mutableStateOf(WindowMode.status(context)) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            freeform = WindowMode.status(context)
-            delay(1500)
-        }
-    }
-
-    Text(strings.appWindowsTitle, color = Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+    val freeform = rememberPolled(1500) { WindowMode.status(context) }
+    val titleBarsEnabled = rememberPolled { PowerActions.isAccessibilityEnabled(context) }
     SettingsCard {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(strings.openInWindows, color = Color.White, fontSize = 12.sp)
-                Text(strings.openInWindowsHint, color = Muted, fontSize = 10.sp)
-            }
-            Switch(
-                checked = openInWindows,
-                onCheckedChange = { on ->
-                    openInWindows = on
-                    WindowMode.setOpenInWindows(context, on)
-                },
-                colors = SwitchDefaults.colors(checkedTrackColor = Accent),
-                modifier = Modifier.testTag("window_mode_switch")
-            )
+        SwitchLine(strings.openInWindows, strings.openInWindowsHint, openInWindows, "window_mode_switch") { on ->
+            openInWindows = on
+            WindowMode.setOpenInWindows(context, on)
         }
         StatusLine(strings.freeformStatus, freeform.ready, if (freeform.ready) strings.enabled else strings.notActive)
         if (!freeform.ready || !freeform.forceResizable) {
@@ -281,7 +233,23 @@ fun AppearanceSettings() {
 }
 
 @Composable
-private fun StatusLine(label: String, ok: Boolean, value: String) {
+internal fun SwitchLine(title: String, hint: String?, checked: Boolean, tag: String, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, color = Color.White, fontSize = 13.sp)
+            if (hint != null) Text(hint, color = Muted, fontSize = 11.sp)
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onChange,
+            colors = SwitchDefaults.colors(checkedTrackColor = Accent, checkedThumbColor = Color(0xFF0B1220)),
+            modifier = Modifier.testTag(tag)
+        )
+    }
+}
+
+@Composable
+internal fun StatusLine(label: String, ok: Boolean, value: String) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(label, color = Color.White, fontSize = 11.sp)
         val color = if (ok) Color(0xFF6CCB5F) else Color(0xFFFFB454)
@@ -292,20 +260,22 @@ private fun StatusLine(label: String, ok: Boolean, value: String) {
     }
 }
 
+/** A Windows 11 settings card: a slightly lighter panel with a hairline border. */
 @Composable
-private fun SettingsCard(content: @Composable () -> Unit) {
+internal fun SettingsCard(content: @Composable () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(Color(0xFF131824))
-            .padding(12.dp),
+            .clip(RoundedCornerShape(6.dp))
+            .background(SettingsCardColor)
+            .border(1.dp, SettingsCardBorder, RoundedCornerShape(6.dp))
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) { content() }
 }
 
 @Composable
-private fun PermissionRow(text: String, button: String, onClick: () -> Unit) {
+internal fun PermissionRow(text: String, button: String, onClick: () -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
