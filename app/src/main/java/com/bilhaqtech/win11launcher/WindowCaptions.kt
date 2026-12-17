@@ -140,6 +140,43 @@ internal fun mergeAppPanes(apps: List<AppWindowInfo>, displayWidth: Int, display
         )
     }
 
+/** An app window as the caption logic sees it, topmost first. */
+internal data class WindowCandidate(
+    val info: AppWindowInfo,
+    /** A child window (popup menu, dropdown) of another window. */
+    val hasParent: Boolean,
+)
+
+/**
+ * Which app windows get a title bar. Popups, menus and dialogs are windows of their own to Android
+ * but not to the user, and a full-screen app the user is not in (behind the desktop, say) is not on
+ * screen at all:
+ * - nothing under a full-screen window is seen;
+ * - a full-screen app gets a bar only while it is the one in front;
+ * - child windows, and windows of an app that is full screen anyway, are its popups;
+ * - so are windows lying inside a bigger window of the same app.
+ * [fullscreenPackages]: apps with a full-screen window anywhere in the list.
+ */
+internal fun captionedWindows(candidates: List<WindowCandidate>, fullscreenPackages: Set<String>): List<AppWindowInfo> {
+    val visible = mutableListOf<WindowCandidate>()
+    for (c in candidates) {
+        visible += c
+        if (c.info.fullscreen) break
+    }
+    return visible.filter { c ->
+        val info = c.info
+        when {
+            c.hasParent -> false
+            info.fullscreen -> info.focused
+            info.packageName in fullscreenPackages -> false
+            else -> candidates.none { o ->
+                o !== c && o.info.packageName == info.packageName && o.info.bounds.contains(info.bounds) &&
+                    o.info.bounds.width() * o.info.bounds.height() > info.bounds.width() * info.bounds.height()
+            }
+        }
+    }.map { it.info }
+}
+
 /** Buttons on Android's own freeform caption we drive from our Windows-style one. */
 internal enum class SystemCaptionButton(val idSuffixes: List<String>, val labels: List<String>) {
     MINIMIZE(listOf("/minimize_window", "/minimize_button"), listOf("minimize", "minimise", "perkecil", "minimalkan")),
@@ -197,15 +234,23 @@ class WindowCaptionController(private val service: AccessibilityService) {
 
     private fun refresh() {
         val (dw, dh) = displaySize()
-        val windows = runCatching { service.windows }.getOrNull().orEmpty().sortedByDescending { it.layer }
-        val apps = mutableListOf<AppWindowInfo>()
+        val windows = runCatching { service.windows }.getOrNull().orEmpty()
+            .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+            .sortedByDescending { it.layer }
+        val candidates = mutableListOf<WindowCandidate>()
+        val fullscreenPackages = mutableSetOf<String>()
         for (w in windows) {
-            if (w.type != AccessibilityWindowInfo.TYPE_APPLICATION) continue
-            toAppWindow(w, dw, dh)?.let { apps += it }
-            // Anything under a full-screen window (the desktop included) is not seen, so it gets no bar
             val b = Rect().also { w.getBoundsInScreen(it) }
-            if (AppWindows.isFullscreen(b, dw, dh)) break
+            val info = toAppWindow(w, dw, dh)
+            if (info != null) {
+                if (info.fullscreen) fullscreenPackages += info.packageName
+                candidates += WindowCandidate(info, hasParent = runCatching { w.parent }.getOrNull() != null)
+            } else if (AppWindows.isFullscreen(b, dw, dh)) {
+                // The desktop, or an app we could not read: still hides what is under it
+                candidates += WindowCandidate(AppWindowInfo(w.id, "", "", b, focused = false, fullscreen = true), hasParent = false)
+            }
         }
+        val apps = captionedWindows(candidates, fullscreenPackages).filter { it.packageName.isNotEmpty() }
         val merged = mergeAppPanes(apps, dw, dh)
         AppWindows.update(merged)
         AppWindows.pruneExited(service)

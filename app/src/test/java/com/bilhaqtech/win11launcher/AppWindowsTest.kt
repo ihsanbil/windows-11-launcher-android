@@ -146,4 +146,28 @@ class AppWindowsTest {
     assertTrue(settings.fullscreen)
     assertEquals(other, merged[1])
   }
+
+  private fun win(id: Int, pkg: String, bounds: Rect, focused: Boolean = false, parent: Boolean = false) =
+    WindowCandidate(AppWindowInfo(id, pkg, pkg, bounds, focused, AppWindows.isFullscreen(bounds, 2000, 1200)), parent)
+
+  @Test
+  fun popups_and_hidden_full_screen_apps_get_no_title_bar() {
+    val full = Rect(0, 0, 2000, 1200)
+    // Claude full screen behind the desktop (Portal playing a video): no bar, no top-edge trigger
+    val desktop = win(1, "", full)
+    val claude = win(2, "com.anthropic.claude", full)
+    assertEquals(emptyList<AppWindowInfo>(), captionedWindows(listOf(desktop, claude), emptySet()))
+    // Claude full screen in front: its bar (shown from the top edge)
+    assertEquals(listOf(3), captionedWindows(listOf(win(3, "com.anthropic.claude", full, focused = true)), setOf("com.anthropic.claude")).map { it.windowId })
+    // Claude's attach menu over Claude full screen: a popup, no bar of its own
+    val menu = win(4, "com.anthropic.claude", Rect(730, 630, 1060, 1050))
+    val claudeFront = win(5, "com.anthropic.claude", full, focused = true)
+    assertEquals(listOf(5), captionedWindows(listOf(menu, claudeFront), setOf("com.anthropic.claude")).map { it.windowId })
+    // A child window, and a dialog inside its freeform app window
+    val app = win(6, "com.example.notes", Rect(100, 100, 1100, 900), focused = true)
+    val dialog = win(7, "com.example.notes", Rect(300, 300, 800, 600))
+    val dropdown = win(8, "com.example.mail", Rect(1200, 200, 1500, 500), parent = true)
+    val mail = win(9, "com.example.mail", Rect(1150, 100, 1900, 1000))
+    assertEquals(listOf(6, 9), captionedWindows(listOf(dialog, dropdown, app, mail, desktop), emptySet()).map { it.windowId })
+  }
 }
