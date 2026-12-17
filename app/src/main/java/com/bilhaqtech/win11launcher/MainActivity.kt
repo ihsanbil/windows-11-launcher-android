@@ -34,6 +34,7 @@ import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.ZoomIn
 import androidx.compose.material.icons.outlined.ZoomOut
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.DesktopWindows
 import androidx.compose.material.icons.outlined.HorizontalRule
 import androidx.compose.material.icons.outlined.Check
 import android.app.Activity
@@ -145,6 +146,7 @@ class MainActivity : ComponentActivity() {
         }
         keyboardGuard.attach()
         Automation.start(this)
+        SecondScreen.start(this)
         handleViewIntent(intent)
     }
 
@@ -1184,126 +1186,152 @@ fun Windows11SimulatorApp() {
         // Above the icons so it can be tapped, below the windows like on Windows
         if (wallpaperTheme == WallpaperTheme.SPOTLIGHT) SpotlightBadge { url -> HomeEvents.openUrl.tryEmit(url) }
         // 3. Render Windows Overlap on the Desktop Space
+        val external by SecondScreen.display.collectAsState()
+        val secondScreenIds = remember { mutableStateListOf<String>() }
+        // Closed windows leave the second screen too
+        LaunchedEffect(openWindows.size) { secondScreenIds.retainAll { id -> openWindows.any { it.id == id } } }
+        fun moveScreen(id: String) {
+            if (!secondScreenIds.remove(id)) {
+                secondScreenIds.add(id)
+                val index = openWindows.indexOfFirst { it.id == id }
+                if (index != -1) openWindows[index] = openWindows[index].copy(isMinimized = false)
+            }
+        }
         Box(
             Modifier
                 .desktopArea()
                 .onGloballyPositioned { desktopAreaBounds = it.boundsInRoot() }
         )
-        openWindows.forEach { window ->
-            if (!window.isMinimized && window.desktopId == currentDesktop) {
-                DesktopWindowLayer(
-                    window = window,
-                    browserSession = browserSessions[window.id],
-                    onPickProfile = { profile, fresh -> pickProfile(window.id, profile, fresh) },
-                    terminalSession = terminalSession,
-                    folderPath = desktopFiles.find { it.id == window.associatedFileId && it.type == DesktopFileType.FOLDER }?.content,
-                    isFocused = focusedWindowId == window.id,
-                    recycleBinSize = recycleBinFiles.size,
-                    onFocus = { focusWindow(window.id) },
-                    onClose = { requestClose(window.id) },
-                    onMinimize = {
-                        openWindows[openWindows.indexOfFirst { it.id == window.id }] = window.copy(isMinimized = true)
-                    },
-                    onMaximizeToggle = {
-                        openWindows[openWindows.indexOfFirst { it.id == window.id }] = window.copy(isMaximized = !window.isMaximized, snap = null)
-                    },
-                    onSnap = { layout, zone -> snapWithAssist(window.id, layout, zone) },
-                    onWindowDragStart = { pointer ->
-                        snapAssist = null
-                        val index = openWindows.indexOfFirst { it.id == window.id }
-                        val win = openWindows.getOrNull(index)
-                        if (win != null && (win.isMaximized || win.snap != null)) {
-                            // Like Windows: dragging a maximized or snapped window restores it under the pointer
-                            val size = WindowResize.size(win, screenWidth, screenHeight)
-                            val (nx, ny) = with(density) {
-                                clampWindowPosition(
-                                    (pointer.x - desktopAreaBounds.left).toDp() - size.width / 2,
-                                    (pointer.y - desktopAreaBounds.top).toDp() - 19.dp,
-                                    size, screenWidth, screenHeight
-                                )
-                            }
-                            openWindows[index] = win.copy(isMaximized = false, snap = null, xDp = nx, yDp = ny)
-                        }
-                    },
-                    onWindowDrag = { dx, dy, pointer ->
-                        val index = openWindows.indexOfFirst { it.id == window.id }
-                        val win = openWindows.getOrNull(index)
-                        if (win != null && !win.isMaximized && win.snap == null) {
-                            val (nx, ny) = clampWindowPosition(
-                                win.xDp + dx, win.yDp + dy,
-                                WindowResize.size(win, screenWidth, screenHeight), screenWidth, screenHeight
-                            )
-                            openWindows[index] = win.copy(xDp = nx, yDp = ny)
-                        }
-                        snapPreview = with(density) {
-                            Snap.edgeZone(
-                                (pointer.x - desktopAreaBounds.left).toDp(), (pointer.y - desktopAreaBounds.top).toDp(),
-                                desktopAreaBounds.width.toDp(), desktopAreaBounds.height.toDp()
+        val windowLayer: @Composable (OpenWindow, Boolean) -> Unit = { window, second ->
+            DesktopWindowLayer(
+                window = if (second) window.copy(isMaximized = true, snap = null) else window,
+                fixed = second,
+                onMoveScreen = if (external == null) null else { { moveScreen(window.id) } },
+                browserSession = browserSessions[window.id],
+                onPickProfile = { profile, fresh -> pickProfile(window.id, profile, fresh) },
+                terminalSession = terminalSession,
+                folderPath = desktopFiles.find { it.id == window.associatedFileId && it.type == DesktopFileType.FOLDER }?.content,
+                isFocused = second || focusedWindowId == window.id,
+                recycleBinSize = recycleBinFiles.size,
+                onFocus = { focusWindow(window.id) },
+                onClose = { requestClose(window.id) },
+                onMinimize = {
+                    if (second) moveScreen(window.id)
+                    else openWindows[openWindows.indexOfFirst { it.id == window.id }] = window.copy(isMinimized = true)
+                },
+                onMaximizeToggle = {
+                    openWindows[openWindows.indexOfFirst { it.id == window.id }] = window.copy(isMaximized = !window.isMaximized, snap = null)
+                },
+                onSnap = { layout, zone -> snapWithAssist(window.id, layout, zone) },
+                onWindowDragStart = { pointer ->
+                    snapAssist = null
+                    val index = openWindows.indexOfFirst { it.id == window.id }
+                    val win = openWindows.getOrNull(index)
+                    if (win != null && (win.isMaximized || win.snap != null)) {
+                        // Like Windows: dragging a maximized or snapped window restores it under the pointer
+                        val size = WindowResize.size(win, screenWidth, screenHeight)
+                        val (nx, ny) = with(density) {
+                            clampWindowPosition(
+                                (pointer.x - desktopAreaBounds.left).toDp() - size.width / 2,
+                                (pointer.y - desktopAreaBounds.top).toDp() - 19.dp,
+                                size, screenWidth, screenHeight
                             )
                         }
-                    },
-                    onWindowResize = { edge, dx, dy ->
-                        val index = openWindows.indexOfFirst { it.id == window.id }
-                        val win = openWindows.getOrNull(index)
-                        if (win != null && !win.isMaximized && win.snap == null) {
-                            val size = WindowResize.size(win, screenWidth, screenHeight)
-                            val (x, y) = clampWindowPosition(win.xDp, win.yDp, size, screenWidth, screenHeight)
-                            val b = WindowResize.resize(
-                                WindowBounds(x, y, size.width, size.height), edge, dx, dy,
-                                screenWidth, screenHeight - TaskbarHeight
-                            )
-                            openWindows[index] = win.copy(xDp = b.x, yDp = b.y, widthDp = b.width, heightDp = b.height)
-                        }
-                    },
-                    onWindowDragEnd = { dropped ->
-                        val place = snapPreview
-                        snapPreview = null
-                        if (dropped && place != null) {
-                            val zone = place.snap
-                            if (zone != null) snapWithAssist(window.id, null, zone) else placeWindow(window.id, place)
-                        }
-                    },
-                    unsaved = window.isUnsaved(desktopFiles),
-                    onDraftChange = { newDraft ->
-                        val index = openWindows.indexOfFirst { it.id == window.id }
-                        if (index != -1) {
-                            openWindows[index] = openWindows[index].copy(draftContent = newDraft)
-                        }
-                    },
-                    onSaveNotepad = { fileId, contentText ->
-                        val index = desktopFiles.indexOfFirst { it.id == fileId }
-                        if (index != -1) {
-                            // The "unsaved" mark going away is the feedback, as in Windows Notepad
-                            desktopFiles[index] = desktopFiles[index].copy(content = contentText, modified = System.currentTimeMillis())
-                        }
-                    },
-                    onDeleteNotepad = { fileId ->
-                        val fileIndex = desktopFiles.indexOfFirst { it.id == fileId }
-                        if (fileIndex != -1) {
-                            val fileObj = desktopFiles[fileIndex]
-                            desktopFiles.removeAt(fileIndex)
-                            recycleBinFiles.add(fileObj)
-                            closeWindow(window.id)
-                            Toast.makeText(context, strings.movedToRecycleBinToast(fileObj.name), Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                    recycleBinFiles = recycleBinFiles,
-                    onEmptyRecycleBin = {
-                        recycleBinFiles.clear()
-                        Toast.makeText(context, strings.recycleBinEmptiedToast, Toast.LENGTH_SHORT).show()
-                    },
-                    language = language,
-                    onLanguageChange = changeLanguage,
-                    wallpaperTheme = wallpaperTheme,
-                    onWallpaperChange = { wallpaperTheme = it },
-                    iconSize = iconSize,
-                    onIconSizeChange = { iconSize = it },
-                    onRestoreRecycleBin = {
-                        desktopFiles.addAll(recycleBinFiles)
-                        recycleBinFiles.clear()
-                        Toast.makeText(context, strings.filesRestoredToast, Toast.LENGTH_SHORT).show()
+                        openWindows[index] = win.copy(isMaximized = false, snap = null, xDp = nx, yDp = ny)
                     }
+                },
+                onWindowDrag = { dx, dy, pointer ->
+                    val index = openWindows.indexOfFirst { it.id == window.id }
+                    val win = openWindows.getOrNull(index)
+                    if (win != null && !win.isMaximized && win.snap == null) {
+                        val (nx, ny) = clampWindowPosition(
+                            win.xDp + dx, win.yDp + dy,
+                            WindowResize.size(win, screenWidth, screenHeight), screenWidth, screenHeight
+                        )
+                        openWindows[index] = win.copy(xDp = nx, yDp = ny)
+                    }
+                    snapPreview = with(density) {
+                        Snap.edgeZone(
+                            (pointer.x - desktopAreaBounds.left).toDp(), (pointer.y - desktopAreaBounds.top).toDp(),
+                            desktopAreaBounds.width.toDp(), desktopAreaBounds.height.toDp()
+                        )
+                    }
+                },
+                onWindowResize = { edge, dx, dy ->
+                    val index = openWindows.indexOfFirst { it.id == window.id }
+                    val win = openWindows.getOrNull(index)
+                    if (win != null && !win.isMaximized && win.snap == null) {
+                        val size = WindowResize.size(win, screenWidth, screenHeight)
+                        val (x, y) = clampWindowPosition(win.xDp, win.yDp, size, screenWidth, screenHeight)
+                        val b = WindowResize.resize(
+                            WindowBounds(x, y, size.width, size.height), edge, dx, dy,
+                            screenWidth, screenHeight - TaskbarHeight
+                        )
+                        openWindows[index] = win.copy(xDp = b.x, yDp = b.y, widthDp = b.width, heightDp = b.height)
+                    }
+                },
+                onWindowDragEnd = { dropped ->
+                    val place = snapPreview
+                    snapPreview = null
+                    if (dropped && place != null) {
+                        val zone = place.snap
+                        if (zone != null) snapWithAssist(window.id, null, zone) else placeWindow(window.id, place)
+                    }
+                },
+                unsaved = window.isUnsaved(desktopFiles),
+                onDraftChange = { newDraft ->
+                    val index = openWindows.indexOfFirst { it.id == window.id }
+                    if (index != -1) {
+                        openWindows[index] = openWindows[index].copy(draftContent = newDraft)
+                    }
+                },
+                onSaveNotepad = { fileId, contentText ->
+                    val index = desktopFiles.indexOfFirst { it.id == fileId }
+                    if (index != -1) {
+                        // The "unsaved" mark going away is the feedback, as in Windows Notepad
+                        desktopFiles[index] = desktopFiles[index].copy(content = contentText, modified = System.currentTimeMillis())
+                    }
+                },
+                onDeleteNotepad = { fileId ->
+                    val fileIndex = desktopFiles.indexOfFirst { it.id == fileId }
+                    if (fileIndex != -1) {
+                        val fileObj = desktopFiles[fileIndex]
+                        desktopFiles.removeAt(fileIndex)
+                        recycleBinFiles.add(fileObj)
+                        closeWindow(window.id)
+                        Toast.makeText(context, strings.movedToRecycleBinToast(fileObj.name), Toast.LENGTH_SHORT).show()
+                    }
+                },
+                recycleBinFiles = recycleBinFiles,
+                onEmptyRecycleBin = {
+                    recycleBinFiles.clear()
+                    Toast.makeText(context, strings.recycleBinEmptiedToast, Toast.LENGTH_SHORT).show()
+                },
+                language = language,
+                onLanguageChange = changeLanguage,
+                wallpaperTheme = wallpaperTheme,
+                onWallpaperChange = { wallpaperTheme = it },
+                iconSize = iconSize,
+                onIconSizeChange = { iconSize = it },
+                onRestoreRecycleBin = {
+                    desktopFiles.addAll(recycleBinFiles)
+                    recycleBinFiles.clear()
+                    Toast.makeText(context, strings.filesRestoredToast, Toast.LENGTH_SHORT).show()
+                }
                 )
+        }
+        openWindows.forEach { window ->
+            if (!window.isMinimized && window.desktopId == currentDesktop && !(external != null && window.id in secondScreenIds)) {
+                windowLayer(window, false)
+            }
+        }
+        // Windows moved to the second screen, the last one on top
+        external?.let { display ->
+            val moved = secondScreenIds.mapNotNull { id -> openWindows.find { it.id == id } }
+            SecondScreenHost(display) {
+                SecondScreenDesktop(wallpaperTheme, moved, onFront = { w -> secondScreenIds.remove(w.id); secondScreenIds.add(w.id) }) { w ->
+                    windowLayer(w, true)
+                }
             }
         }
 
@@ -1550,7 +1578,11 @@ fun Windows11SimulatorApp() {
                 onClipboard = {
                     isActionCenterOpen = false
                     isClipboardOpen = true
-                }
+                },
+                onTouchpad = if (external == null) null else { {
+                    isActionCenterOpen = false
+                    SecondScreen.touchpad = true
+                } }
             )
         }
 
@@ -1758,6 +1790,9 @@ fun Windows11SimulatorApp() {
             )
         }
 
+        // 9. The tablet as the second screen's touchpad
+        if (external != null && SecondScreen.touchpad) TouchpadOverlay { SecondScreen.touchpad = false }
+
         // 10. Sign out: "signing out" screen, then close every window and show the Windows sign-in screen
         if (isShuttingDown) {
             WindowsShutdownScreen(
@@ -1835,6 +1870,10 @@ fun DesktopWindowLayer(
     onWallpaperChange: (WallpaperTheme) -> Unit,
     iconSize: IconSize,
     onIconSizeChange: (IconSize) -> Unit,
+    /** On the second screen: always full, no dragging, resizing or snapping. */
+    fixed: Boolean = false,
+    /** Set while a second screen is connected: moves the window to the other screen. */
+    onMoveScreen: (() -> Unit)? = null,
 ) {
     val strings = LocalStrings.current
     val density = LocalDensity.current
@@ -1897,6 +1936,7 @@ fun DesktopWindowLayer(
                     )
                     .onGloballyPositioned { titleBarOrigin = it.positionInRoot() }
                     .testTag("title_bar")
+                    .then(if (fixed) Modifier else Modifier
                     // Double-click the title bar to maximize or restore, as on Windows
                     .pointerInput(Unit) { detectTapGestures(onDoubleTap = { maximizeToggle() }) }
                     .pointerInput(Unit) {
@@ -1914,7 +1954,7 @@ fun DesktopWindowLayer(
                                 onWindowDrag(dx, dy, titleBarOrigin + change.position)
                             }
                         )
-                    }
+                    })
                     .padding(start = 10.dp), // caption buttons sit flush with the right edge
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -1949,13 +1989,22 @@ fun DesktopWindowLayer(
                     modifier = Modifier.fillMaxHeight(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    onMoveScreen?.let { move ->
+                        val label = secondScreenStrings().moveScreen
+                        Box(
+                            Modifier.fillMaxHeight().width(42.dp).clickable(onClick = move).testTag("move_screen"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Outlined.DesktopWindows, label, tint = Color.White, modifier = Modifier.size(15.dp))
+                        }
+                    }
                     WindowCaptionButton(
                         kind = CaptionButtonKind.MINIMIZE,
                         contentDescription = strings.minimize,
                         onClick = onMinimize
                     )
                     // Hover or press and hold the maximize button for Snap layouts, as on Windows 11
-                    Box(Modifier.fillMaxHeight()) {
+                    if (!fixed) Box(Modifier.fillMaxHeight()) {
                         WindowCaptionButton(
                             kind = if (window.isMaximized) CaptionButtonKind.RESTORE else CaptionButtonKind.MAXIMIZE,
                             contentDescription = if (window.isMaximized) strings.restore else strings.maximize,

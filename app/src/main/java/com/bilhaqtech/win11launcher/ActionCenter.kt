@@ -26,6 +26,7 @@ import androidx.compose.material.icons.outlined.AirplanemodeActive
 import androidx.compose.material.icons.outlined.Bluetooth
 import androidx.compose.material.icons.outlined.BrightnessMedium
 import androidx.compose.material.icons.outlined.ContentPaste
+import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.FlashlightOn
@@ -101,8 +102,11 @@ fun ActionCenter(
     isCharging: Boolean,
     maxHeight: Dp,
     onClipboard: () -> Unit = {},
+    /** Set while a second screen is connected: the tablet becomes its touchpad. */
+    onTouchpad: (() -> Unit)? = null,
 ) {
     val strings = LocalStrings.current
+    val touchpadLabel = secondScreenStrings().touchpad
     val context = LocalContext.current
     val activity = context as? Activity
     val controls = remember { SystemControls(context) }
@@ -191,6 +195,7 @@ fun ActionCenter(
                 add(QuickTile(strings.rotationLock, Icons.Outlined.ScreenLockRotation, state.rotationLocked) { controls.toggleRotationLock(activity) })
                 add(QuickTile(strings.nightLight, Icons.Outlined.LightMode, nightLightEnabled) { onNightLightToggle(!nightLightEnabled) })
                 add(QuickTile(strings.clipboard, Icons.Outlined.ContentPaste, false) { onClipboard() })
+                if (onTouchpad != null) add(QuickTile(touchpadLabel, Icons.Outlined.TouchApp, false) { onTouchpad() })
             }
             tiles.chunked(3).forEach { row ->
                 Row(

@@ -44,6 +44,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.platform.LocalContext
+import android.widget.Toast
+import androidx.compose.material.icons.outlined.Cast
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -492,6 +496,14 @@ fun AppContextMenu(
             icon = Icons.Outlined.ViewDay, tag = "app_menu_pin_taskbar"
         ) { onTogglePinTaskbar(app) }
         MenuEntry(strings.addToDesktop, onDismiss, icon = Icons.Outlined.DesktopWindows, tag = "app_menu_desktop") { onAddToDesktop(app) }
+        val external by SecondScreen.display.collectAsState()
+        if (external != null) {
+            val second = secondScreenStrings()
+            val context = LocalContext.current
+            MenuEntry(second.openThere, onDismiss, icon = Icons.Outlined.Cast, tag = "app_menu_second_screen") {
+                if (!SecondScreen.open(context, app)) Toast.makeText(context, second.notAllowed, Toast.LENGTH_SHORT).show()
+            }
+        }
         HorizontalDivider(color = Color(0x22FFFFFF))
         MenuEntry(strings.appInfo, onDismiss, icon = Icons.Outlined.Info) { onAppInfo(app) }
         MenuEntry(strings.uninstall, onDismiss, color = Color(0xFFFF8A80), icon = Icons.Outlined.Delete) { onUninstall(app) }
