@@ -1,5 +1,9 @@
 package com.bilhaqtech.win11launcher
 
+import androidx.compose.foundation.horizontalScroll
+
+import androidx.compose.runtime.CompositionLocalProvider
+
 import android.Manifest
 import android.app.AppOpsManager
 import android.content.ActivityNotFoundException
@@ -548,7 +552,9 @@ fun FileExplorerWindow(state: ExplorerState = remember { ExplorerState() }, onOp
         openInNewTab = onOpenInNewTab,
     )
 
-    Box(Modifier.fillMaxSize().testTag("file_explorer")) {
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().testTag("file_explorer")) {
+        // A phone-width window: icons without labels in the sidebar and command bar
+        CompositionLocalProvider(LocalExplorerNarrow provides (maxWidth < 560.dp)) {
         Column(Modifier.fillMaxSize()) {
             NavigationBar(state, s, if (location == null) s.home else displayName(location, s))
             CommandBar(state, s, actions, inFolder = location != null && hasAccess && !state.network)
@@ -592,6 +598,7 @@ fun FileExplorerWindow(state: ExplorerState = remember { ExplorerState() }, onOp
         }
     }
 }
+    }
 
 private class ExplorerActions(
     val open: (File) -> Unit,
@@ -682,7 +689,7 @@ private fun NavigationBar(state: ExplorerState, s: ExplorerStrings, here: String
         }
         // Search in the current folder
         if (!state.network) Row(
-            Modifier.widthIn(max = 220.dp).width(200.dp).height(30.dp).clip(RoundedCornerShape(4.dp)).background(Card)
+            Modifier.widthIn(max = 220.dp).width(if (LocalExplorerNarrow.current) 110.dp else 200.dp).height(30.dp).clip(RoundedCornerShape(4.dp)).background(Card)
                 .border(1.dp, Color(0x228FA0B2), RoundedCornerShape(4.dp)).padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -728,7 +735,7 @@ private fun ToolIcon(icon: ImageVector, label: String, enabled: Boolean, tag: St
 private fun CommandBar(state: ExplorerState, s: ExplorerStrings, a: ExplorerActions, inFolder: Boolean) {
     val selected = state.selection.size
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
+        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(2.dp)
     ) {
@@ -751,8 +758,8 @@ private fun Command(icon: ImageVector, label: String, enabled: Boolean, tag: Str
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)
     ) {
-        Icon(icon, null, tint = if (enabled) Accent else tint, modifier = Modifier.size(16.dp))
-        Text(label, color = tint, fontSize = 12.sp)
+        Icon(icon, label, tint = if (enabled) Accent else tint, modifier = Modifier.size(16.dp))
+        if (!LocalExplorerNarrow.current) Text(label, color = tint, fontSize = 12.sp)
     }
 }
 
@@ -760,7 +767,7 @@ private fun Command(icon: ImageVector, label: String, enabled: Boolean, tag: Str
 private fun Sidebar(state: ExplorerState, s: ExplorerStrings) {
     val here = state.location?.canonicalPath
     Column(
-        Modifier.width(170.dp).fillMaxHeight().background(Pane).verticalScroll(rememberScrollState()).padding(6.dp),
+        Modifier.width(if (LocalExplorerNarrow.current) 44.dp else 170.dp).fillMaxHeight().background(Pane).verticalScroll(rememberScrollState()).padding(6.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         SidebarItem(Icons.Outlined.Storage, s.home, here == null && !state.network, "explorer_nav_home") { state.go(null) }
@@ -789,8 +796,8 @@ private fun SidebarItem(icon: ImageVector, label: String, selected: Boolean, tag
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Icon(icon, null, tint = if (icon == Icons.Outlined.Storage || icon == Icons.Outlined.Lan) Accent else FolderYellow, modifier = Modifier.size(16.dp))
-        Text(label, color = if (selected) Color.White else Color(0xFFD0D8E2), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Icon(icon, label, tint = if (icon == Icons.Outlined.Storage || icon == Icons.Outlined.Lan) Accent else FolderYellow, modifier = Modifier.size(16.dp))
+        if (!LocalExplorerNarrow.current) Text(label, color = if (selected) Color.White else Color(0xFFD0D8E2), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -1117,3 +1124,6 @@ internal fun DialogButton(label: String, primary: Boolean, tag: String, onClick:
             .padding(horizontal = 14.dp, vertical = 7.dp)
     )
 }
+
+/** True while File Explorer's window is phone-narrow. */
+private val LocalExplorerNarrow = androidx.compose.runtime.staticCompositionLocalOf { false }

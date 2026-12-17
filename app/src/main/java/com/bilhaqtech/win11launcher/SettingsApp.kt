@@ -66,6 +66,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Locale
@@ -623,21 +624,58 @@ internal fun SettingsRow(
             .padding(horizontal = 14.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).background(tint.copy(alpha = 0.14f)),
-            contentAlignment = Alignment.Center
-        ) { Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(19.dp)) }
-        Column(Modifier.weight(1f).padding(start = 14.dp, end = 12.dp)) {
-            Text(title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-            if (subtitle != null) Text(subtitle, color = PageMuted, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-        trailing?.invoke(this)
-        if (onClick != null) {
-            Icon(
-                if (external) Icons.AutoMirrored.Outlined.OpenInNew else Icons.Outlined.ChevronRight,
-                contentDescription = null, tint = PageMuted,
-                modifier = Modifier.padding(start = 8.dp).size(if (external) 15.dp else 18.dp)
-            )
+        AdaptiveRow(
+            head = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier.size(34.dp).clip(RoundedCornerShape(9.dp)).background(tint.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center
+                    ) { Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(19.dp)) }
+                    Column(Modifier.padding(start = 14.dp, end = 12.dp)) {
+                        Text(title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        if (subtitle != null) Text(subtitle, color = PageMuted, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            },
+            tail = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    trailing?.invoke(this)
+                    if (onClick != null) {
+                        Icon(
+                            if (external) Icons.AutoMirrored.Outlined.OpenInNew else Icons.Outlined.ChevronRight,
+                            contentDescription = null, tint = PageMuted,
+                            modifier = Modifier.padding(start = 8.dp).size(if (external) 15.dp else 18.dp)
+                        )
+                    }
+                }
+            }
+        )
+    }
+}
+
+/**
+ * Title on the left, control on the right; when the control is too wide to leave the title
+ * [minHead] of room (choice chips on a phone), it moves under the title instead of crushing it.
+ */
+@Composable
+internal fun AdaptiveRow(head: @Composable () -> Unit, tail: @Composable () -> Unit, minHead: Dp = 200.dp, indent: Dp = 48.dp) {
+    androidx.compose.ui.layout.Layout(content = { head(); tail() }, modifier = Modifier.fillMaxWidth()) { measurables, c ->
+        val width = c.maxWidth
+        val t = measurables[1].measure(androidx.compose.ui.unit.Constraints(maxWidth = (width - indent.roundToPx()).coerceAtLeast(0)))
+        if (width - t.width >= minHead.roundToPx()) {
+            val h = measurables[0].measure(androidx.compose.ui.unit.Constraints(maxWidth = width - t.width))
+            val height = maxOf(h.height, t.height)
+            layout(width, height) {
+                h.placeRelative(0, (height - h.height) / 2)
+                t.placeRelative(width - t.width, (height - t.height) / 2)
+            }
+        } else {
+            val h = measurables[0].measure(androidx.compose.ui.unit.Constraints(maxWidth = width))
+            val gap = 8.dp.roundToPx()
+            layout(width, h.height + gap + t.height) {
+                h.placeRelative(0, 0)
+                t.placeRelative(indent.roundToPx(), h.height + gap)
+            }
         }
     }
 }
@@ -702,18 +740,23 @@ private fun SystemPage(s: SettingsStrings, wallpaper: WallpaperTheme, onRename: 
     val storage = rememberPolled(5000) { readInternalStorage() }
     val memory = remember { readMemory(context) }
     val deviceName = rememberPolled(3000) { deviceDisplayName(context) }
-    Row(
+    // Device, then its battery, storage and memory: side by side on a wide page, wrapping on a phone
+    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+    androidx.compose.foundation.layout.FlowRow(
         Modifier.fillMaxWidth().padding(bottom = 10.dp),
-        verticalAlignment = Alignment.CenterVertically
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        DesktopThumbnail(wallpaper, Modifier.width(150.dp).height(94.dp))
-        Column(Modifier.weight(1f).padding(start = 18.dp)) {
-            Text(deviceName, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-            Text("${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}", color = PageMuted, fontSize = 12.sp)
-            Text(
-                s.rename, color = Appearance.accent, fontSize = 12.sp,
-                modifier = Modifier.padding(top = 4.dp).clickable(onClick = onRename).testTag("settings_rename_device")
-            )
+        Row(Modifier.widthIn(min = 260.dp).weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            DesktopThumbnail(wallpaper, Modifier.width(120.dp).height(76.dp))
+            Column(Modifier.padding(start = 14.dp)) {
+                Text(deviceName, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Text("${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}", color = PageMuted, fontSize = 12.sp)
+                Text(
+                    s.rename, color = Appearance.accent, fontSize = 12.sp,
+                    modifier = Modifier.padding(top = 4.dp).clickable(onClick = onRename).testTag("settings_rename_device")
+                )
+            }
         }
         battery?.let { HeroTile(Icons.Outlined.BatteryStd, s.battery, "${it.percent}%" + if (it.charging) ", ${s.charging}" else "") }
         HeroTile(Icons.Outlined.Storage, s.storage, "${gb(storage.freeGb)} ${s.free.lowercase()}")
@@ -753,7 +796,7 @@ private fun SystemPage(s: SettingsStrings, wallpaper: WallpaperTheme, onRename: 
 @Composable
 private fun HeroTile(icon: ImageVector, label: String, value: String) {
     Row(
-        Modifier.padding(start = 8.dp).clip(RoundedCornerShape(6.dp)).background(SettingsCardColor)
+        Modifier.clip(RoundedCornerShape(6.dp)).background(SettingsCardColor)
             .border(1.dp, SettingsCardBorder, RoundedCornerShape(6.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {

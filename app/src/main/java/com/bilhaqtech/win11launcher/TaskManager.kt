@@ -14,6 +14,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -336,6 +337,7 @@ fun TaskManagerContent() {
     var page by remember { mutableStateOf(TaskPage.PERFORMANCE) }
     BoxWithConstraints(Modifier.fillMaxSize().testTag("task_manager")) {
         val compact = maxWidth < 700.dp
+        val narrow = maxWidth < 520.dp
         Row(Modifier.fillMaxSize()) {
             Column(
                 Modifier.width(if (compact) 52.dp else 180.dp).fillMaxHeight().padding(6.dp),
@@ -363,7 +365,7 @@ fun TaskManagerContent() {
                 val snap = monitor.snapshot
                 when (page) {
                     TaskPage.PROCESSES -> ProcessesPage(snap, s)
-                    TaskPage.PERFORMANCE -> PerformancePage(snap, s, compact)
+                    TaskPage.PERFORMANCE -> PerformancePage(snap, s, compact, narrow)
                     TaskPage.SPECS -> SpecsPage(snap, s)
                 }
             }
@@ -473,24 +475,21 @@ private fun ProcessRow(icon: @Composable () -> Unit, name: String, status: Strin
 // --- Performance ---
 
 @Composable
-private fun PerformancePage(monitor: MonitorSnapshot, s: TaskManagerStrings, compact: Boolean) {
+private fun PerformancePage(monitor: MonitorSnapshot, s: TaskManagerStrings, compact: Boolean, narrow: Boolean) {
     var selected by remember { mutableStateOf(Resource.CPU) }
     val avgKhz = monitor.cores.filter { it.curKhz > 0 }.map { it.curKhz }.average().takeIf { !it.isNaN() }?.toLong() ?: 0L
-    Row(Modifier.fillMaxSize()) {
-        Column(
-            Modifier.width(if (compact) 170.dp else 220.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            ResourceTile(Resource.CPU, selected, s.cpu, "${percent(monitor.cpu)}  ${ghz(avgKhz)}", CpuColor, monitor.cpuHistory) { selected = it }
-            ResourceTile(Resource.MEMORY, selected, s.memory, "${formatBytes(monitor.mem.usedBytes)} / ${formatBytes(monitor.mem.totalBytes)} (${percent(monitor.mem.usedFraction)})", MemoryColor, monitor.memoryHistory) { selected = it }
-            ResourceTile(Resource.DISK, selected, "${s.disk} 0 (C:)", "${percent(monitor.storage.usedFraction)} ${s.used.lowercase()}", DiskColor, null) { selected = it }
-            ResourceTile(Resource.NETWORK, selected, s.network, "${s.receive}: ${formatRate(monitor.rx)}", NetworkColor, monitor.networkHistory) { selected = it }
+    val tiles: @Composable (Modifier) -> Unit = { tile ->
+            ResourceTile(Resource.CPU, selected, s.cpu, "${percent(monitor.cpu)}  ${ghz(avgKhz)}", CpuColor, monitor.cpuHistory, tile) { selected = it }
+            ResourceTile(Resource.MEMORY, selected, s.memory, "${formatBytes(monitor.mem.usedBytes)} / ${formatBytes(monitor.mem.totalBytes)} (${percent(monitor.mem.usedFraction)})", MemoryColor, monitor.memoryHistory, tile) { selected = it }
+            ResourceTile(Resource.DISK, selected, "${s.disk} 0 (C:)", "${percent(monitor.storage.usedFraction)} ${s.used.lowercase()}", DiskColor, null, tile) { selected = it }
+            ResourceTile(Resource.NETWORK, selected, s.network, "${s.receive}: ${formatRate(monitor.rx)}", NetworkColor, monitor.networkHistory, tile) { selected = it }
             monitor.battery?.let { b ->
-                ResourceTile(Resource.BATTERY, selected, s.battery, "${b.percent}%  ${if (b.charging) s.charging else s.onBattery}", BatteryColor, monitor.batteryHistory) { selected = it }
+                ResourceTile(Resource.BATTERY, selected, s.battery, "${b.percent}%  ${if (b.charging) s.charging else s.onBattery}", BatteryColor, monitor.batteryHistory, tile) { selected = it }
             }
-        }
+    }
+    val detail: @Composable (Modifier) -> Unit = { box ->
         Column(
-            Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 14.dp),
+            box.verticalScroll(rememberScrollState()).padding(horizontal = if (narrow) 14.dp else 20.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             when (selected) {
@@ -537,6 +536,23 @@ private fun PerformancePage(monitor: MonitorSnapshot, s: TaskManagerStrings, com
             }
         }
     }
+    if (narrow) {
+        Column(Modifier.fillMaxSize()) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) { tiles(Modifier.width(176.dp)) }
+            detail(Modifier.weight(1f).fillMaxWidth())
+        }
+    } else {
+        Row(Modifier.fillMaxSize()) {
+            Column(
+                Modifier.width(if (compact) 170.dp else 220.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) { tiles(Modifier.fillMaxWidth()) }
+            detail(Modifier.weight(1f).fillMaxHeight())
+        }
+    }
 }
 
 private fun uptimeText(): String {
@@ -557,11 +573,11 @@ private fun networkKind(context: Context): String {
 
 @Composable
 private fun ResourceTile(
-    resource: Resource, selected: Resource, title: String, value: String, color: Color, history: FloatArray?, onSelect: (Resource) -> Unit,
+    resource: Resource, selected: Resource, title: String, value: String, color: Color, history: FloatArray?, modifier: Modifier, onSelect: (Resource) -> Unit,
 ) {
     val active = resource == selected
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp))
+        modifier.clip(RoundedCornerShape(6.dp))
             .background(if (active) Color(0x14FFFFFF) else Color.Transparent)
             .clickable { onSelect(resource) }.testTag("task_resource_${resource.name.lowercase()}")
             .padding(8.dp),
@@ -604,8 +620,9 @@ private fun ResourceDetail(
 }
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 private fun StatGrid(stats: List<Pair<String, String>>) {
-    Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(28.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         stats.chunked(2).forEach { column ->
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 column.forEach { (label, value) ->

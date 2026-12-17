@@ -87,6 +87,8 @@ fun Taskbar(
     // Windows of built-in types get the pinned button; anything else (Notepad files, Settings…) its own button.
     // Further windows of a built-in app (e.g. another browser profile) get their own button too.
     val extraWindows = openWindows.filter { w -> w.type !in TaskbarBuiltIns || openWindows.first { it.type == w.type } !== w }
+    // A phone held upright: the app buttons take the middle and scroll, the ends keep only what fits
+    val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 600
 
     Row(
         modifier = modifier
@@ -94,11 +96,11 @@ fun Taskbar(
             .height(TaskbarHeight)
             .acrylic(Color(0xB81C2233))
             .border(width = 0.5.dp, color = Color(0x22FFFFFF))
-            .padding(horizontal = 8.dp),
+            .padding(horizontal = if (compact) 2.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         // Widgets sit at the left end of the taskbar, as on Windows 11
-        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+        if (!compact) Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             Row(
                 Modifier
                     .clip(RoundedCornerShape(6.dp))
@@ -116,14 +118,15 @@ fun Taskbar(
 
         // Centered buttons (scrolls if many apps are pinned on a narrow screen)
         Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            modifier = (if (compact) Modifier.weight(1f) else Modifier).horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             TaskbarButton(active = isStartOpen, description = "Start", tag = "taskbar_start_button", onClick = onStart) {
                 WinIconWindows(sizeDp = 22.dp)
             }
-            TaskbarButton(active = false, description = strings.search, tag = "taskbar_search_button", onClick = onSearch) {
+            // Start has search at its top, so a phone keeps the room for apps
+            if (!compact) TaskbarButton(active = false, description = strings.search, tag = "taskbar_search_button", onClick = onSearch) {
                 Icon(Icons.Default.Search, contentDescription = null, tint = Color(0xFFDCDCE6), modifier = Modifier.size(20.dp))
             }
             TaskbarButton(active = isTaskViewOpen, description = strings.taskView, tag = "taskbar_task_view", onClick = onTaskView) {
@@ -178,10 +181,10 @@ fun Taskbar(
             }
         }
 
-        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+        Box(modifier = if (compact) Modifier else Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
             // Windows 11 system tray: [^ hidden icons] [Wi-Fi  speaker  battery] [time / date  (badge)]
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                TrayHover(
+                if (!compact) TrayHover(
                     modifier = Modifier.onGloballyPositioned {
                         onChevronPositioned(it.positionInRoot().x + it.size.width / 2f)
                     },
@@ -202,11 +205,11 @@ fun Taskbar(
                     description = "$wifiLabel, ${strings.volume} ${(trayStatus.volume * 100).toInt()}%, ${strings.battery} $batteryLevel%",
                     tag = "taskbar_tray",
                     onClick = onTray,
-                    horizontalPadding = 10.dp
+                    horizontalPadding = if (compact) 6.dp else 10.dp
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp)) {
                         Box(Modifier.testTag("tray_wifi")) { WifiGlyph(trayStatus, 16.dp) }
-                        Box(Modifier.testTag("tray_volume")) { SpeakerGlyph(trayStatus.volume, trayStatus.muted, 16.dp) }
+                        if (!compact) Box(Modifier.testTag("tray_volume")) { SpeakerGlyph(trayStatus.volume, trayStatus.muted, 16.dp) }
                         Box(Modifier.testTag("tray_battery")) { BatteryGlyph(batteryLevel, isCharging, 20.dp) }
                     }
                 }
@@ -216,12 +219,12 @@ fun Taskbar(
                     description = "$time, $date",
                     tag = "taskbar_clock",
                     onClick = onClock,
-                    horizontalPadding = 8.dp
+                    horizontalPadding = if (compact) 4.dp else 8.dp
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp)) {
                         Column(horizontalAlignment = Alignment.End) {
                             Text(time, color = Color.White, fontSize = 11.sp, textAlign = TextAlign.End)
-                            Text(date, color = Color.White, fontSize = 11.sp, textAlign = TextAlign.End)
+                            if (!compact) Text(date, color = Color.White, fontSize = 11.sp, textAlign = TextAlign.End)
                         }
                         if (notificationCount > 0) {
                             Box(

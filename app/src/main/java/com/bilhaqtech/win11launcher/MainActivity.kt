@@ -312,6 +312,8 @@ fun Windows11SimulatorApp() {
     val configuration = LocalConfiguration.current
     val screenWidth = configuration.screenWidthDp.dp
     val screenHeight = configuration.screenHeightDp.dp
+    // Phones (and split-screen halves): windows fill the screen, the taskbar keeps only what fits
+    val compactScreen = configuration.screenWidthDp < 600
     val store = remember { DesktopStore(context) }
     val saved = remember { store.load() }
 
@@ -1272,8 +1274,9 @@ fun Windows11SimulatorApp() {
         )
         val windowLayer: @Composable (OpenWindow, Boolean) -> Unit = { window, second ->
             DesktopWindowLayer(
-                window = if (second) window.copy(isMaximized = true, snap = null) else window,
-                fixed = second,
+                // On a phone every window fills the screen above the taskbar, like apps do
+                window = if (second || compactScreen) window.copy(isMaximized = true, snap = null) else window,
+                fixed = second || compactScreen,
                 onMoveScreen = if (external == null) null else { { moveScreen(window.id) } },
                 browserSession = browserSessions[window.id],
                 onPickProfile = { profile, fresh -> pickProfile(window.id, profile, fresh) },

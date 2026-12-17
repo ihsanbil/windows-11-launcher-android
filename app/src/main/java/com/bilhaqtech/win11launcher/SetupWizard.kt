@@ -357,7 +357,7 @@ fun SetupWizard(onFinish: () -> Unit, onSkip: () -> Unit) {
         contentAlignment = Alignment.Center
     ) {
         Column(
-            Modifier.widthIn(max = 820.dp).fillMaxWidth(0.92f).heightIn(max = 760.dp).padding(vertical = 20.dp)
+            Modifier.widthIn(max = 820.dp).fillMaxWidth(0.94f).heightIn(max = 760.dp).padding(vertical = 16.dp)
                 .clip(RoundedCornerShape(14.dp)).background(WizardCard).border(1.dp, WizardBorder, RoundedCornerShape(14.dp))
         ) {
             if (tour) {
@@ -370,7 +370,7 @@ fun SetupWizard(onFinish: () -> Unit, onSkip: () -> Unit) {
             // Header with live progress
             Column(
                 Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Appearance.accent.copy(alpha = 0.22f), Color.Transparent)))
-                    .padding(horizontal = 28.dp, vertical = 22.dp)
+                    .padding(horizontal = 22.dp, vertical = 20.dp)
             ) {
                 Text(if (id) "Siapkan BDeck" else "Set up BDeck", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
                 Text(
@@ -396,7 +396,7 @@ fun SetupWizard(onFinish: () -> Unit, onSkip: () -> Unit) {
                     }
                 }
             }
-            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp)) {
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)) {
                 SetupStep.entries.forEachIndexed { i, step ->
                     StepRow(i + 1, step, setupText(step, id), done[step] == true, expanded == step, id, granting,
                         onToggle = { expanded = if (expanded == step) null else step },
@@ -438,35 +438,42 @@ private fun StepRow(
     onToggle: () -> Unit, onTurnOn: () -> Unit,
 ) {
     val border by animateColorAsState(if (expanded) Appearance.accent.copy(alpha = 0.6f) else Color.Transparent, label = "step")
+    val narrow = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 600
     Column(
         Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(10.dp))
             .background(Color.White.copy(alpha = if (expanded) 0.07f else 0.035f)).border(1.dp, border, RoundedCornerShape(10.dp))
             .clickable(onClick = onToggle).testTag("setup_step_${step.name.lowercase()}").padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier.size(36.dp).clip(RoundedCornerShape(9.dp)).background((if (done) WizardOk else Appearance.accent).copy(alpha = 0.15f)),
-                contentAlignment = Alignment.Center
-            ) { Icon(step.icon, contentDescription = null, tint = if (done) WizardOk else Appearance.accent, modifier = Modifier.size(20.dp)) }
-            Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                Text("$number. ${text.title}", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                Text(text.why, color = WizardMuted, fontSize = 11.sp, maxLines = if (expanded) 4 else 1)
+        // The button moves under the text on a narrow phone instead of squeezing it
+        AdaptiveRow(minHead = 180.dp, indent = 50.dp, head = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(36.dp).clip(RoundedCornerShape(9.dp)).background((if (done) WizardOk else Appearance.accent).copy(alpha = 0.15f)),
+                    contentAlignment = Alignment.Center
+                ) { Icon(step.icon, contentDescription = null, tint = if (done) WizardOk else Appearance.accent, modifier = Modifier.size(20.dp)) }
+                Column(Modifier.padding(horizontal = 14.dp)) {
+                    Text("$number. ${text.title}", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text(text.why, color = WizardMuted, fontSize = 11.sp, maxLines = if (expanded) 4 else 1)
+                }
             }
-            if (done) Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = WizardOk, modifier = Modifier.size(18.dp))
-                Text(if (id) "Aktif" else "On", color = WizardOk, fontSize = 12.sp, modifier = Modifier.padding(start = 6.dp))
-            } else if (busy) CircularProgressIndicator(color = Appearance.accent, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
-            else Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Outlined.RadioButtonUnchecked, contentDescription = null, tint = WizardMuted, modifier = Modifier.size(16.dp))
-                GuideButton(if (id) "Aktifkan" else "Turn on", primary = true, tag = "setup_on_${step.name.lowercase()}", modifier = Modifier.padding(start = 10.dp), onClick = onTurnOn)
+        }, tail = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (done) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = WizardOk, modifier = Modifier.size(18.dp))
+                    Text(if (id) "Aktif" else "On", color = WizardOk, fontSize = 12.sp, modifier = Modifier.padding(start = 6.dp))
+                } else if (busy) CircularProgressIndicator(color = Appearance.accent, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+                else Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.RadioButtonUnchecked, contentDescription = null, tint = WizardMuted, modifier = Modifier.size(16.dp))
+                    GuideButton(if (id) "Aktifkan" else "Turn on", primary = true, tag = "setup_on_${step.name.lowercase()}", modifier = Modifier.padding(start = 10.dp), onClick = onTurnOn)
+                }
+                Icon(
+                    if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, contentDescription = null, tint = WizardMuted,
+                    modifier = Modifier.padding(start = 8.dp).size(20.dp)
+                )
             }
-            Icon(
-                if (expanded) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, contentDescription = null, tint = WizardMuted,
-                modifier = Modifier.padding(start = 8.dp).size(20.dp)
-            )
-        }
+        })
         AnimatedVisibility(expanded) {
-            Column(Modifier.padding(start = 50.dp, top = 10.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Column(Modifier.padding(start = if (narrow) 4.dp else 50.dp, top = 10.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 text.steps.forEachIndexed { i, line ->
                     Row {
                         Box(
