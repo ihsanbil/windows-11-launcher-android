@@ -100,9 +100,17 @@ class StoreTest {
     compose.setContent { Win11Theme { Windows11SimulatorApp() } }
     compose.runOnIdle { StoreNav.open(StorePage.HOME) }
     compose.waitUntil(5_000) { runCatching { compose.onNodeWithTag("store_tile_RikkaApps/Shizuku").assertExists() }.isSuccess }
+    compose.onAllNodesWithTag("store_quick_RikkaApps/Shizuku")[0].assertExists()
     compose.onRoot().captureRoboImage(filePath = "build/screenshots/megapad11_store_home.png")
+    compose.onNodeWithTag("store_chip_games").performClick()
+    compose.onNodeWithTag("store_tile_Anuken/Mindustry").assertExists()
+    compose.onRoot().captureRoboImage(filePath = "build/screenshots/megapad11_store_games.png")
+    compose.onNodeWithTag("store_chip_tools").performClick()
+    compose.onRoot().captureRoboImage(filePath = "build/screenshots/megapad11_store_tools.png")
+    compose.onNodeWithTag("store_chip_all").performClick()
     compose.onNodeWithTag("store_tile_RikkaApps/Shizuku").performClick()
     compose.onNodeWithTag("store_app_page", useUnmergedTree = true).assertExists()
+    compose.onRoot().captureRoboImage(filePath = "build/screenshots/megapad11_store_app.png")
     compose.onNodeWithTag("store_nav_library").performClick()
     compose.onNodeWithTag("store_check_updates").assertExists()
   }

@@ -1,6 +1,29 @@
 package com.bilhaqtech.win11launcher
 
 import androidx.compose.foundation.Image
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.LockOpen
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -113,6 +136,10 @@ private class StoreText(val id: Boolean) {
         StoreCategory.INTERNET -> t("Internet", "Internet")
         StoreCategory.DEVELOPER -> t("Developer", "Pengembang")
         StoreCategory.GAMES -> t("Games and Windows apps", "Game dan aplikasi Windows")
+    }
+    fun shortCategory(c: StoreCategory) = when (c) {
+        StoreCategory.GAMES -> t("Games", "Game")
+        else -> category(c)
     }
     fun error(code: String): String = when {
         code.startsWith("rate:") -> t(
@@ -251,37 +278,224 @@ private suspend fun searchGitHub(state: StoreState) {
     state.searching = false
 }
 
+/** A steady colour per app, so each one is recognisable before its icon loads. */
+private val AppPalette = listOf(
+    Color(0xFF2D7FF9), Color(0xFF7C4DFF), Color(0xFF00B894), Color(0xFFFF7A45), Color(0xFFE84393),
+    Color(0xFF00A8CC), Color(0xFFF4B400), Color(0xFF6C5CE7), Color(0xFF27AE60), Color(0xFFE17055),
+)
+
+private fun appColor(app: StoreApp) = AppPalette[(app.repo.hashCode() and 0x7fffffff) % AppPalette.size]
+
+private fun initials(name: String) =
+    name.split(' ', '-', '_').filter { it.isNotBlank() }.take(2).joinToString("") { it.first().uppercase() }.ifEmpty { "?" }
+
 @Composable
 private fun HomePage(state: StoreState, catalog: List<StoreApp>, s: StoreText) {
+    var filter by remember { mutableStateOf<StoreCategory?>(null) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 4.dp)) {
-        Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
-                .background(Brush.horizontalGradient(listOf(Appearance.accent.copy(alpha = 0.55f), Color(0xFF2B2F7A))))
-                .padding(22.dp)
-        ) {
-            Text(STORE_TITLE, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
-            Text(
-                s.t(
-                    "Open-source apps from GitHub, checked for BDeck windows. Installs and updates straight from the developers.",
-                    "Aplikasi open-source dari GitHub yang dicek untuk jendela BDeck. Pasang dan update langsung dari pembuatnya."
-                ),
-                color = Color(0xE6FFFFFF), fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp).widthIn(max = 560.dp)
-            )
-        }
         val featured = catalog.filter { it.featured }
-        if (featured.isNotEmpty()) {
-            SectionTitle(s.t("Featured", "Unggulan"))
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                featured.forEach { AppTile(it, s, 190.dp) { state.opened = it } }
+        if (featured.isNotEmpty()) Spotlight(featured, s) { state.opened = it }
+
+        // Category chips filter everything below
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            CategoryChip(s.t("All", "Semua"), Icons.Outlined.Apps, filter == null, "store_chip_all") { filter = null }
+            StoreCategory.entries.filter { c -> catalog.any { it.category == c } }.forEach { c ->
+                CategoryChip(s.shortCategory(c), categoryIcon(c), filter == c, "store_chip_${c.name.lowercase()}") { filter = c }
             }
         }
-        StoreCategory.entries.forEach { category ->
-            val apps = catalog.filter { it.category == category }
-            if (apps.isEmpty()) return@forEach
-            SectionTitle(s.category(category), categoryIcon(category))
-            AppGrid(apps, s) { state.opened = it }
+
+        AnimatedContent(filter, transitionSpec = { fadeIn(tween(250)) togetherWith fadeOut(tween(150)) }, label = "filter") { current ->
+            Column {
+                if (current == null) {
+                    val games = catalog.filter { it.category == StoreCategory.GAMES }
+                    if (games.isNotEmpty()) {
+                        SectionTitle(s.t("Open-source games", "Game open-source"), Icons.Outlined.SportsEsports, games.size)
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            games.forEach { PosterTile(it, s) { state.opened = it } }
+                        }
+                    }
+                    StoreCategory.entries.filter { it != StoreCategory.GAMES }.forEach { category ->
+                        val apps = catalog.filter { it.category == category }
+                        if (apps.isEmpty()) return@forEach
+                        SectionTitle(s.category(category), categoryIcon(category), apps.size)
+                        AppGrid(apps, s) { state.opened = it }
+                    }
+                } else {
+                    val apps = catalog.filter { it.category == current }
+                    SectionTitle(s.category(current), categoryIcon(current), apps.size)
+                    if (current == StoreCategory.GAMES) {
+                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            apps.forEach { PosterTile(it, s) { state.opened = it } }
+                        }
+                    } else AppGrid(apps, s) { state.opened = it }
+                }
+            }
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(20.dp))
+    }
+}
+
+/**
+ * Auto-playing carousel of featured apps: swipe it, or let it move on its own every few seconds.
+ * The next card peeks in from the right so it reads as a carousel.
+ */
+@Composable
+private fun Spotlight(apps: List<StoreApp>, s: StoreText, onOpen: (StoreApp) -> Unit) {
+    val pager = rememberPagerState { apps.size }
+    val dragging by pager.interactionSource.collectIsDraggedAsState()
+    LaunchedEffect(pager.currentPage, dragging, apps.size) {
+        if (dragging || apps.size < 2) return@LaunchedEffect
+        delay(5_000)
+        pager.animateScrollToPage((pager.currentPage + 1) % apps.size, animationSpec = tween(650))
+    }
+    Column {
+        HorizontalPager(
+            state = pager,
+            contentPadding = PaddingValues(end = if (apps.size > 1) 72.dp else 0.dp),
+            pageSpacing = 12.dp,
+            modifier = Modifier.fillMaxWidth().testTag("store_spotlight")
+        ) { page -> SpotlightCard(apps[page], s, onOpen) }
+        if (apps.size > 1) Row(
+            Modifier.fillMaxWidth().padding(top = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val scope = rememberCoroutineScope()
+            apps.indices.forEach { i ->
+                val selected = i == pager.currentPage
+                val width by animateDpAsState(if (selected) 22.dp else 7.dp, label = "dot")
+                Box(
+                    Modifier.width(width).height(7.dp).clip(RoundedCornerShape(4.dp))
+                        .background(if (selected) Appearance.accent else Color.White.copy(alpha = 0.25f))
+                        .clickable { scope.launch { pager.animateScrollToPage(i) } }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpotlightCard(app: StoreApp, s: StoreText, onOpen: (StoreApp) -> Unit) {
+    val color = appColor(app)
+    Box(
+        Modifier.fillMaxWidth().height(244.dp).clip(RoundedCornerShape(18.dp))
+            .background(Brush.linearGradient(listOf(lerp(color, Color.Black, 0.15f), lerp(color, StoreBg, 0.8f))))
+            .clickable { onOpen(app) }.testTag("store_tile_${app.repo}")
+    ) {
+        Canvas(Modifier.matchParentSize()) {
+            drawCircle(Color.White.copy(alpha = 0.07f), radius = size.height * 0.95f, center = Offset(size.width * 0.9f, size.height * 0.1f))
+            drawCircle(Color.White.copy(alpha = 0.05f), radius = size.height * 0.6f, center = Offset(size.width * 0.72f, size.height * 1.05f))
+        }
+        Row(Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 22.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Row(
+                    Modifier.clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.25f)).padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(categoryIcon(app.category), contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
+                    Text(s.shortCategory(app.category), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 6.dp))
+                }
+                Text(app.name, color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.dp))
+                Text(
+                    s.summary(app), color = Color.White.copy(alpha = 0.86f), fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 4.dp).widthIn(max = 460.dp)
+                )
+                Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    QuickInstall(app, s, onLight = true)
+                    Text(s.t("by ", "oleh ") + app.owner, color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp, modifier = Modifier.padding(start = 14.dp))
+                }
+            }
+            Box(Modifier.padding(start = 16.dp).graphicsLayer { rotationZ = -7f }.shadow(18.dp, RoundedCornerShape(28.dp))) {
+                AppIcon(app, 112.dp)
+            }
+        }
+    }
+}
+
+/**
+ * One tap from any card: Install, then the live download progress, then Open (or Update).
+ * A failure turns into Retry, or Allow when Android still needs the install permission.
+ */
+@Composable
+private fun QuickInstall(app: StoreApp, s: StoreText, onLight: Boolean = false) {
+    val context = LocalContext.current
+    val states by Store.states.collectAsState()
+    val updates by Store.updates.collectAsState()
+    val installedVersion by Store.installedVersion.collectAsState()
+    val state = states[app.repo]
+    val installed = remember(app.repo, installedVersion, state) { Store.installedInfo(context, app) != null }
+    val tag = "store_quick_${app.repo}"
+    when (state) {
+        is InstallState.Downloading -> Row(
+            Modifier.clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.25f)).padding(horizontal = 12.dp, vertical = 6.dp).testTag(tag),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val progress by animateFloatAsState(state.progress, label = "download")
+            CircularProgressIndicator(progress = { progress }, color = Appearance.accent, trackColor = Color.White.copy(alpha = 0.15f), strokeWidth = 2.5.dp, modifier = Modifier.size(18.dp))
+            Text("${(state.progress * 100).toInt()}%", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 8.dp))
+        }
+        InstallState.Verifying, InstallState.Installing, InstallState.WaitingForUser -> Row(
+            Modifier.clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.25f)).padding(horizontal = 12.dp, vertical = 6.dp).testTag(tag),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            CircularProgressIndicator(color = Appearance.accent, strokeWidth = 2.5.dp, modifier = Modifier.size(18.dp))
+            Text(
+                if (state == InstallState.WaitingForUser) s.t("Confirm", "Konfirmasi") else s.t("Installing", "Memasang"),
+                color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 8.dp)
+            )
+        }
+        is InstallState.Failed -> if (state.reason == "permission") {
+            PillButton(s.t("Allow", "Izinkan"), Icons.Outlined.LockOpen, Color(0xFFFFB454), Color(0xFF1B1408), tag) {
+                Store.clearFailure(app.repo)
+                Store.requestInstallPermission(context)
+            }
+        } else {
+            PillButton(s.t("Retry", "Coba lagi"), Icons.Outlined.Refresh, Color(0xFFFF8A80), Color(0xFF2A0F0D), tag) {
+                Store.clearFailure(app.repo)
+                Store.install(context, app)
+            }
+        }
+        else -> when {
+            installed && app.repo in updates -> PillButton(s.t("Update", "Update"), Icons.Outlined.Download, Appearance.accent, Color(0xFF0B1220), tag) {
+                Store.install(context, app)
+            }
+            installed -> PillButton(s.t("Open", "Buka"), Icons.AutoMirrored.Outlined.OpenInNew, Color.White.copy(alpha = 0.14f), Color.White, tag) {
+                Store.open(context, app)
+            }
+            else -> PillButton(
+                s.t("Install", "Pasang"), Icons.Outlined.Download,
+                if (onLight) Color.White else Appearance.accent, Color(0xFF0B1220), tag
+            ) { Store.install(context, app) }
+        }
+    }
+}
+
+@Composable
+private fun PillButton(label: String, icon: ImageVector, bg: Color, fg: Color, tag: String, onClick: () -> Unit) {
+    Row(
+        Modifier.clip(RoundedCornerShape(50)).background(bg).clickable(onClick = onClick).testTag(tag)
+            .padding(start = 12.dp, end = 16.dp, top = 7.dp, bottom = 7.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(16.dp))
+        Text(label, color = fg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 6.dp))
+    }
+}
+
+@Composable
+private fun CategoryChip(label: String, icon: ImageVector, selected: Boolean, tag: String, onClick: () -> Unit) {
+    val bg by animateColorAsState(if (selected) Color.White else StoreCard, label = "chip")
+    val fg = if (selected) Color(0xFF111522) else Color.White
+    Row(
+        Modifier.clip(RoundedCornerShape(50)).background(bg).border(1.dp, if (selected) Color.Transparent else StoreBorder, RoundedCornerShape(50))
+            .clickable(onClick = onClick).testTag(tag).padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(15.dp))
+        Text(label, color = fg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 6.dp))
     }
 }
 
@@ -295,20 +509,25 @@ private fun categoryIcon(c: StoreCategory) = when (c) {
 }
 
 @Composable
-private fun SectionTitle(text: String, icon: ImageVector? = null) {
-    Row(Modifier.padding(top = 18.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        icon?.let { Icon(it, contentDescription = null, tint = Appearance.accent, modifier = Modifier.padding(end = 8.dp).size(18.dp)) }
-        Text(text, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+private fun SectionTitle(text: String, icon: ImageVector? = null, count: Int = 0) {
+    Row(Modifier.padding(top = 22.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        icon?.let {
+            Box(Modifier.size(26.dp).clip(RoundedCornerShape(8.dp)).background(Appearance.accent.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+                Icon(it, contentDescription = null, tint = Appearance.accent, modifier = Modifier.size(15.dp))
+            }
+        }
+        Text(text, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = if (icon != null) 10.dp else 0.dp))
+        if (count > 0) Text("$count", color = StoreMuted, fontSize = 12.sp, modifier = Modifier.padding(start = 8.dp))
     }
 }
 
 @Composable
 private fun AppGrid(apps: List<StoreApp>, s: StoreText, onOpen: (StoreApp) -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val columns = (maxWidth / 250.dp).toInt().coerceAtLeast(1)
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        val columns = (maxWidth / 300.dp).toInt().coerceAtLeast(1)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             apps.chunked(columns).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEach { app -> Box(Modifier.weight(1f)) { AppRow(app, s) { onOpen(app) } } }
                     repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                 }
@@ -317,45 +536,65 @@ private fun AppGrid(apps: List<StoreApp>, s: StoreText, onOpen: (StoreApp) -> Un
     }
 }
 
+/** The app's icon, or its initials on its own colour until the icon arrives. */
 @Composable
 private fun AppIcon(app: StoreApp, size: Dp) {
     val context = LocalContext.current
     val bitmap by produceState(StoreIcons.cached(app.iconUrl), app.iconUrl) { value = StoreIcons.load(context, app.iconUrl) }
-    Box(Modifier.size(size).clip(RoundedCornerShape(size * 0.22f)).background(Color(0xFF30384A)), contentAlignment = Alignment.Center) {
+    val c = appColor(app)
+    Box(
+        Modifier.size(size).clip(RoundedCornerShape(size * 0.24f))
+            .background(Brush.linearGradient(listOf(lerp(c, Color.White, 0.12f), lerp(c, Color.Black, 0.35f)))),
+        contentAlignment = Alignment.Center
+    ) {
         val b = bitmap
         if (b != null) Image(b.asImageBitmap(), contentDescription = null, modifier = Modifier.fillMaxSize())
-        else Icon(Icons.Outlined.Apps, contentDescription = null, tint = StoreMuted, modifier = Modifier.size(size * 0.5f))
+        else Text(initials(app.name), color = Color.White, fontSize = (size.value * 0.36f).sp, fontWeight = FontWeight.Bold)
     }
 }
 
+/** Poster card for the games shelf: colour artwork on top, details below. */
 @Composable
-private fun AppTile(app: StoreApp, s: StoreText, width: Dp, onClick: () -> Unit) {
+private fun PosterTile(app: StoreApp, s: StoreText, onClick: () -> Unit) {
+    val c = appColor(app)
     Column(
-        Modifier.width(width).clip(RoundedCornerShape(8.dp)).background(StoreCard).border(1.dp, StoreBorder, RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick).padding(14.dp).testTag("store_tile_${app.repo}")
+        Modifier.width(196.dp).clip(RoundedCornerShape(14.dp)).background(StoreCard)
+            .clickable(onClick = onClick).testTag("store_tile_${app.repo}")
     ) {
-        AppIcon(app, 52.dp)
-        Text(app.name, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.padding(top = 10.dp))
-        Text(s.summary(app), color = StoreMuted, fontSize = 11.sp, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.height(48.dp))
+        Box(
+            Modifier.fillMaxWidth().height(112.dp).background(Brush.verticalGradient(listOf(c, lerp(c, StoreCard, 0.9f)))),
+            contentAlignment = Alignment.Center
+        ) {
+            Canvas(Modifier.matchParentSize()) {
+                drawCircle(Color.White.copy(alpha = 0.08f), radius = size.height * 0.7f, center = Offset(size.width * 0.85f, 0f))
+            }
+            Box(Modifier.shadow(12.dp, RoundedCornerShape(16.dp))) { AppIcon(app, 64.dp) }
+        }
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+            Text(app.name, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(app.owner, color = lerp(c, Color.White, 0.45f), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                s.summary(app), color = StoreMuted, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 6.dp).height(32.dp)
+            )
+            Box(Modifier.padding(top = 10.dp)) { QuickInstall(app, s) }
+        }
     }
 }
 
 @Composable
 private fun AppRow(app: StoreApp, s: StoreText, trailing: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(StoreCard).border(1.dp, StoreBorder, RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick).padding(12.dp).testTag("store_app_${app.repo}"),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(StoreCard)
+            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp).testTag("store_app_${app.repo}"),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        AppIcon(app, 40.dp)
+        AppIcon(app, 46.dp)
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(app.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (app.curated) Icon(Icons.Outlined.Verified, contentDescription = null, tint = Appearance.accent, modifier = Modifier.padding(start = 4.dp).size(13.dp))
-            }
+            Text(app.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(s.summary(app).ifBlank { app.repo }, color = StoreMuted, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        trailing?.invoke()
+        if (trailing != null) trailing() else QuickInstall(app, s)
     }
 }
 
@@ -480,7 +719,11 @@ private fun AppPage(app: StoreApp, s: StoreText, onBack: () -> Unit) {
     val fit = remember(installed) { Store.windowFit(context, app) }
     val state = states[app.repo]
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).testTag("store_app_page")) {
+    val tint = appColor(app)
+    Column(
+        Modifier.fillMaxSize().background(Brush.verticalGradient(0f to tint.copy(alpha = 0.28f), 0.35f to Color.Transparent))
+            .verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 8.dp).testTag("store_app_page")
+    ) {
         Row(
             Modifier.clip(RoundedCornerShape(4.dp)).clickable(onClick = onBack).padding(4.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -489,10 +732,20 @@ private fun AppPage(app: StoreApp, s: StoreText, onBack: () -> Unit) {
             Text(s.t("Back", "Kembali"), color = Color.White, fontSize = 12.sp, modifier = Modifier.padding(start = 6.dp))
         }
         Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            AppIcon(app, 84.dp)
-            Column(Modifier.weight(1f).padding(horizontal = 18.dp)) {
-                Text(app.name, color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
-                Text(app.owner, color = Appearance.accent, fontSize = 13.sp)
+            Box(Modifier.shadow(16.dp, RoundedCornerShape(24.dp))) { AppIcon(app, 96.dp) }
+            Column(Modifier.weight(1f).padding(horizontal = 20.dp)) {
+                Text(app.name, color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(app.owner, color = lerp(tint, Color.White, 0.5f), fontSize = 13.sp)
+                    if (app.curated) Row(
+                        Modifier.padding(start = 10.dp).clip(RoundedCornerShape(50)).background(Appearance.accent.copy(alpha = 0.16f))
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Outlined.Verified, contentDescription = null, tint = Appearance.accent, modifier = Modifier.size(12.dp))
+                        Text(s.t("Checked by BDeck", "Dicek BDeck"), color = Appearance.accent, fontSize = 10.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 4.dp))
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.padding(top = 6.dp)) {
                     info?.let { i ->
                         Meta(Icons.Outlined.Star, "%,d".format(i.stars))
@@ -623,9 +876,9 @@ private fun StoreButton(label: String, primary: Boolean, tag: String, onClick: (
         label,
         color = if (primary) Color(0xFF0B1220) else Color.White,
         fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.clip(RoundedCornerShape(5.dp))
+        modifier = Modifier.clip(RoundedCornerShape(50))
             .background(if (primary) Appearance.accent else Color(0x1FFFFFFF))
             .clickable(onClick = onClick).testTag(tag)
-            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .padding(horizontal = 20.dp, vertical = 9.dp)
     )
 }
