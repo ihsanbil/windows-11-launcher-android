@@ -141,6 +141,15 @@ internal fun mergeAppPanes(apps: List<AppWindowInfo>, displayWidth: Int, display
     }
 
 /** An app window as the caption logic sees it, topmost first. */
+/** Stands for a full-screen window whose app could not be read; the desktop itself has no package. */
+internal const val UNREADABLE_PACKAGE = "?"
+
+/** Popup menus and lists: Android and Compose name these windows, apps' own windows are named after the app. */
+internal fun isPopupTitle(title: CharSequence?): Boolean {
+    val t = title?.toString()?.trim()?.lowercase() ?: return false
+    return t.startsWith("popupwindow") || t.startsWith("pop-up window") || t.startsWith("popup window")
+}
+
 internal data class WindowCandidate(
     val info: AppWindowInfo,
     /** A child window (popup menu, dropdown) of another window. */
@@ -163,10 +172,14 @@ internal fun captionedWindows(candidates: List<WindowCandidate>, fullscreenPacka
         visible += c
         if (c.info.fullscreen) break
     }
+    // A full-screen app we could not read (it is busy showing a menu) still owns what lies on it
+    val unreadable = visible.lastOrNull()?.info?.takeIf { it.fullscreen && it.packageName == UNREADABLE_PACKAGE }
     return visible.filter { c ->
         val info = c.info
         when {
             c.hasParent -> false
+            info.packageName == UNREADABLE_PACKAGE -> false
+            unreadable != null && unreadable.bounds.contains(info.bounds) -> false
             info.fullscreen -> info.focused
             info.packageName in fullscreenPackages -> false
             else -> candidates.none { o ->
@@ -247,10 +260,13 @@ class WindowCaptionController(private val service: AccessibilityService) {
             val info = toAppWindow(w, dw, dh)
             if (info != null) {
                 if (info.fullscreen) fullscreenPackages += info.packageName
-                candidates += WindowCandidate(info, hasParent = runCatching { w.parent }.getOrNull() != null)
+                val popup = runCatching { w.parent }.getOrNull() != null || isPopupTitle(w.title)
+                candidates += WindowCandidate(info, hasParent = popup)
             } else if (AppWindows.isFullscreen(b, dw, dh)) {
                 // The desktop, or an app we could not read: still hides what is under it
-                candidates += WindowCandidate(AppWindowInfo(w.id, "", "", b, focused = false, fullscreen = true), hasParent = false)
+                val ours = runCatching { w.root?.packageName }.getOrNull() == service.packageName
+                val pkg = if (ours) "" else UNREADABLE_PACKAGE
+                candidates += WindowCandidate(AppWindowInfo(w.id, pkg, "", b, focused = false, fullscreen = true), hasParent = false)
             }
         }
         val apps = captionedWindows(candidates, fullscreenPackages).filter { it.packageName.isNotEmpty() }

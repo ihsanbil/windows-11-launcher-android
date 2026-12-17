@@ -218,4 +218,27 @@ class AppWindowsTest {
     view.onTouchEvent(MotionEvent.obtain(0, 0, MotionEvent.ACTION_OUTSIDE, 10f, 500f, 0))
     assertEquals(OverlayTaskbarView.Action.Outside, actions.last())
   }
+
+  @Test
+  fun menu_over_an_unreadable_full_screen_app_gets_no_title_bar() {
+    val menu = win(4, "com.example.chat", Rect(700, 600, 1100, 1100), focused = true)
+    val app = WindowCandidate(AppWindowInfo(3, UNREADABLE_PACKAGE, "", Rect(0, 0, 2000, 1200), focused = false, fullscreen = true), false)
+    assertEquals(emptyList<Int>(), captionedWindows(listOf(menu, app), emptySet()).map { it.windowId })
+
+    // Over the desktop (our own window) a floating app keeps its title bar
+    val desktop = WindowCandidate(AppWindowInfo(1, "", "", Rect(0, 0, 2000, 1200), focused = false, fullscreen = true), false)
+    assertEquals(listOf(4), captionedWindows(listOf(menu, desktop), emptySet()).map { it.windowId })
+
+    assertTrue(isPopupTitle("PopupWindow:8d1e2f"))
+    assertTrue(isPopupTitle("Pop-Up Window"))
+    assertFalse(isPopupTitle("Claude"))
+    assertFalse(isPopupTitle(null))
+  }
+
+  @Test
+  fun only_the_empty_keyboard_strip_counts_as_a_strip() {
+    assertTrue(HardwareKeyboardGuard.isKeyboardStrip(110, 1200))
+    assertFalse(HardwareKeyboardGuard.isKeyboardStrip(480, 1200))
+    assertFalse(HardwareKeyboardGuard.isKeyboardStrip(0, 1200))
+  }
 }

@@ -13,14 +13,17 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
-import android.hardware.input.InputManager
+import android.graphics.Rect
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.provider.Settings
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityWindowInfo
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -528,29 +531,30 @@ class WinPowerService : AccessibilityService() {
         instance = this
         captions.onWindowsChanged()
         NightLight.onServiceConnected(this)
-        getSystemService(InputManager::class.java)?.registerInputDeviceListener(keyboards, null)
-        applyKeyboardMode()
+        runCatching { softKeyboardController.showMode = SHOW_MODE_AUTO }
     }
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val keyboardBack = Runnable { runCatching { softKeyboardController.showMode = SHOW_MODE_AUTO } }
 
     /**
-     * With a hardware keyboard the on-screen keyboard stays hidden in every app, so Android does not
-     * leave its empty keyboard strip (the black bar with the hide and switch-keyboard buttons) on screen.
+     * With a hardware keyboard Android leaves an empty keyboard strip (the black bar with the hide
+     * and switch-keyboard buttons) at the bottom of other apps. Only that strip is put away: a
+     * full on-screen keyboard is never touched, and the next text box may show the keyboard again.
      */
-    private fun applyKeyboardMode() {
-        val hidden = HardwareKeyboardGuard.isPhysicalKeyboardConnected(this)
-        runCatching {
-            softKeyboardController.showMode = if (hidden) SHOW_MODE_HIDDEN else SHOW_MODE_AUTO
-        }
-    }
-
-    private val keyboards = object : InputManager.InputDeviceListener {
-        override fun onInputDeviceAdded(deviceId: Int) = applyKeyboardMode()
-        override fun onInputDeviceRemoved(deviceId: Int) = applyKeyboardMode()
-        override fun onInputDeviceChanged(deviceId: Int) = applyKeyboardMode()
+    private fun hideKeyboardStrip() {
+        val ime = runCatching { windows }.getOrNull().orEmpty()
+            .firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD } ?: return
+        val bounds = Rect().also { ime.getBoundsInScreen(it) }
+        if (!HardwareKeyboardGuard.isKeyboardStrip(bounds.height(), resources.displayMetrics.heightPixels)) return
+        if (!HardwareKeyboardGuard.isPhysicalKeyboardConnected(this)) return
+        runCatching { softKeyboardController.showMode = SHOW_MODE_HIDDEN }
+        handler.removeCallbacks(keyboardBack)
+        handler.postDelayed(keyboardBack, 400)
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
-        getSystemService(InputManager::class.java)?.unregisterInputDeviceListener(keyboards)
+        handler.removeCallbacks(keyboardBack)
         runCatching { softKeyboardController.showMode = SHOW_MODE_AUTO }
         if (::captions.isInitialized) captions.destroy()
         instance = null
@@ -564,6 +568,7 @@ class WinPowerService : AccessibilityService() {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
                 if (::captions.isInitialized) captions.onWindowsChanged()
                 ShadeGuard.onEvent(this, event)
+                hideKeyboardStrip()
             }
         }
     }
