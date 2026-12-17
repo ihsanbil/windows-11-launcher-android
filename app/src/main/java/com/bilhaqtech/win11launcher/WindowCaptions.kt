@@ -202,6 +202,7 @@ class WindowCaptionController(private val service: AccessibilityService) {
     private val triggerHeight = (10 * density).toInt()
     private val captions = mutableMapOf<Int, CaptionWindow>()
     private var refreshQueued = false
+    private val taskbar = OverlayTaskbar(service)
 
     private inner class CaptionWindow(var info: AppWindowInfo) {
         val view = Win11CaptionView(service)
@@ -222,6 +223,7 @@ class WindowCaptionController(private val service: AccessibilityService) {
         handler.removeCallbacks(recheck)
         captions.values.toList().forEach { removeCaption(it) }
         captions.clear()
+        taskbar.destroy()
         AppWindows.reset()
     }
 
@@ -234,8 +236,9 @@ class WindowCaptionController(private val service: AccessibilityService) {
 
     private fun refresh() {
         val (dw, dh) = displaySize()
-        val windows = runCatching { service.windows }.getOrNull().orEmpty()
-            .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+        val all = runCatching { service.windows }.getOrNull().orEmpty()
+        val imeShown = all.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+        val windows = all.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
             .sortedByDescending { it.layer }
         val candidates = mutableListOf<WindowCandidate>()
         val fullscreenPackages = mutableSetOf<String>()
@@ -254,6 +257,7 @@ class WindowCaptionController(private val service: AccessibilityService) {
         val merged = mergeAppPanes(apps, dw, dh)
         AppWindows.update(merged)
         AppWindows.pruneExited(service)
+        taskbar.update(merged, imeShown)
         val ids = merged.map { it.windowId }.toSet()
         captions.keys.filter { it !in ids }.forEach { id -> captions.remove(id)?.let { removeCaption(it) } }
         merged.forEach { info ->

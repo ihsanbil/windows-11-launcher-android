@@ -170,4 +170,52 @@ class AppWindowsTest {
     val mail = win(9, "com.example.mail", Rect(1150, 100, 1900, 1000))
     assertEquals(listOf(6, 9), captionedWindows(listOf(dialog, dropdown, app, mail, desktop), emptySet()).map { it.windowId })
   }
+
+  @Test
+  fun taskbar_over_full_screen_apps_lists_pins_then_running_apps() {
+    val entries = overlayTaskbarEntries(
+      listOf("com.example.mail/.Main", "com.example.music/.Player", "bad", "com.example.mail/.Other"),
+      listOf("com.example.chat", "com.example.mail", "com.example.chat"),
+      focusedPackage = "com.example.chat",
+    )
+    assertEquals(listOf("com.example.mail", "com.example.music", "com.example.chat"), entries.map { it.packageName })
+    assertEquals(listOf(true, false, true), entries.map { it.running })
+    assertEquals(listOf(false, false, true), entries.map { it.active })
+    assertEquals(".Main", entries[0].activity)
+
+    val full = AppWindowInfo(1, "com.example.chat", "Chat", Rect(0, 0, 2000, 1200), focused = true, fullscreen = true)
+    val window = AppWindowInfo(2, "com.example.notes", "Notes", Rect(100, 100, 600, 600), focused = true, fullscreen = false)
+    assertTrue(wantsOverlayTaskbar(listOf(full)))
+    assertFalse(wantsOverlayTaskbar(listOf(window)))
+    assertFalse(wantsOverlayTaskbar(emptyList()))
+  }
+
+  @Test
+  fun overlay_taskbar_buttons_report_what_was_tapped() {
+    val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+    val actions = mutableListOf<OverlayTaskbarView.Action>()
+    val view = OverlayTaskbarView(context) { actions += it }
+    val entry = OverlayTaskbarEntry("com.example.chat", null, running = true, active = true)
+    view.refresh(listOf(entry), 0xFF4CC2FF.toInt())
+    view.measure(View.MeasureSpec.makeMeasureSpec(2000, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(72, View.MeasureSpec.EXACTLY))
+    view.layout(0, 0, 2000, 72)
+    view.draw(Canvas(Bitmap.createBitmap(2000, 72, Bitmap.Config.ARGB_8888)))
+
+    val slot = 44 * context.resources.displayMetrics.density
+    val first = (2000 - 4 * slot) / 2
+    fun tap(i: Int) {
+      val x = first + slot * i + slot / 2
+      val t = SystemClock.uptimeMillis()
+      view.onTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, x, 36f, 0))
+      view.onTouchEvent(MotionEvent.obtain(t, t + 50, MotionEvent.ACTION_UP, x, 36f, 0))
+    }
+    tap(0); tap(1); tap(2); tap(3)
+    val taps = actions.filterNot { it == OverlayTaskbarView.Action.Interaction }
+    assertEquals(
+      listOf(OverlayTaskbarView.Action.Start, OverlayTaskbarView.Action.Search, OverlayTaskbarView.Action.TaskView, OverlayTaskbarView.Action.App(entry)),
+      taps,
+    )
+    view.onTouchEvent(MotionEvent.obtain(0, 0, MotionEvent.ACTION_OUTSIDE, 10f, 500f, 0))
+    assertEquals(OverlayTaskbarView.Action.Outside, actions.last())
+  }
 }

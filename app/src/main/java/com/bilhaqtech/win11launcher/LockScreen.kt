@@ -14,6 +14,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
+import android.hardware.input.InputManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
@@ -454,9 +455,30 @@ class WinPowerService : AccessibilityService() {
         instance = this
         captions.onWindowsChanged()
         NightLight.onServiceConnected(this)
+        getSystemService(InputManager::class.java)?.registerInputDeviceListener(keyboards, null)
+        applyKeyboardMode()
+    }
+
+    /**
+     * With a hardware keyboard the on-screen keyboard stays hidden in every app, so Android does not
+     * leave its empty keyboard strip (the black bar with the hide and switch-keyboard buttons) on screen.
+     */
+    private fun applyKeyboardMode() {
+        val hidden = HardwareKeyboardGuard.isPhysicalKeyboardConnected(this)
+        runCatching {
+            softKeyboardController.showMode = if (hidden) SHOW_MODE_HIDDEN else SHOW_MODE_AUTO
+        }
+    }
+
+    private val keyboards = object : InputManager.InputDeviceListener {
+        override fun onInputDeviceAdded(deviceId: Int) = applyKeyboardMode()
+        override fun onInputDeviceRemoved(deviceId: Int) = applyKeyboardMode()
+        override fun onInputDeviceChanged(deviceId: Int) = applyKeyboardMode()
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
+        getSystemService(InputManager::class.java)?.unregisterInputDeviceListener(keyboards)
+        runCatching { softKeyboardController.showMode = SHOW_MODE_AUTO }
         if (::captions.isInitialized) captions.destroy()
         instance = null
         NightLight.onServiceGone()
