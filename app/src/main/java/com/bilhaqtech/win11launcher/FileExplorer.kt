@@ -56,6 +56,7 @@ import androidx.compose.material.icons.outlined.DriveFileRenameOutline
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Lan
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.PhotoCamera
@@ -266,6 +267,7 @@ class ExplorerStrings(
     val folders: String,
     val drives: String,
     val specs: String,
+    val network: String,
 )
 
 private val EnglishExplorer = ExplorerStrings(
@@ -285,6 +287,7 @@ private val EnglishExplorer = ExplorerStrings(
     cancel = "Cancel", renameFailed = "That name can't be used here.", noAppToOpen = "No app on this tablet can open this file.",
     pasted = { if (it == 1) "1 item pasted" else "$it items pasted" },
     folders = "Folders", drives = "Devices and drives", specs = "Device specifications",
+    network = "Network",
 )
 
 private val IndonesianExplorer = ExplorerStrings(
@@ -304,6 +307,7 @@ private val IndonesianExplorer = ExplorerStrings(
     cancel = "Batal", renameFailed = "Nama itu tidak bisa dipakai di sini.", noAppToOpen = "Tidak ada aplikasi di tablet ini yang bisa membuka file ini.",
     pasted = { "$it item ditempel" },
     folders = "Folder", drives = "Perangkat dan drive", specs = "Spesifikasi perangkat",
+    network = "Jaringan",
 )
 
 @Composable
@@ -318,6 +322,9 @@ private fun explorerStrings(): ExplorerStrings =
 class ExplorerState(start: File? = null) {
     var location by mutableStateOf(start)
         private set
+    /** Showing Network (saved shares) instead of a folder on the tablet. */
+    var network by mutableStateOf(false)
+        private set
     private val backStack = mutableStateListOf<File?>()
     private val forwardStack = mutableStateListOf<File?>()
     var selection by mutableStateOf<Set<File>>(emptySet())
@@ -331,7 +338,7 @@ class ExplorerState(start: File? = null) {
     val canGoUp get() = location != null
 
     fun go(dir: File?) {
-        if (dir == location) return
+        if (dir == location && !network) return
         backStack.add(location)
         forwardStack.clear()
         show(dir)
@@ -360,7 +367,14 @@ class ExplorerState(start: File? = null) {
 
     fun refresh() { version++ }
 
+    fun showNetwork() {
+        network = true
+        selection = emptySet()
+        query = ""
+    }
+
     private fun show(dir: File?) {
+        network = false
         location = dir
         selection = emptySet()
         query = ""
@@ -456,19 +470,20 @@ fun FileExplorerWindow(state: ExplorerState = remember { ExplorerState() }) {
     Box(Modifier.fillMaxSize().testTag("file_explorer")) {
         Column(Modifier.fillMaxSize()) {
             NavigationBar(state, s, if (location == null) s.home else displayName(location, s))
-            CommandBar(state, s, actions, inFolder = location != null && hasAccess)
+            CommandBar(state, s, actions, inFolder = location != null && hasAccess && !state.network)
             HorizontalDivider(color = Color(0x228FA0B2))
             Row(Modifier.weight(1f)) {
                 Sidebar(state, s)
                 Box(Modifier.weight(1f).fillMaxHeight()) {
                     when {
+                        state.network -> NetworkPane()
                         location == null -> ThisPcPage(state, s, hasAccess)
                         !hasAccess -> AccessNeeded(s) { StorageAccess.request(context) }
                         else -> FolderListing(state, s, entries, actions)
                     }
                 }
             }
-            StatusBar(s, if (location == null) null else entries.size, state.selection.size)
+            StatusBar(s, if (location == null || state.network) null else entries.size, state.selection.size)
         }
 
         renaming?.let { file ->
@@ -508,7 +523,7 @@ private class ExplorerActions(
 )
 
 /** Opens a file in whatever app the tablet has for it, in a window when windows are on. */
-private fun openFile(context: Context, file: File): Boolean = try {
+internal fun openFile(context: Context, file: File): Boolean = try {
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
     val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, ExplorerFs.mimeType(file))
         .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -569,7 +584,10 @@ private fun NavigationBar(state: ExplorerState, s: ExplorerStrings, here: String
             verticalAlignment = Alignment.CenterVertically
         ) {
             Crumb(s.home) { state.go(null) }
-            state.location?.let { loc ->
+            if (state.network) {
+                Icon(Icons.Outlined.ChevronRight, null, tint = MutedText, modifier = Modifier.size(14.dp))
+                Crumb(s.network) {}
+            } else state.location?.let { loc ->
                 crumbs(loc).forEach { dir ->
                     Icon(Icons.Outlined.ChevronRight, null, tint = MutedText, modifier = Modifier.size(14.dp))
                     Crumb(displayName(dir, s)) { state.go(dir) }
@@ -577,7 +595,7 @@ private fun NavigationBar(state: ExplorerState, s: ExplorerStrings, here: String
             }
         }
         // Search in the current folder
-        Row(
+        if (!state.network) Row(
             Modifier.widthIn(max = 220.dp).width(200.dp).height(30.dp).clip(RoundedCornerShape(4.dp)).background(Card)
                 .border(1.dp, Color(0x228FA0B2), RoundedCornerShape(4.dp)).padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -659,15 +677,16 @@ private fun Sidebar(state: ExplorerState, s: ExplorerStrings) {
         Modifier.width(170.dp).fillMaxHeight().background(Pane).verticalScroll(rememberScrollState()).padding(6.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        SidebarItem(Icons.Outlined.Storage, s.home, here == null, "explorer_nav_home") { state.go(null) }
+        SidebarItem(Icons.Outlined.Storage, s.home, here == null && !state.network, "explorer_nav_home") { state.go(null) }
         HorizontalDivider(color = Color(0x228FA0B2), modifier = Modifier.padding(vertical = 4.dp))
         quickFolders(s).forEach { f ->
             SidebarItem(f.icon, f.label, here == f.dir.canonicalPath, "explorer_nav_${f.dir.name.lowercase(Locale.ROOT)}") { state.go(f.dir) }
         }
         HorizontalDivider(color = Color(0x228FA0B2), modifier = Modifier.padding(vertical = 4.dp))
-        SidebarItem(Icons.Outlined.Storage, s.internalStorage, here == StorageAccess.root.canonicalPath, "explorer_nav_storage") {
+        SidebarItem(Icons.Outlined.Storage, s.internalStorage, !state.network && here == StorageAccess.root.canonicalPath, "explorer_nav_storage") {
             state.go(StorageAccess.root)
         }
+        SidebarItem(Icons.Outlined.Lan, s.network, state.network, "explorer_nav_network") { state.showNetwork() }
     }
 }
 
@@ -680,7 +699,7 @@ private fun SidebarItem(icon: ImageVector, label: String, selected: Boolean, tag
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Icon(icon, null, tint = if (icon == Icons.Outlined.Storage) Accent else FolderYellow, modifier = Modifier.size(16.dp))
+        Icon(icon, null, tint = if (icon == Icons.Outlined.Storage || icon == Icons.Outlined.Lan) Accent else FolderYellow, modifier = Modifier.size(16.dp))
         Text(label, color = if (selected) Color.White else Color(0xFFD0D8E2), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -925,8 +944,12 @@ private fun MenuEntry(label: String, icon: ImageVector, onClick: () -> Unit) {
     )
 }
 
-private fun fileIcon(file: File): Pair<ImageVector, Color> {
-    if (file.isDirectory) return Icons.Outlined.Folder to FolderYellow
+private fun fileIcon(file: File): Pair<ImageVector, Color> = fileIcon(file.name, file.isDirectory)
+
+/** The icon File Explorer shows for a name, also for files on a network share. */
+internal fun fileIcon(name: String, isDirectory: Boolean): Pair<ImageVector, Color> {
+    if (isDirectory) return Icons.Outlined.Folder to FolderYellow
+    val file = File(name)
     val mime = ExplorerFs.mimeType(file)
     return when {
         mime.startsWith("image/") -> Icons.Outlined.Image to Color(0xFF6CCB5F)
@@ -943,7 +966,7 @@ private fun fileIcon(file: File): Pair<ImageVector, Color> {
 // ---- Dialogs (drawn inside the window, like Windows' own) ----
 
 @Composable
-private fun DialogFrame(content: @Composable () -> Unit) {
+internal fun DialogFrame(content: @Composable () -> Unit) {
     Box(
         Modifier.fillMaxSize().background(Color(0x88000000)).clickable(enabled = true, onClick = {}),
         contentAlignment = Alignment.Center
@@ -995,7 +1018,7 @@ private fun RenameDialog(s: ExplorerStrings, file: File, onDone: (String) -> Uni
 }
 
 @Composable
-private fun DialogButton(label: String, primary: Boolean, tag: String, onClick: () -> Unit) {
+internal fun DialogButton(label: String, primary: Boolean, tag: String, onClick: () -> Unit) {
     Text(
         label,
         color = if (primary) Color.Black else Color.White,

@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Files File Explorer may hand to other apps: anything on the shared storage. -->
+<!-- Files File Explorer may hand to other apps: anything on the shared storage, and files opened
+     from a network share (copied to the cache first). -->
 <paths>
     <external-path name="storage" path="." />
+    <cache-path name="network" path="network/" />
 </paths>

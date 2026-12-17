@@ -70,6 +70,8 @@ dependencies {
   implementation(libs.androidx.webkit)
   implementation(libs.play.services.auth)
   implementation(libs.kotlinx.coroutines.android)
+  // SMB 2/3 client for network shares in File Explorer
+  implementation(libs.smbj)
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.test.core)
   testImplementation(libs.junit)
