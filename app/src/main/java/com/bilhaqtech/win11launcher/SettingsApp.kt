@@ -91,6 +91,7 @@ internal enum class SettingsSub(val category: SettingsCategory) {
     SHIZUKU(SettingsCategory.SYSTEM),
     SOUND(SettingsCategory.SYSTEM),
     FOCUS(SettingsCategory.SYSTEM),
+    POWER(SettingsCategory.SYSTEM),
     COLORS(SettingsCategory.PERSONALIZATION),
     LOCK_SCREEN(SettingsCategory.PERSONALIZATION),
     INSTALLED_APPS(SettingsCategory.APPS),
@@ -145,7 +146,7 @@ internal class SettingsStrings(
     val focusHint: String, val startupHint: String, val companionsHint: String, val storeHint: String, val darkMode: String, val on: String, val off: String,
     val signIn: String, val signInHint: String, val emailAccounts: String, val emailAccountsHint: String,
     val otherUsers: String, val otherUsersHint: String, val yourInfo: String,
-    val dateTime: String, val region: String, val regionHint: String, val typing: String, val typingHint: String,
+    val dateTime: String, val region: String, val regionHint: String, val typing: String,
     val desktopService: String, val textSize: String, val textSizeHint: String, val androidAccessibility: String,
     val androidAccessibilityHint: String, val captions: String, val captionsHint: String,
     val appPermissions: String, val notificationAccess: String, val usageAccess: String, val overlayAccess: String,
@@ -182,6 +183,7 @@ private val EnglishSettingsStrings = SettingsStrings(
             SettingsSub.INSTALLED_APPS -> "Installed apps"
             SettingsSub.AUTOMATION -> "Automation"
             SettingsSub.FOCUS -> "Focus assist"
+            SettingsSub.POWER -> "Power & battery"
             SettingsSub.STARTUP -> "Startup"
             SettingsSub.COMPANIONS -> "Linux and Windows apps"
             SettingsSub.STORE -> STORE_TITLE
@@ -230,7 +232,7 @@ private val EnglishSettingsStrings = SettingsStrings(
     otherUsers = "Other users", otherUsersHint = "Guest and other people on this device",
     yourInfo = "Your info",
     dateTime = "Date & time", region = "Region", regionHint = "Country, regional format",
-    typing = "Typing", typingHint = "On-screen keyboard, spelling, suggestions",
+    typing = "Typing",
     desktopService = "Desktop service", textSize = "Text size", textSizeHint = "Text and display size across Android",
     androidAccessibility = "Android accessibility", androidAccessibilityHint = "Vision, hearing, interaction",
     captions = "Captions", captionsHint = "Caption style and size",
@@ -270,6 +272,7 @@ private val IndonesianSettingsStrings = SettingsStrings(
             SettingsSub.INSTALLED_APPS -> "Aplikasi terinstal"
             SettingsSub.AUTOMATION -> "Otomatisasi"
             SettingsSub.FOCUS -> "Bantuan fokus"
+            SettingsSub.POWER -> "Daya & baterai"
             SettingsSub.STARTUP -> "Startup"
             SettingsSub.COMPANIONS -> "Aplikasi Linux dan Windows"
             SettingsSub.STORE -> STORE_TITLE
@@ -318,7 +321,7 @@ private val IndonesianSettingsStrings = SettingsStrings(
     otherUsers = "Pengguna lain", otherUsersHint = "Tamu dan orang lain di perangkat ini",
     yourInfo = "Info Anda",
     dateTime = "Tanggal & waktu", region = "Wilayah", regionHint = "Negara, format wilayah",
-    typing = "Mengetik", typingHint = "Keyboard layar, ejaan, saran",
+    typing = "Mengetik",
     desktopService = "Layanan desktop", textSize = "Ukuran teks", textSizeHint = "Ukuran teks dan tampilan di Android",
     androidAccessibility = "Aksesibilitas Android", androidAccessibilityHint = "Penglihatan, pendengaran, interaksi",
     captions = "Teks", captionsHint = "Gaya dan ukuran teks",
@@ -359,6 +362,7 @@ fun SettingsWindowContent(
     var sub by rememberSaveable { mutableStateOf<SettingsSub?>(null) }
     var query by remember { mutableStateOf("") }
     var renaming by remember { mutableStateOf(false) }
+    var renamingDevice by remember { mutableStateOf(false) }
     val userName by remember { UserProfile.name(context) }.collectAsState()
     val name = userName ?: strings.user
     val go = { c: SettingsCategory, page: SettingsSub? -> category = c; sub = page; query = "" }
@@ -395,7 +399,7 @@ fun SettingsWindowContent(
                         SearchResults(query, s, go)
                     } else when (sub) {
                         null -> when (category) {
-                            SettingsCategory.SYSTEM -> SystemPage(s, wallpaperTheme) { sub = it }
+                            SettingsCategory.SYSTEM -> SystemPage(s, wallpaperTheme, { renamingDevice = true }) { sub = it }
                             SettingsCategory.DEVICES -> DevicesPage(s) { sub = it }
                             SettingsCategory.NETWORK -> NetworkPage(s) { sub = it }
                             SettingsCategory.PERSONALIZATION ->
@@ -420,6 +424,7 @@ fun SettingsWindowContent(
                         SettingsSub.INSTALLED_APPS -> InstalledAppsPage(s)
                         SettingsSub.AUTOMATION -> AutomationSettings(language)
                         SettingsSub.FOCUS -> FocusAssistPage()
+                        SettingsSub.POWER -> PowerPage()
                         SettingsSub.STARTUP -> StartupAppsPage()
                         SettingsSub.COMPANIONS -> CompanionAppsPage()
                         SettingsSub.STORE -> StoreSettingsPage()
@@ -436,6 +441,19 @@ fun SettingsWindowContent(
                 initial = userName.orEmpty(),
                 onDone = { UserProfile.setName(context, it); renaming = false },
                 onCancel = { renaming = false }
+            )
+        }
+        if (renamingDevice) {
+            val id = LocalStrings.current === IndonesianStrings
+            UserNameDialog(
+                initial = deviceDisplayName(context),
+                onDone = { name ->
+                    renamingDevice = false
+                    renameDevice(context, name)
+                },
+                onCancel = { renamingDevice = false },
+                title = if (id) "Ganti nama perangkat" else "Rename this device",
+                body = if (id) "Nama ini terlihat di Bluetooth, Phone Link dan jaringan." else "Other devices see this name over Bluetooth, Phone Link and the network.",
             )
         }
     }
@@ -672,22 +690,24 @@ private fun gb(value: Double) = String.format(Locale.US, "%.1f GB", value)
 // --- Pages ---
 
 @Composable
-private fun SystemPage(s: SettingsStrings, wallpaper: WallpaperTheme, open: (SettingsSub) -> Unit) {
+private fun SystemPage(s: SettingsStrings, wallpaper: WallpaperTheme, onRename: () -> Unit, open: (SettingsSub) -> Unit) {
     val context = LocalContext.current
-    val battery = remember { readBatteryDetails(context) }
-    val storage = remember { readInternalStorage() }
+    // Charge, free space and the name change while the page is open
+    val battery = rememberPolled(3000) { readBatteryDetails(context) }
+    val storage = rememberPolled(5000) { readInternalStorage() }
     val memory = remember { readMemory(context) }
+    val deviceName = rememberPolled(3000) { deviceDisplayName(context) }
     Row(
         Modifier.fillMaxWidth().padding(bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         DesktopThumbnail(wallpaper, Modifier.width(150.dp).height(94.dp))
         Column(Modifier.weight(1f).padding(start = 18.dp)) {
-            Text(deviceDisplayName(context), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Text(deviceName, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             Text("${Build.MANUFACTURER.replaceFirstChar { it.uppercase() }} ${Build.MODEL}", color = PageMuted, fontSize = 12.sp)
             Text(
                 s.rename, color = Appearance.accent, fontSize = 12.sp,
-                modifier = Modifier.padding(top = 4.dp).clickable { openSystemSettings(context, Settings.ACTION_DEVICE_INFO_SETTINGS) }
+                modifier = Modifier.padding(top = 4.dp).clickable(onClick = onRename).testTag("settings_rename_device")
             )
         }
         battery?.let { HeroTile(Icons.Outlined.BatteryStd, s.battery, "${it.percent}%" + if (it.charging) ", ${s.charging}" else "") }
@@ -702,7 +722,7 @@ private fun SystemPage(s: SettingsStrings, wallpaper: WallpaperTheme, open: (Set
         Icons.Outlined.DoNotDisturbOn, s.sub(SettingsSub.FOCUS), s.focusHint, tag = "settings_focus",
         onClick = { open(SettingsSub.FOCUS) }
     ) { TrailingText(if (focusOn) s.on else s.off) }
-    SystemLink(Icons.Outlined.BatteryChargingFull, s.power, s.powerHint, Intent.ACTION_POWER_USAGE_SUMMARY) {
+    SettingsRow(Icons.Outlined.BatteryChargingFull, s.power, s.powerHint, tag = "settings_power", onClick = { open(SettingsSub.POWER) }) {
         battery?.let { TrailingText("${it.percent}%") }
     }
     SettingsRow(Icons.Outlined.Storage, s.sub(SettingsSub.STORAGE), s.storageHint, tag = "settings_storage", onClick = { open(SettingsSub.STORAGE) })
@@ -803,7 +823,7 @@ private fun DensityRow(s: SettingsStrings) {
 
 @Composable
 private fun StoragePage(s: SettingsStrings) {
-    val storage = remember { readInternalStorage() }
+    val storage = rememberPolled(5000) { readInternalStorage() }
     SettingsCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Outlined.Storage, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
@@ -1092,7 +1112,8 @@ private fun TimeLanguagePage(s: SettingsStrings, language: AppLanguage, onLangua
     }
     SectionLabel(s.region)
     SystemLink(Icons.Outlined.Public, s.region, s.regionHint, Settings.ACTION_LOCALE_SETTINGS)
-    SystemLink(Icons.Outlined.Keyboard, s.typing, s.typingHint, Settings.ACTION_INPUT_METHOD_SETTINGS)
+    SectionLabel(s.typing)
+    KeyboardPicker()
 }
 
 @Composable
@@ -1131,7 +1152,7 @@ private fun settingsIndex(s: SettingsStrings): List<SettingsEntry> {
     return listOf(
         SettingsEntry(s.sub(SettingsSub.DISPLAY), sys, SettingsSub.DISPLAY),
         SettingsEntry(strings.nightLight, sys, SettingsSub.DISPLAY),
-        SettingsEntry(s.sound, sys, SettingsSub.SOUND), SettingsEntry("Volume", sys, SettingsSub.SOUND), SettingsEntry(s.notifications, sys), SettingsEntry(s.power, sys),
+        SettingsEntry(s.sound, sys, SettingsSub.SOUND), SettingsEntry("Volume", sys, SettingsSub.SOUND), SettingsEntry(s.notifications, sys), SettingsEntry(s.power, sys, SettingsSub.POWER),
         SettingsEntry(s.sub(SettingsSub.STORAGE), sys, SettingsSub.STORAGE),
         SettingsEntry(s.sub(SettingsSub.MULTITASKING), sys, SettingsSub.MULTITASKING),
         SettingsEntry(strings.openInWindows, sys, SettingsSub.MULTITASKING),
@@ -1324,4 +1345,21 @@ private fun ShizukuPage() {
             ShizukuShell.launch("dumpsys deviceidle whitelist +${context.packageName}") { toast(t.batteryDone) }
         }
     }
+}
+
+/** Sets the name other devices see: Android's device name with Shizuku, and the Bluetooth name where allowed. */
+@android.annotation.SuppressLint("MissingPermission") // BLUETOOTH_CONNECT is checked before
+private fun renameDevice(context: Context, name: String) {
+    if (ShizukuShell.state.value == ShizukuShell.State.READY) {
+        ShizukuShell.launch("settings put global device_name ${shellArg(name)}")
+    } else {
+        android.widget.Toast.makeText(
+            context,
+            if (context.resources.configuration.locales[0].language in setOf("in", "id")) "Mengganti nama perangkat butuh Shizuku" else "Renaming the device needs Shizuku",
+            android.widget.Toast.LENGTH_LONG
+        ).show()
+    }
+    if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.BLUETOOTH_CONNECT) == android.content.pm.PackageManager.PERMISSION_GRANTED ||
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.S
+    ) runCatching { context.getSystemService(android.bluetooth.BluetoothManager::class.java)?.adapter?.name = name }
 }

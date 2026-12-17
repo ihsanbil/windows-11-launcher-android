@@ -8,6 +8,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
@@ -112,6 +113,13 @@ class WifiTest {
   }
 
   @Test fun settings_pages_switch_things_in_place() {
+    @Suppress("DEPRECATION") // how Android delivers the battery state; Robolectric has none of its own
+    androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>().sendStickyBroadcast(
+      android.content.Intent(android.content.Intent.ACTION_BATTERY_CHANGED)
+        .putExtra(android.os.BatteryManager.EXTRA_LEVEL, 73).putExtra(android.os.BatteryManager.EXTRA_SCALE, 100)
+        .putExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, 312).putExtra(android.os.BatteryManager.EXTRA_VOLTAGE, 4120)
+        .putExtra(android.os.BatteryManager.EXTRA_HEALTH, android.os.BatteryManager.BATTERY_HEALTH_GOOD)
+    )
     compose.setContent {
       Win11Theme {
         CompositionLocalProvider(LocalStrings provides IndonesianStrings) {
@@ -154,6 +162,24 @@ class WifiTest {
     compose.onNodeWithTag("tile_do_not_disturb").assertExists()
     compose.onNodeWithTag("volume_media_mute").assertExists()
     compose.onRoot().captureRoboImage(filePath = "build/screenshots/megapad11_settings_sound.png")
+    compose.onNodeWithTag("settings_breadcrumb_parent").performClick()
+    compose.waitForIdle()
+    compose.onNodeWithTag("settings_power").performClick()
+    compose.waitForIdle()
+    compose.onNodeWithTag("switch_battery_saver").assertExists()
+    compose.onNodeWithTag("power_percent").assertExists()
+    compose.onRoot().captureRoboImage(filePath = "build/screenshots/megapad11_settings_power.png")
+    compose.onNodeWithTag("settings_breadcrumb_parent").performClick()
+    compose.waitForIdle()
+    compose.onNodeWithTag("settings_rename_device").performClick()
+    compose.waitForIdle()
+    compose.onNodeWithText("Ganti nama perangkat").assertExists()
+  }
+
+  @Test fun battery_saver_and_health_labels() {
+    assertEquals("cmd power set-mode 1 || settings put global low_power 1", SystemSwitch.BATTERY_SAVER.command(true))
+    assertEquals("Baik", batteryHealthLabel(android.os.BatteryManager.BATTERY_HEALTH_GOOD, true))
+    assertEquals("Overheating", batteryHealthLabel(android.os.BatteryManager.BATTERY_HEALTH_OVERHEAT, false))
   }
 
   @Test fun brightness_slider_and_timeouts() {

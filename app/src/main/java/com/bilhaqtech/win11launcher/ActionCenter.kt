@@ -48,6 +48,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -74,6 +76,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private val PanelColor = Color(0xC4202A3F)
 private val TileOff = Color(0xFF2D3850)
@@ -111,12 +114,20 @@ fun ActionCenter(
     onClipboard: () -> Unit = {},
     /** Set while a second screen is connected: the tablet becomes its touchpad. */
     onTouchpad: (() -> Unit)? = null,
+    /** BDeck's own Settings window: the gear and the battery open it, not Android's. */
+    onOpenSettings: () -> Unit = {},
 ) {
     val strings = LocalStrings.current
     val touchpadLabel = secondScreenStrings().touchpad
     val context = LocalContext.current
     val activity = context as? Activity
     val controls = remember { SystemControls(context) }
+    val scope = rememberCoroutineScope()
+    // Tiles flip the real switch (directly, or through Shizuku); Android's page only when neither can
+    val (bluetoothOn, setBluetooth) = rememberSystemSwitch(SystemSwitch.BLUETOOTH)
+    val (airplaneOn, setAirplane) = rememberSystemSwitch(SystemSwitch.AIRPLANE)
+    val (dndOn, setDnd) = rememberSystemSwitch(SystemSwitch.DO_NOT_DISTURB)
+    val (autoRotate, setAutoRotate) = rememberSystemSwitch(SystemSwitch.AUTO_ROTATE)
     val notifications by NotificationHub.notifications.collectAsState()
     var accessGranted by remember { mutableStateOf(NotificationHub.isAccessGranted(context)) }
 
@@ -130,6 +141,8 @@ fun ActionCenter(
             delay(1000)
         }
     }
+    // With Shizuku, brightness works system-wide without asking
+    LaunchedEffect(Unit) { if (!state.canWriteSettings && SystemWrite.ensure(context)) state = controls.readState() }
     DisposableEffect(Unit) {
         val stop = controls.observeTorch { torchOn = it }
         onDispose { stop() }
@@ -193,13 +206,18 @@ fun ActionCenter(
         if (mode != TrayPanel.NOTIFICATIONS) Column(modifier = Modifier.fillMaxWidth().panel().padding(14.dp)) {
             val tiles = buildList {
                 add(QuickTile(strings.wifi, if (state.wifiEnabled) Icons.Outlined.Wifi else Icons.Outlined.WifiOff, state.wifiEnabled, sub = if (state.wifiConnected) strings.connected else null) {
-                    controls.openWifi(activity)
+                    if (ShizukuShell.state.value != ShizukuShell.State.READY) controls.openWifi(activity)
+                    else {
+                        val on = !state.wifiEnabled
+                        state = state.copy(wifiEnabled = on, wifiConnected = on && state.wifiConnected)
+                        scope.launch { WifiControl.setEnabled(on)?.let { android.widget.Toast.makeText(context, it, android.widget.Toast.LENGTH_LONG).show() } }
+                    }
                 })
-                add(QuickTile(strings.bluetooth, Icons.Outlined.Bluetooth, state.bluetoothEnabled) { controls.openBluetooth(activity) })
-                add(QuickTile(strings.airplaneMode, Icons.Outlined.AirplanemodeActive, state.airplaneMode) { controls.openAirplane(activity) })
+                add(QuickTile(strings.bluetooth, Icons.Outlined.Bluetooth, bluetoothOn) { setBluetooth(!bluetoothOn) })
+                add(QuickTile(strings.airplaneMode, Icons.Outlined.AirplanemodeActive, airplaneOn) { setAirplane(!airplaneOn) })
                 if (state.hasFlashlight) add(QuickTile(strings.flashlight, Icons.Outlined.FlashlightOn, torchOn) { controls.setFlashlight(!torchOn) })
-                add(QuickTile(strings.doNotDisturb, Icons.Outlined.DarkMode, state.doNotDisturb) { controls.toggleDoNotDisturb(activity) })
-                add(QuickTile(strings.rotationLock, Icons.Outlined.ScreenLockRotation, state.rotationLocked) { controls.toggleRotationLock(activity) })
+                add(QuickTile(strings.doNotDisturb, Icons.Outlined.DarkMode, dndOn) { setDnd(!dndOn) })
+                add(QuickTile(strings.rotationLock, Icons.Outlined.ScreenLockRotation, !autoRotate) { setAutoRotate(!autoRotate) })
                 add(QuickTile(strings.nightLight, Icons.Outlined.LightMode, nightLightEnabled) { onNightLightToggle(!nightLightEnabled) })
                 add(QuickTile(strings.clipboard, Icons.Outlined.ContentPaste, false) { onClipboard() })
                 if (onTouchpad != null) add(QuickTile(touchpadLabel, Icons.Outlined.TouchApp, false) { onTouchpad() })
@@ -215,9 +233,15 @@ fun ActionCenter(
             }
 
             // Brightness
+            // Both sliders follow Android (hardware keys, the status bar) except while being dragged
             var brightness by remember { mutableFloatStateOf(state.brightness) }
+            var brightnessTouchedAt by remember { mutableLongStateOf(0L) }
+            LaunchedEffect(state.brightness) {
+                if (System.currentTimeMillis() - brightnessTouchedAt > 1500) brightness = state.brightness
+            }
             SliderRow(Icons.Outlined.BrightnessMedium, strings.brightness, brightness, tag = "brightness_slider") {
                 brightness = it
+                brightnessTouchedAt = System.currentTimeMillis()
                 controls.setBrightness(activity, it)
             }
             if (!state.canWriteSettings) {
@@ -230,8 +254,13 @@ fun ActionCenter(
             }
             // Volume
             var volume by remember { mutableFloatStateOf(state.volume) }
+            var volumeTouchedAt by remember { mutableLongStateOf(0L) }
+            LaunchedEffect(state.volume) {
+                if (System.currentTimeMillis() - volumeTouchedAt > 1500) volume = state.volume
+            }
             SliderRow(Icons.AutoMirrored.Outlined.VolumeUp, strings.volume, volume, tag = "volume_slider") {
                 volume = it
+                volumeTouchedAt = System.currentTimeMillis()
                 controls.setVolume(it)
             }
 
@@ -242,7 +271,7 @@ fun ActionCenter(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
-                    modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable { controls.openBattery(activity) }.padding(6.dp),
+                    modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable(onClick = onOpenSettings).testTag("quick_battery").padding(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -253,7 +282,7 @@ fun ActionCenter(
                     Icons.Outlined.Settings,
                     contentDescription = strings.settings,
                     tint = Color.White,
-                    modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable { controls.openSystemSettings(activity) }.padding(6.dp).size(18.dp)
+                    modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable(onClick = onOpenSettings).testTag("quick_settings_gear").padding(6.dp).size(18.dp)
                 )
             }
         }

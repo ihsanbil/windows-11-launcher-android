@@ -1651,7 +1651,11 @@ fun Windows11SimulatorApp() {
                 onTouchpad = if (external == null) null else { {
                     isActionCenterOpen = false
                     SecondScreen.touchpad = true
-                } }
+                } },
+                onOpenSettings = {
+                    isActionCenterOpen = false
+                    openWindow(WindowType.SETTINGS, null, strings.settings)
+                }
             )
         }
 

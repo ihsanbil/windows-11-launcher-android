@@ -103,7 +103,14 @@ fun userStrings() = if (LocalStrings.current === IndonesianStrings) IndonesianUs
  * ([onCancel] null); from the Start menu it renames the account.
  */
 @Composable
-fun UserNameDialog(initial: String, onDone: (String) -> Unit, onCancel: (() -> Unit)?) {
+fun UserNameDialog(
+    initial: String,
+    onDone: (String) -> Unit,
+    onCancel: (() -> Unit)?,
+    /** Set to reuse the dialog for another name, such as the device's. */
+    title: String? = null,
+    body: String? = null,
+) {
     val s = userStrings()
     var value by remember { mutableStateOf(initial) }
     val focus = remember { FocusRequester() }
@@ -116,8 +123,8 @@ fun UserNameDialog(initial: String, onDone: (String) -> Unit, onCancel: (() -> U
                 Icon(Icons.Outlined.Person, contentDescription = null, tint = Color.White, modifier = Modifier.size(30.dp))
             }
         }
-        Text(if (onCancel == null) s.title else s.change, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-        Text(s.body, color = Color(0xFFB8C2CC), fontSize = 12.sp)
+        Text(title ?: if (onCancel == null) s.title else s.change, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        Text(body ?: s.body, color = Color(0xFFB8C2CC), fontSize = 12.sp)
         Box(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(Color(0xFF131824))
                 .border(1.dp, Appearance.accent, RoundedCornerShape(4.dp)).padding(8.dp)

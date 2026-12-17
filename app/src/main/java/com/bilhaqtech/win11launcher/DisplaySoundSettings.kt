@@ -21,6 +21,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Alarm
+import androidx.compose.material.icons.outlined.BatteryChargingFull
+import androidx.compose.material.icons.outlined.BatterySaver
+import androidx.compose.material.icons.outlined.BatteryStd
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.BrightnessHigh
 import androidx.compose.material.icons.outlined.BrightnessLow
 import androidx.compose.material.icons.outlined.LibraryMusic
@@ -263,5 +268,109 @@ internal fun RingtoneRows() {
                 )
             }
         })
+    }
+}
+
+internal fun batteryHealthLabel(health: Int, id: Boolean): String = when (health) {
+    android.os.BatteryManager.BATTERY_HEALTH_GOOD -> if (id) "Baik" else "Good"
+    android.os.BatteryManager.BATTERY_HEALTH_OVERHEAT -> if (id) "Terlalu panas" else "Overheating"
+    android.os.BatteryManager.BATTERY_HEALTH_DEAD -> if (id) "Rusak" else "Dead"
+    android.os.BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE -> if (id) "Tegangan berlebih" else "Over voltage"
+    android.os.BatteryManager.BATTERY_HEALTH_COLD -> if (id) "Terlalu dingin" else "Cold"
+    else -> if (id) "Tidak diketahui" else "Unknown"
+}
+
+/** System > Power & battery: live charge and battery facts, battery saver and screen timeout. */
+@Composable
+internal fun PowerPage() {
+    val context = LocalContext.current
+    val id = indo()
+    val battery = rememberPolled(3000) { readBatteryDetails(context) }
+    battery?.let { b ->
+        SettingsCard {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    if (b.charging) Icons.Outlined.BatteryChargingFull else Icons.Outlined.BatteryStd, contentDescription = null,
+                    tint = if (b.percent <= 15 && !b.charging) Color(0xFFFF6B6B) else Color.White, modifier = Modifier.size(26.dp)
+                )
+                Text("${b.percent}%", color = Color.White, fontSize = 22.sp, modifier = Modifier.padding(start = 10.dp).weight(1f).testTag("power_percent"))
+                Text(
+                    if (b.charging) (if (id) "Sedang mengisi" else "Charging") else (if (id) "Memakai baterai" else "On battery"),
+                    color = if (b.charging) Color(0xFF6CCB5F) else DsMuted, fontSize = 12.sp
+                )
+            }
+            UsageBar(b.percent / 100f, if (b.percent <= 15 && !b.charging) Color(0xFFFF6B6B) else Appearance.accent)
+            listOfNotNull(
+                (if (id) "Kondisi" else "Health") to batteryHealthLabel(b.health, id),
+                if (b.temperatureC > 0f) (if (id) "Suhu" else "Temperature") to String.format(java.util.Locale.US, "%.1f °C", b.temperatureC) else null,
+                if (b.voltageMv > 0) (if (id) "Tegangan" else "Voltage") to String.format(java.util.Locale.US, "%.2f V", b.voltageMv / 1000f) else null,
+                if (b.technology.isNotBlank()) (if (id) "Teknologi" else "Technology") to b.technology else null,
+            ).forEach { (label, value) ->
+                Row(Modifier.fillMaxWidth()) {
+                    Text(label, color = DsMuted, fontSize = 12.sp, modifier = Modifier.width(140.dp))
+                    Text(value, color = Color.White, fontSize = 12.sp)
+                }
+            }
+        }
+    }
+    SectionLabel(if (id) "Hemat daya" else "Power saving")
+    SettingsRow(
+        Icons.Outlined.BatterySaver, if (id) "Penghemat baterai" else "Battery saver",
+        if (id) "Membatasi aktivitas latar belakang agar baterai lebih awet" else "Limits background activity so the battery lasts longer"
+    ) { SystemSwitchControl(SystemSwitch.BATTERY_SAVER) }
+    ScreenTimeoutRow()
+}
+
+/** An installed keyboard, and whether Android has it switched on. */
+internal data class Keyboard(val id: String, val label: String, val enabled: Boolean)
+
+internal fun installedKeyboards(context: Context): List<Keyboard> = runCatching {
+    val imm = context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+    val enabled = imm.enabledInputMethodList.map { it.id }.toSet()
+    imm.inputMethodList.map { Keyboard(it.id, it.loadLabel(context.packageManager).toString(), it.id in enabled) }
+        .sortedWith(compareBy({ !it.enabled }, { it.label.lowercase() }))
+}.getOrDefault(emptyList())
+
+/** Time & language > Typing: pick the keyboard, and switch installed ones on, without leaving BDeck. */
+@Composable
+internal fun KeyboardPicker() {
+    val context = LocalContext.current
+    val id = indo()
+    val scope = rememberCoroutineScope()
+    fun current() = Settings.Secure.getString(context.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD).orEmpty()
+    var keyboards by remember { mutableStateOf(installedKeyboards(context)) }
+    var selected by remember { mutableStateOf(current()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(2000)
+            keyboards = installedKeyboards(context)
+            selected = current()
+        }
+    }
+    /** Runs an `ime` command through Shizuku; false when Shizuku is not connected. */
+    fun shell(cmd: String): Boolean {
+        if (ShizukuShell.state.value != ShizukuShell.State.READY) return false
+        scope.launch {
+            shellError(ShizukuShell.run(cmd))?.let { toast(context, it) }
+            keyboards = installedKeyboards(context)
+            selected = current()
+        }
+        return true
+    }
+    keyboards.forEach { k ->
+        SettingsRow(Icons.Outlined.Keyboard, k.label, if (k.id == selected) (if (id) "Sedang dipakai" else "In use") else null, tag = "keyboard_${k.label}") {
+            when {
+                k.id == selected -> Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = Appearance.accent, modifier = Modifier.size(20.dp))
+                k.enabled -> ChoiceChip(if (id) "Pakai" else "Use", false, "keyboard_use_${k.label}") {
+                    if (!shell("ime set ${k.id}")) {
+                        // Without Shizuku Android's own keyboard chooser pops up over BDeck
+                        context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.showInputMethodPicker()
+                    }
+                }
+                else -> ChoiceChip(if (id) "Aktifkan" else "Turn on", false, "keyboard_enable_${k.label}") {
+                    if (!shell("ime enable ${k.id}")) toast(context, if (id) "Mengaktifkan keyboard butuh Shizuku" else "Turning a keyboard on needs Shizuku")
+                }
+            }
+        }
     }
 }
