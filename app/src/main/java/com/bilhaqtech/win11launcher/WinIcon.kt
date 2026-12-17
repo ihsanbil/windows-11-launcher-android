@@ -440,3 +440,30 @@ fun WinIconRemoteDesktop(sizeDp: Dp = 24.dp) {
         drawLine(Color(0xFFF2F2F2), Offset(w * 0.52f, h * 0.90f), Offset(w * 0.74f, h * 0.90f), (w * 0.07f).coerceAtLeast(1f))
     }
 }
+
+/** Phone Link: a phone in front of a screen. */
+@Composable
+fun WinIconPhoneLink(sizeDp: Dp = 24.dp) {
+    Canvas(modifier = Modifier.size(sizeDp)) {
+        val w = size.width
+        val h = size.height
+        drawRoundRect(
+            brush = Brush.linearGradient(listOf(Color(0xFF6CCB5F), Color(0xFF107C10)), Offset(0f, 0f), Offset(w, h)),
+            topLeft = Offset(w * 0.04f, h * 0.14f),
+            size = Size(w * 0.72f, h * 0.52f),
+            cornerRadius = CornerRadius(w * 0.08f)
+        )
+        drawRoundRect(
+            color = Color(0xFF1B2B1F),
+            topLeft = Offset(w * 0.54f, h * 0.30f),
+            size = Size(w * 0.40f, h * 0.62f),
+            cornerRadius = CornerRadius(w * 0.08f)
+        )
+        drawRoundRect(
+            brush = Brush.linearGradient(listOf(Color(0xFFB7F0AE), Color(0xFF54B054)), Offset(0f, 0f), Offset(w, h)),
+            topLeft = Offset(w * 0.58f, h * 0.35f),
+            size = Size(w * 0.32f, h * 0.48f),
+            cornerRadius = CornerRadius(w * 0.05f)
+        )
+    }
+}

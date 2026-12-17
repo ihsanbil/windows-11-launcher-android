@@ -147,6 +147,7 @@ class MainActivity : ComponentActivity() {
         keyboardGuard.attach()
         Automation.start(this)
         SecondScreen.start(this)
+        PhoneLink.startIfPaired(this)
         handleViewIntent(intent)
     }
 
@@ -1821,6 +1822,7 @@ fun windowTitle(window: OpenWindow, strings: Strings): String = when (window.typ
     WindowType.BROWSER -> strings.browser
     WindowType.TERMINAL -> strings.terminal
     WindowType.REMOTE_DESKTOP -> strings.remoteDesktop
+    WindowType.PHONE_LINK -> strings.phoneLink
 }
 
 @Composable
@@ -1833,6 +1835,7 @@ fun WindowTypeIcon(type: WindowType, recycleBinEmpty: Boolean, size: Dp) = when 
     WindowType.BROWSER -> WinIconBrowser(sizeDp = size)
     WindowType.TERMINAL -> WinIconTerminal(sizeDp = size)
     WindowType.REMOTE_DESKTOP -> WinIconRemoteDesktop(sizeDp = size)
+    WindowType.PHONE_LINK -> WinIconPhoneLink(sizeDp = size)
 }
 
 // Window Container Composable (Enables moving, resizing, closing and maximize status)
@@ -2066,6 +2069,7 @@ fun DesktopWindowLayer(
                         else BrowserProfilePicker(browserStringsFor(language), onPickProfile)
                     WindowType.TERMINAL -> terminalSession?.let { TerminalContent(it, terminalStringsFor(language)) }
                     WindowType.REMOTE_DESKTOP -> RemoteDesktopContent()
+                    WindowType.PHONE_LINK -> PhoneLinkContent()
                 }
             }
         }

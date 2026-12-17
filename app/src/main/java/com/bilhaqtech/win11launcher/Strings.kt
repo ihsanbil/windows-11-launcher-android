@@ -113,6 +113,7 @@ data class Strings(
     val browser: String,
     val terminal: String,
     val remoteDesktop: String,
+    val phoneLink: String,
     val user: String,
     // Quick settings
     val nightLight: String,
@@ -391,6 +392,7 @@ val EnglishStrings = Strings(
     browser = "Portal",
     terminal = "Terminal",
     remoteDesktop = "Remote Desktop",
+    phoneLink = "Phone Link",
     user = "User",
     nightLight = "Night light",
     transparencyEffects = "Transparency effects",
@@ -663,6 +665,7 @@ val IndonesianStrings = Strings(
     browser = "Portal",
     terminal = "Terminal",
     remoteDesktop = "Remote Desktop",
+    phoneLink = "Phone Link",
     user = "Pengguna",
     nightLight = "Lampu malam",
     transparencyEffects = "Efek transparansi",

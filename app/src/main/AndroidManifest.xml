@@ -8,6 +8,8 @@
     <!-- Quick Settings: read Wi-Fi/network/Bluetooth state, Do Not Disturb, system brightness & rotation -->
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Phone Link: hearing other devices announce themselves on the Wi-Fi -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <!-- Built-in browser: web pages, and saving downloads on Android 9 and older -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- File Explorer (and browser downloads on old versions): the tablet's shared storage -->
