@@ -10,6 +10,7 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,7 +18,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.VolumeOff
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
+import androidx.compose.material.icons.outlined.DoNotDisturbOn
+import androidx.compose.material.icons.outlined.TouchApp
+import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material.icons.outlined.Alarm
 import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.Headphones
@@ -32,7 +37,9 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -45,6 +52,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -80,6 +88,14 @@ internal fun SoundPage() {
     val context = LocalContext.current
     val id = indonesian()
     val audio = remember { context.getSystemService(AudioManager::class.java) }
+    Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        val on = if (id) "Aktif" else "On"
+        val off = if (id) "Nonaktif" else "Off"
+        SystemSwitchTile(SystemSwitch.DO_NOT_DISTURB, Icons.Outlined.DoNotDisturbOn, if (id) "Jangan Ganggu" else "Do not disturb", on, off, Modifier.weight(1f))
+        SystemSwitchTile(SystemSwitch.TOUCH_SOUNDS, Icons.Outlined.TouchApp, if (id) "Suara sentuh" else "Touch sounds", on, off, Modifier.weight(1f))
+        SystemSwitchTile(SystemSwitch.TOUCH_VIBRATION, Icons.Outlined.Vibration, if (id) "Getar sentuh" else "Touch vibration", on, off, Modifier.weight(1f))
+    }
+    RingerModeRow()
     Text("Volume", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp, bottom = 4.dp))
     SettingsCard {
         VolumeLine(audio, AudioManager.STREAM_MUSIC, Icons.AutoMirrored.Outlined.VolumeUp, "Media", "volume_media")
@@ -88,7 +104,13 @@ internal fun SoundPage() {
         VolumeLine(audio, AudioManager.STREAM_ALARM, Icons.Outlined.Alarm, "Alarm", "volume_alarm")
     }
     Text("Output", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
-    val outputs = remember { audioOutputs(context) }
+    var outputs by remember { mutableStateOf(audioOutputs(context)) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(2000)
+            outputs = audioOutputs(context)
+        }
+    }
     SettingsCard {
         outputs.forEach { o ->
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -105,27 +127,43 @@ internal fun SoundPage() {
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             GuideButton(if (id) "Pilih output" else "Choose output", primary = true, tag = "sound_output_switcher") { openOutputSwitcher(context) }
-            GuideButton(if (id) "Pengaturan suara Android" else "Android sound settings", primary = false, tag = "sound_android") {
-                openSystemSettings(context, Settings.ACTION_SOUND_SETTINGS)
-            }
         }
     }
+    Text(if (id) "Nada" else "Sounds", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
+    RingtoneRows()
 }
 
 @Composable
 private fun VolumeLine(audio: AudioManager?, stream: Int, icon: ImageVector, label: String, tag: String) {
     val max = remember { audio?.getStreamMaxVolume(stream)?.coerceAtLeast(1) ?: 1 }
-    var value by remember { mutableFloatStateOf((audio?.getStreamVolume(stream) ?: 0).toFloat() / max) }
+    fun read() = (audio?.getStreamVolume(stream) ?: 0).toFloat() / max
+    var value by remember { mutableFloatStateOf(read()) }
+    var dragging by remember { mutableStateOf(false) }
+    // Follows the hardware keys and other apps
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1000)
+            if (!dragging) value = read()
+        }
+    }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+        Icon(
+            if (value == 0f) Icons.AutoMirrored.Outlined.VolumeOff else icon, contentDescription = null, tint = Color.White,
+            modifier = Modifier.size(18.dp).clickable {
+                runCatching { audio?.adjustStreamVolume(stream, AudioManager.ADJUST_TOGGLE_MUTE, 0) }
+                value = read()
+            }.testTag("${tag}_mute")
+        )
         Text(label, color = Color.White, fontSize = 13.sp, modifier = Modifier.padding(start = 12.dp).width(110.dp))
         Slider(
             value = value,
             onValueChange = { v ->
+                dragging = true
                 value = v
                 // Ring and notification volume are refused while Do Not Disturb holds them
                 runCatching { audio?.setStreamVolume(stream, (v * max).toInt(), 0) }
             },
+            onValueChangeFinished = { dragging = false },
             colors = SliderDefaults.colors(thumbColor = Appearance.accent, activeTrackColor = Appearance.accent),
             modifier = Modifier.weight(1f).testTag(tag)
         )

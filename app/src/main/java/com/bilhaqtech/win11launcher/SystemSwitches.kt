@@ -81,7 +81,25 @@ internal enum class SystemSwitch(val fallback: String) {
     LOCATION(Settings.ACTION_LOCATION_SOURCE_SETTINGS),
     AUTO_TIME(Settings.ACTION_DATE_SETTINGS),
     AUTO_TIME_ZONE(Settings.ACTION_DATE_SETTINGS),
-    CLOCK_24H(Settings.ACTION_DATE_SETTINGS);
+    CLOCK_24H(Settings.ACTION_DATE_SETTINGS),
+    AUTO_BRIGHTNESS(Settings.ACTION_DISPLAY_SETTINGS),
+    AUTO_ROTATE(Settings.ACTION_DISPLAY_SETTINGS),
+    DARK_MODE(Settings.ACTION_DISPLAY_SETTINGS),
+    DO_NOT_DISTURB(Settings.ACTION_SOUND_SETTINGS),
+    TOUCH_SOUNDS(Settings.ACTION_SOUND_SETTINGS),
+    TOUCH_VIBRATION(Settings.ACTION_SOUND_SETTINGS);
+
+    /** The public Settings.System key BDeck can write itself once it may modify system settings. */
+    val systemKey: String? get() = when (this) {
+        CLOCK_24H -> Settings.System.TIME_12_24
+        AUTO_BRIGHTNESS -> Settings.System.SCREEN_BRIGHTNESS_MODE
+        AUTO_ROTATE -> Settings.System.ACCELEROMETER_ROTATION
+        TOUCH_SOUNDS -> Settings.System.SOUND_EFFECTS_ENABLED
+        TOUCH_VIBRATION -> Settings.System.HAPTIC_FEEDBACK_ENABLED
+        else -> null
+    }
+
+    fun systemValue(on: Boolean): String = if (this == CLOCK_24H) (if (on) "24" else "12") else (if (on) "1" else "0")
 
     /** Whether this device has the hardware at all. */
     fun available(context: Context): Boolean = when (this) {
@@ -103,6 +121,13 @@ internal enum class SystemSwitch(val fallback: String) {
             AUTO_TIME -> Settings.Global.getInt(r, Settings.Global.AUTO_TIME, 1) == 1
             AUTO_TIME_ZONE -> Settings.Global.getInt(r, Settings.Global.AUTO_TIME_ZONE, 1) == 1
             CLOCK_24H -> android.text.format.DateFormat.is24HourFormat(context)
+            AUTO_BRIGHTNESS -> Settings.System.getInt(r, Settings.System.SCREEN_BRIGHTNESS_MODE, 0) == Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC
+            AUTO_ROTATE -> Settings.System.getInt(r, Settings.System.ACCELEROMETER_ROTATION, 0) == 1
+            DARK_MODE -> context.getSystemService(android.app.UiModeManager::class.java)?.nightMode == android.app.UiModeManager.MODE_NIGHT_YES
+            DO_NOT_DISTURB -> context.getSystemService(android.app.NotificationManager::class.java)
+                ?.currentInterruptionFilter.let { it != null && it != android.app.NotificationManager.INTERRUPTION_FILTER_ALL }
+            TOUCH_SOUNDS -> Settings.System.getInt(r, Settings.System.SOUND_EFFECTS_ENABLED, 1) == 1
+            TOUCH_VIBRATION -> Settings.System.getInt(r, Settings.System.HAPTIC_FEEDBACK_ENABLED, 1) == 1
         }
     }.getOrDefault(false)
 
@@ -115,8 +140,50 @@ internal enum class SystemSwitch(val fallback: String) {
         LOCATION -> "cmd location set-location-enabled $on"
         AUTO_TIME -> "settings put global auto_time ${if (on) 1 else 0}"
         AUTO_TIME_ZONE -> "settings put global auto_time_zone ${if (on) 1 else 0}"
-        CLOCK_24H -> "settings put system time_12_24 ${if (on) 24 else 12}"
+        DARK_MODE -> "cmd uimode night ${if (on) "yes" else "no"}"
+        DO_NOT_DISTURB -> "cmd notification set_dnd ${if (on) "priority" else "off"}"
+        else -> "settings put system $systemKey ${systemValue(on)}"
     }
+
+    /** Sets it without the shell where Android lets BDeck: system settings, and Do Not Disturb once BDeck has its access. */
+    fun writeDirect(context: Context, on: Boolean): Boolean = runCatching {
+        val key = systemKey
+        when {
+            key != null -> Settings.System.canWrite(context) && Settings.System.putString(context.contentResolver, key, systemValue(on))
+            this == DO_NOT_DISTURB -> {
+                val nm = context.getSystemService(android.app.NotificationManager::class.java)
+                nm.isNotificationPolicyAccessGranted.also {
+                    if (it) nm.setInterruptionFilter(
+                        if (on) android.app.NotificationManager.INTERRUPTION_FILTER_PRIORITY else android.app.NotificationManager.INTERRUPTION_FILTER_ALL
+                    )
+                }
+            }
+            else -> false
+        }
+    }.getOrDefault(false)
+}
+
+/** "Modify system settings": BDeck writes brightness, timeout and the like itself once it has it; Shizuku grants it silently. */
+internal object SystemWrite {
+    fun allowed(context: Context) = Settings.System.canWrite(context)
+
+    suspend fun ensure(context: Context): Boolean {
+        if (allowed(context)) return true
+        if (ShizukuShell.state.value == ShizukuShell.State.READY) ShizukuShell.run("appops set ${context.packageName} WRITE_SETTINGS allow")
+        return allowed(context)
+    }
+
+    /** Android's one-time page for the permission, when there is no Shizuku. */
+    fun ask(context: Context) {
+        runCatching {
+            context.startActivity(
+                Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, android.net.Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
+    }
+
+    fun putInt(context: Context, key: String, value: Int) =
+        runCatching { Settings.System.putInt(context.contentResolver, key, value) }.getOrDefault(false)
 }
 
 private fun shizukuNeeded(context: Context) =
@@ -143,7 +210,11 @@ internal fun rememberSystemSwitch(switch: SystemSwitch): Pair<Boolean, (Boolean)
             delay(1500)
         }
     }
-    return value to { on: Boolean ->
+    return value to set@{ on: Boolean ->
+        if (switch.writeDirect(context, on)) {
+            value = on
+            return@set
+        }
         if (ShizukuShell.state.value != ShizukuShell.State.READY) {
             android.widget.Toast.makeText(context, shizukuNeeded(context), android.widget.Toast.LENGTH_LONG).show()
             openSystemSettings(context, switch.fallback)

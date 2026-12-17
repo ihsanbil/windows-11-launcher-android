@@ -138,6 +138,33 @@ class WifiTest {
     compose.onNodeWithTag("settings_nav_accessibility").performClick()
     compose.waitForIdle()
     compose.onNodeWithTag("font_scale_1.15").assertExists()
+    compose.onNodeWithTag("settings_nav_system").performClick()
+    compose.waitForIdle()
+    compose.onNodeWithTag("settings_display").performClick()
+    compose.waitForIdle()
+    compose.onNodeWithTag("display_brightness").assertExists()
+    compose.onNodeWithTag("tile_dark_mode").assertExists()
+    compose.onNodeWithTag("timeout_60000").assertExists()
+    compose.onRoot().captureRoboImage(filePath = "build/screenshots/megapad11_settings_display.png")
+    compose.onNodeWithTag("settings_breadcrumb_parent").performClick()
+    compose.waitForIdle()
+    compose.onNodeWithTag("settings_sound").performClick()
+    compose.waitForIdle()
+    compose.onNodeWithTag("ringer_vibrate").assertExists()
+    compose.onNodeWithTag("tile_do_not_disturb").assertExists()
+    compose.onNodeWithTag("volume_media_mute").assertExists()
+    compose.onRoot().captureRoboImage(filePath = "build/screenshots/megapad11_settings_sound.png")
+  }
+
+  @Test fun brightness_slider_and_timeouts() {
+    assertEquals(255, sliderToBrightness(brightnessToSlider(255)))
+    assertEquals(1, sliderToBrightness(0f))
+    assertEquals(64, sliderToBrightness(brightnessToSlider(64)))
+    assertEquals("30 dtk", timeoutLabel(30_000, true))
+    assertEquals("2 min", timeoutLabel(120_000, false))
+    assertEquals("cmd uimode night yes", SystemSwitch.DARK_MODE.command(true))
+    assertEquals("settings put system accelerometer_rotation 0", SystemSwitch.AUTO_ROTATE.command(false))
+    assertEquals("settings put system time_12_24 24", SystemSwitch.CLOCK_24H.command(true))
   }
 
   @OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)

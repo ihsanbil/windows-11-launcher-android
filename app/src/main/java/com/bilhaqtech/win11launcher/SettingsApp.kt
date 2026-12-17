@@ -19,6 +19,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.ViewQuilt
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
+import androidx.compose.material.icons.outlined.ZoomIn
+import androidx.compose.material.icons.outlined.ScreenRotation
+import androidx.compose.material.icons.outlined.MonitorHeart
+import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.BrightnessAuto
 import androidx.compose.material.icons.outlined.ShoppingBag
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.RocketLaunch
@@ -125,7 +130,6 @@ internal class SettingsStrings(
     val power: String, val powerHint: String,
     val displayHint: String, val storageHint: String, val multitaskingHint: String, val aboutHint: String,
     val taskManager: String, val taskManagerHint: String,
-    val androidDisplay: String, val androidDisplayHint: String,
     val resolution: String, val scale: String, val refreshRate: String,
     val used: String, val free: String, val total: String, val manageStorage: String,
     val appWindows: String, val systemPanels: String,
@@ -197,7 +201,6 @@ private val EnglishSettingsStrings = SettingsStrings(
     multitaskingHint = "App windows, title bars, desktop panels",
     aboutHint = "Device specifications, rename PC, Windows specifications",
     taskManager = "Task Manager", taskManagerHint = "Memory, storage, CPU speed, network and battery live",
-    androidDisplay = "Brightness & display", androidDisplayHint = "Brightness, screen timeout, font size",
     resolution = "Display resolution", scale = "Scale", refreshRate = "Refresh rate",
     used = "Used", free = "Free", total = "Total", manageStorage = "Manage storage",
     appWindows = "App windows", systemPanels = "System panels",
@@ -286,7 +289,6 @@ private val IndonesianSettingsStrings = SettingsStrings(
     multitaskingHint = "Jendela aplikasi, title bar, panel desktop",
     aboutHint = "Spesifikasi perangkat, ganti nama PC, spesifikasi Windows",
     taskManager = "Task Manager", taskManagerHint = "Memori, penyimpanan, kecepatan CPU, jaringan dan baterai secara langsung",
-    androidDisplay = "Kecerahan & layar", androidDisplayHint = "Kecerahan, batas waktu layar, ukuran font",
     resolution = "Resolusi layar", scale = "Skala", refreshRate = "Kecepatan refresh",
     used = "Terpakai", free = "Kosong", total = "Total", manageStorage = "Kelola penyimpanan",
     appWindows = "Jendela aplikasi", systemPanels = "Panel sistem",
@@ -568,13 +570,13 @@ private fun SettingsHeader(category: SettingsCategory, sub: SettingsSub?, search
 // --- Building blocks ---
 
 @Composable
-private fun SectionLabel(text: String) {
+internal fun SectionLabel(text: String) {
     Text(text, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 14.dp, bottom = 4.dp))
 }
 
 /** A Windows 11 settings row: icon, title, description, and a control or a chevron. */
 @Composable
-private fun SettingsRow(
+internal fun SettingsRow(
     icon: ImageVector,
     title: String,
     subtitle: String? = null,
@@ -624,7 +626,7 @@ private fun SystemLink(icon: ImageVector, title: String, subtitle: String, actio
 }
 
 @Composable
-private fun TrailingText(text: String) {
+internal fun TrailingText(text: String) {
     Text(text, color = PageMuted, fontSize = 12.sp)
 }
 
@@ -650,7 +652,7 @@ private fun InfoCard(rows: List<Pair<String, String>>) {
 }
 
 @Composable
-private fun ChoiceChip(label: String, selected: Boolean, tag: String, onClick: () -> Unit) {
+internal fun ChoiceChip(label: String, selected: Boolean, tag: String, onClick: () -> Unit) {
     Text(
         label,
         color = if (selected) Color(0xFF0B1220) else Color.White,
@@ -760,13 +762,43 @@ private fun DisplayPage(s: SettingsStrings) {
     val refresh = remember {
         runCatching { (context.getSystemService(Context.WINDOW_SERVICE) as android.view.WindowManager).defaultDisplay.refreshRate }.getOrDefault(0f)
     }
+    val id = strings === IndonesianStrings
+    Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        SystemSwitchTile(SystemSwitch.AUTO_BRIGHTNESS, Icons.Outlined.BrightnessAuto, if (id) "Kecerahan otomatis" else "Auto brightness", s.on, s.off, Modifier.weight(1f))
+        SystemSwitchTile(SystemSwitch.AUTO_ROTATE, Icons.Outlined.ScreenRotation, if (id) "Putar otomatis" else "Auto-rotate", s.on, s.off, Modifier.weight(1f))
+        SystemSwitchTile(SystemSwitch.DARK_MODE, Icons.Outlined.DarkMode, if (id) "Tema gelap Android" else "Android dark theme", s.on, s.off, Modifier.weight(1f))
+    }
+    BrightnessCard()
     SectionLabel(strings.nightLight)
     NightLightSettings()
     SectionLabel(s.sub(SettingsSub.DISPLAY))
+    ScreenTimeoutRow()
     SettingsRow(Icons.Outlined.AspectRatio, s.resolution, null) { TrailingText("${metrics.widthPixels} x ${metrics.heightPixels}") }
-    SettingsRow(Icons.Outlined.ZoomIn, s.scale, null) { TrailingText("${(metrics.density * 100).toInt()}% (${metrics.densityDpi} dpi)") }
-    if (refresh > 0f) SettingsRow(Icons.Outlined.Speed, s.refreshRate, null) { TrailingText("${refresh.toInt()} Hz") }
-    SystemLink(Icons.Outlined.LightMode, s.androidDisplay, s.androidDisplayHint, Settings.ACTION_DISPLAY_SETTINGS)
+    DensityRow(s)
+    RefreshRateRow()
+    if (refresh > 0f) SettingsRow(Icons.Outlined.MonitorHeart, s.refreshRate, null) { TrailingText("${Math.round(refresh)} Hz") }
+}
+
+/** Display > Scale: Android's density, lower fits more like a PC. Needs Shizuku to change. */
+@Composable
+private fun DensityRow(s: SettingsStrings) {
+    val t = shizukuStrings()
+    val context = LocalContext.current
+    val metrics = context.resources.displayMetrics
+    val ready = ShizukuShell.state.collectAsState().value == ShizukuShell.State.READY
+    var physical by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(ready) { if (ready) physical = ShizukuShell.run("wm density")?.let(::parsePhysicalDensity) }
+    val current = metrics.densityDpi
+    val base = physical
+    SettingsRow(Icons.Outlined.ZoomIn, s.scale, if (base == null) "${(metrics.density * 100).toInt()}% ($current dpi)" else t.densityHint) {
+        if (base != null) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(t.densityDefault to base, t.densityRoomy to base * 85 / 100, t.densityRoomiest to base * 72 / 100).forEach { (label, dpi) ->
+                ChoiceChip("$label ($dpi)", current == dpi, "shizuku_density_$dpi") {
+                    ShizukuShell.launch(if (dpi == base) "wm density reset" else "wm density $dpi")
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -1156,7 +1188,7 @@ internal class ShizukuStrings(
     val unlocks: String, val unlockList: String,
     val freeform: String, val freeformHint: String, val apply: String, val freeformDone: String,
     val landscape: String, val landscapeHint: String,
-    val density: String, val densityHint: String, val densityDefault: String, val densityRoomy: String, val densityRoomiest: String,
+    val densityHint: String, val densityDefault: String, val densityRoomy: String, val densityRoomiest: String,
     val battery: String, val batteryHint: String, val batteryDone: String,
 )
 
@@ -1184,7 +1216,7 @@ private val EnglishShizukuStrings = ShizukuStrings(
     freeform = "Turn on app windows (freeform)", freeformHint = "Sets enable_freeform_support and force_resizable_activities. Restart the tablet once afterwards.",
     apply = "Apply", freeformDone = "Done. Restart the tablet to finish.",
     landscape = "Keep every app in landscape", landscapeHint = "Apps that lock themselves to portrait follow the desktop instead. Resets when the tablet restarts.",
-    density = "Display density (DPI)", densityHint = "A lower density fits more on screen, like a PC. Default puts it back.",
+    densityHint = "A lower density fits more on screen, like a PC. Default puts it back.",
     densityDefault = "Default", densityRoomy = "Roomy", densityRoomiest = "Roomiest",
     battery = "Keep the desktop running", batteryHint = "Leaves the desktop out of battery optimization so Android does not stop it.",
     batteryDone = "The desktop is no longer battery optimized.",
@@ -1214,7 +1246,7 @@ private val IndonesianShizukuStrings = ShizukuStrings(
     freeform = "Aktifkan jendela aplikasi (freeform)", freeformHint = "Mengatur enable_freeform_support dan force_resizable_activities. Restart tablet sekali setelahnya.",
     apply = "Terapkan", freeformDone = "Selesai. Restart tablet untuk menuntaskan.",
     landscape = "Paksa semua aplikasi landscape", landscapeHint = "Aplikasi yang terkunci potret ikut orientasi desktop. Kembali normal setelah tablet restart.",
-    density = "Kepadatan layar (DPI)", densityHint = "Kepadatan lebih rendah memuat lebih banyak di layar, seperti PC. Default mengembalikannya.",
+    densityHint = "Kepadatan lebih rendah memuat lebih banyak di layar, seperti PC. Default mengembalikannya.",
     densityDefault = "Default", densityRoomy = "Lega", densityRoomiest = "Paling lega",
     battery = "Biarkan desktop tetap berjalan", batteryHint = "Mengecualikan desktop dari optimasi baterai agar Android tidak menghentikannya.",
     batteryDone = "Desktop tidak lagi dioptimasi baterai.",
@@ -1285,20 +1317,6 @@ private fun ShizukuPage() {
             colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = Appearance.accent, checkedThumbColor = Color(0xFF0B1220)),
             modifier = Modifier.testTag("shizuku_landscape")
         )
-    }
-    var physical by remember { mutableStateOf<Int?>(null) }
-    LaunchedEffect(Unit) { physical = ShizukuShell.run("wm density")?.let(::parsePhysicalDensity) }
-    val current = context.resources.displayMetrics.densityDpi
-    physical?.let { base ->
-        SettingsRow(Icons.Outlined.ZoomOut, t.density, t.densityHint) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(t.densityDefault to base, t.densityRoomy to base * 85 / 100, t.densityRoomiest to base * 72 / 100).forEach { (label, dpi) ->
-                    ChoiceChip("$label ($dpi)", current == dpi, "shizuku_density_$dpi") {
-                        ShizukuShell.launch(if (dpi == base) "wm density reset" else "wm density $dpi")
-                    }
-                }
-            }
-        }
     }
     SectionLabel(s.power)
     SettingsRow(Icons.Outlined.BatterySaver, t.battery, t.batteryHint) {
