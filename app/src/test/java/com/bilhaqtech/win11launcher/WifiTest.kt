@@ -1,0 +1,108 @@
+package com.bilhaqtech.win11launcher
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
+import com.bilhaqtech.win11launcher.ui.theme.Win11Theme
+import com.github.takahirom.roborazzi.captureRoboImage
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [36], qualifiers = "w1333dp-h800dp-land-hdpi")
+class WifiTest {
+  @get:Rule val compose = createComposeRule()
+
+  @Test fun reads_android_wifi_command_output() {
+    val scan = """
+          BSSID              Frequency      RSSI           Age(sec)     SSID                                 Flags
+      aa:bb:cc:dd:ee:01       5180        -48          1.204    Rumah 5G                             [WPA2-PSK-CCMP][RSN-PSK-CCMP][ESS]
+      aa:bb:cc:dd:ee:02       2437        -71          1.204    Rumah 5G                             [WPA2-PSK-CCMP][RSN-PSK-CCMP][ESS]
+      aa:bb:cc:dd:ee:03       2412        -80          2.010    Kafe Gratis                          [ESS]
+      aa:bb:cc:dd:ee:04       5745        -60          0.500    Kantor                               [RSN-SAE-CCMP][ESS]
+      aa:bb:cc:dd:ee:05       5745        -60          0.500                                         [RSN-PSK-CCMP][ESS]
+    """.trimIndent()
+    val nets = parseScanResults(scan)
+    assertEquals(listOf("Rumah 5G", "Kantor", "Kafe Gratis"), nets.map { it.ssid })
+    assertEquals(-48, nets[0].rssi)
+    assertEquals(listOf("wpa2", "wpa3", "open"), nets.map { it.security })
+    assertEquals(4, signalLevel(-48))
+    assertEquals(1, signalLevel(-80))
+
+    val saved = parseSavedNetworks("Network Id      SSID                         Security type\n0            Rumah 5G                         wpa2\n3            Kantor                           wpa3\n")
+    assertEquals(listOf(SavedWifi(0, "Rumah 5G", "wpa2"), SavedWifi(3, "Kantor", "wpa3")), saved)
+
+    val status = "Wifi is enabled\nWifi scanning is always available\n==== Primary ClientModeManager instance ====\nWifi is connected to \"Rumah 5G\"\nWifiInfo: SSID: \"Rumah 5G\""
+    assertEquals(true, parseWifiEnabled(status))
+    assertEquals("Rumah 5G", parseConnectedSsid(status))
+    assertEquals(false, parseWifiEnabled("Wifi is disabled"))
+    assertNull(parseConnectedSsid("Wifi is enabled\nWifi is not connected"))
+
+    assertEquals("cmd wifi connect-network 'Rumah 5G' wpa2 'it'\\''s secret'", wifiConnectCommand("Rumah 5G", "wpa2", "it's secret"))
+    assertEquals("cmd wifi connect-network 'Kafe' open", wifiConnectCommand("Kafe", "open", null))
+  }
+
+  @Test fun wifi_page_lists_networks_and_asks_for_a_password() {
+    val state = WifiState(
+      enabled = true, connected = "Rumah 5G",
+      networks = listOf(WifiNetwork("Rumah 5G", -48, 5180, "wpa2"), WifiNetwork("Kantor", -63, 5745, "wpa3"), WifiNetwork("Kafe Gratis", -80, 2412, "open")),
+      saved = listOf(SavedWifi(0, "Rumah 5G", "wpa2"), SavedWifi(4, "Rumah Nenek", "wpa2")),
+    )
+    var connected: Pair<String, String?>? = null
+    compose.setContent {
+      Win11Theme {
+        CompositionLocalProvider(LocalStrings provides IndonesianStrings) {
+          Column(Modifier.background(Color(0xFF1C1C1C)).padding(16.dp)) {
+            WifiPageContent(
+              state, ready = true, scanning = false, busy = null, failed = null, storedPassword = { null },
+              onToggle = {}, onRescan = {}, onConnect = { n, p -> connected = n.ssid to p }, onForget = {}, openShizuku = {}, openAdvanced = {},
+            )
+          }
+        }
+      }
+    }
+    compose.onNodeWithTag("wifi_toggle").assertExists()
+    compose.onNodeWithTag("wifi_forget_Rumah Nenek").assertExists()
+    compose.onNodeWithTag("wifi_net_Kantor").performClick()
+    compose.waitForIdle()
+    compose.onNodeWithTag("wifi_password").assertExists()
+    compose.onRoot().captureRoboImage(filePath = "build/screenshots/megapad11_wifi.png")
+    // Too short a password does nothing
+    compose.onNodeWithTag("wifi_connect").performClick()
+    assertNull(connected)
+    compose.onNodeWithTag("wifi_net_Kafe Gratis").performClick()
+    compose.waitForIdle()
+    assertFalse(connected != null)
+    assertTrue(wifiSecurity("[WPA2-EAP-CCMP][ESS]") == "eap")
+  }
+
+  @Test fun without_shizuku_it_explains_and_offers_the_android_panel() {
+    compose.setContent {
+      Win11Theme {
+        Column(Modifier.background(Color(0xFF1C1C1C)).padding(16.dp)) {
+          WifiPageContent(null, ready = false, scanning = false, busy = null, failed = null, storedPassword = { null },
+            onToggle = {}, onRescan = {}, onConnect = { _, _ -> }, onForget = {}, openShizuku = {}, openAdvanced = {})
+        }
+      }
+    }
+    compose.onNodeWithTag("wifi_setup_shizuku").assertExists()
+    compose.onNodeWithTag("wifi_panel").assertExists()
+  }
+}

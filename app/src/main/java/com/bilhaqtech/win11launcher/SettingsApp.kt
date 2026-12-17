@@ -79,6 +79,7 @@ internal enum class SettingsSub(val category: SettingsCategory) {
     STARTUP(SettingsCategory.APPS),
     COMPANIONS(SettingsCategory.APPS),
     STORE(SettingsCategory.APPS),
+    WIFI(SettingsCategory.NETWORK),
 }
 
 /** One searchable setting: where "Find a setting" takes the user. */
@@ -162,6 +163,7 @@ private val EnglishSettingsStrings = SettingsStrings(
             SettingsSub.STARTUP -> "Startup"
             SettingsSub.COMPANIONS -> "Linux and Windows apps"
             SettingsSub.STORE -> STORE_TITLE
+            SettingsSub.WIFI -> "Wi-Fi"
         }
     },
     localAccount = "Local account",
@@ -250,6 +252,7 @@ private val IndonesianSettingsStrings = SettingsStrings(
             SettingsSub.STARTUP -> "Startup"
             SettingsSub.COMPANIONS -> "Aplikasi Linux dan Windows"
             SettingsSub.STORE -> STORE_TITLE
+            SettingsSub.WIFI -> "Wi-Fi"
         }
     },
     localAccount = "Akun lokal",
@@ -360,7 +363,7 @@ fun SettingsWindowContent(
                         null -> when (category) {
                             SettingsCategory.SYSTEM -> SystemPage(s, wallpaperTheme) { sub = it }
                             SettingsCategory.DEVICES -> DevicesPage(s)
-                            SettingsCategory.NETWORK -> NetworkPage(s)
+                            SettingsCategory.NETWORK -> NetworkPage(s) { sub = it }
                             SettingsCategory.PERSONALIZATION ->
                                 PersonalizationPage(s, wallpaperTheme, onWallpaperChange, iconSize, onIconSizeChange) { sub = it }
                             SettingsCategory.APPS -> AppsPage(s) { sub = it }
@@ -386,6 +389,7 @@ fun SettingsWindowContent(
                         SettingsSub.STARTUP -> StartupAppsPage()
                         SettingsSub.COMPANIONS -> CompanionAppsPage()
                         SettingsSub.STORE -> StoreSettingsPage()
+                        SettingsSub.WIFI -> WifiSettingsPage { sub = SettingsSub.SHIZUKU }
                     }
                 }
             }
@@ -851,7 +855,7 @@ private fun DevicesPage(s: SettingsStrings) {
 }
 
 @Composable
-private fun NetworkPage(s: SettingsStrings) {
+private fun NetworkPage(s: SettingsStrings, open: (SettingsSub) -> Unit) {
     val context = LocalContext.current
     val (online, kind) = rememberPolled(2000) { networkLabel(context, s) }
     Row(
@@ -868,7 +872,7 @@ private fun NetworkPage(s: SettingsStrings) {
             Text(if (online) s.connected else s.notConnected, color = PageMuted, fontSize = 12.sp)
         }
     }
-    SystemLink(Icons.Outlined.Wifi, s.wifi, s.wifiHint, Settings.ACTION_WIFI_SETTINGS)
+    SettingsRow(Icons.Outlined.Wifi, s.wifi, s.wifiHint, tag = "settings_wifi", onClick = { open(SettingsSub.WIFI) })
     SystemLink(Icons.Outlined.SignalCellularAlt, s.mobile, s.mobileHint, Settings.ACTION_WIRELESS_SETTINGS)
     SystemLink(Icons.Outlined.VpnKey, s.vpn, s.vpnHint, Settings.ACTION_VPN_SETTINGS)
     SystemLink(Icons.Outlined.AirplanemodeActive, s.airplane, s.airplaneHint, Settings.ACTION_AIRPLANE_MODE_SETTINGS)
@@ -1062,7 +1066,7 @@ private fun settingsIndex(s: SettingsStrings): List<SettingsEntry> {
         SettingsEntry(s.deviceSpecs, sys, SettingsSub.ABOUT),
         SettingsEntry(s.bluetooth, SettingsCategory.DEVICES), SettingsEntry(s.keyboard, SettingsCategory.DEVICES),
         SettingsEntry(s.cast, SettingsCategory.DEVICES), SettingsEntry(s.printers, SettingsCategory.DEVICES),
-        SettingsEntry(s.wifi, SettingsCategory.NETWORK), SettingsEntry(s.vpn, SettingsCategory.NETWORK),
+        SettingsEntry(s.wifi, SettingsCategory.NETWORK, SettingsSub.WIFI), SettingsEntry(s.vpn, SettingsCategory.NETWORK),
         SettingsEntry(s.airplane, SettingsCategory.NETWORK), SettingsEntry(s.mobile, SettingsCategory.NETWORK),
         SettingsEntry(s.background, SettingsCategory.PERSONALIZATION), SettingsEntry(strings.wallpaper, SettingsCategory.PERSONALIZATION),
         SettingsEntry(s.sub(SettingsSub.COLORS), SettingsCategory.PERSONALIZATION, SettingsSub.COLORS),
