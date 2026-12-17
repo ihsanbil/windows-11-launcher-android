@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Rect
 import android.os.Build
+import android.os.Bundle
 import android.provider.Settings
 
 /**
@@ -63,8 +64,15 @@ object WindowMode {
      */
     fun start(context: Context, intent: Intent, forceWindow: Boolean = false): Boolean {
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val options = launchOptions(context, forceWindow) ?: return runCatching { context.startActivity(intent) }.isSuccess
+        return runCatching { context.startActivity(intent, options) }.isSuccess ||
+            runCatching { context.startActivity(intent) }.isSuccess
+    }
+
+    /** Freeform options for the next app window (cascaded), or null when apps open full screen. */
+    fun launchOptions(context: Context, forceWindow: Boolean = false): Bundle? {
         val windowed = forceWindow || (isOpenInWindowsEnabled(context) && status(context).ready)
-        if (!windowed) return runCatching { context.startActivity(intent) }.isSuccess
+        if (!windowed) return null
         val metrics = context.resources.displayMetrics
         val bounds = cascadeBounds(
             screenWidth = metrics.widthPixels,
@@ -73,9 +81,7 @@ object WindowMode {
             index = launchCount++,
             step = (32 * metrics.density).toInt(),
         )
-        val options = freeformOptions(bounds)
-        return runCatching { context.startActivity(intent, options.toBundle()) }.isSuccess ||
-            runCatching { context.startActivity(intent) }.isSuccess
+        return freeformOptions(bounds).toBundle()
     }
 
     fun freeformOptions(bounds: Rect?): ActivityOptions {

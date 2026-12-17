@@ -480,6 +480,7 @@ fun AppContextMenu(
         onDismissRequest = onDismiss,
         modifier = Modifier.background(Color(0xFF263048))
     ) {
+        JumpListEntries(app.packageName, onDismiss)
         MenuEntry(
             if (isPinnedStart) strings.unpinFromStart else strings.pinToStart, onDismiss,
             icon = Icons.Outlined.PushPin, tag = "app_menu_pin_start"

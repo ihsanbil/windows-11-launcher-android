@@ -269,6 +269,7 @@ private fun AppTaskbarButton(
             onDismissRequest = { menu = false },
             modifier = Modifier.background(Color(0xFF263048))
         ) {
+            JumpListEntries(app.packageName) { menu = false }
             MenuEntry(app.label, { menu = false }, action = onClick)
             MenuEntry(
                 if (pinned) strings.unpinFromTaskbar else strings.pinToTaskbar, { menu = false },
