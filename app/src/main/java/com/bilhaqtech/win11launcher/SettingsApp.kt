@@ -24,6 +24,7 @@ import androidx.compose.material.icons.outlined.ScreenRotation
 import androidx.compose.material.icons.outlined.MonitorHeart
 import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.BrightnessAuto
+import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.ShoppingBag
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material.icons.outlined.RocketLaunch
@@ -735,6 +736,12 @@ private fun SystemPage(s: SettingsStrings, wallpaper: WallpaperTheme, onRename: 
         Icons.Outlined.Insights, s.taskManager, s.taskManagerHint, tag = "settings_task_manager",
         onClick = { Shortcuts.events.tryEmit(DesktopShortcut.TASK_MANAGER) }
     )
+    val setupDone = rememberPolled(2000) { SetupWizardState.allDone(context) }
+    SettingsRow(
+        Icons.Outlined.Checklist, if (LocalStrings.current === IndonesianStrings) "Penyiapan BDeck" else "BDeck setup",
+        if (LocalStrings.current === IndonesianStrings) "Izin yang dibutuhkan, tutorial, dan tur singkat" else "Permissions it needs, tutorials and a short tour",
+        tag = "settings_setup", onClick = { SetupWizardState.open.value = true }
+    ) { StatusChip(setupDone, s) }
     val shizuku by ShizukuShell.state.collectAsState()
     SettingsRow(
         Icons.Outlined.DeveloperMode, "Shizuku", shizukuStrings().rowHint, tag = "settings_shizuku",

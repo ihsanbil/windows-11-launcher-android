@@ -224,6 +224,8 @@ internal fun readBigFiles(context: Context, limit: Int = 8): List<BigFile> = run
 
 /** Every app's size (app, data and cache), biggest first. Needs usage access. */
 internal fun readAppSizes(context: Context): List<AppSize> = runCatching {
+    // Per-app sizes arrived in Android 8
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return emptyList()
     val stats = context.getSystemService(StorageStatsManager::class.java)
     val pm = context.packageManager
     pm.getInstalledApplications(0).mapNotNull { info ->

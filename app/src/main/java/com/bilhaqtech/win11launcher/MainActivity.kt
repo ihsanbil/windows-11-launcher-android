@@ -1843,6 +1843,16 @@ fun Windows11SimulatorApp() {
                 onCancel = if (userName == null) null else ({ renamingUser = false })
             )
         }
+        // Setup comes right after the name, on every start until every permission is on
+        val setupRequested by SetupWizardState.open.collectAsState()
+        var setupNeeded by remember { mutableStateOf(android.os.Build.FINGERPRINT != "robolectric" && !SetupWizardState.allDone(context)) }
+        if (!firstStart && (setupNeeded || setupRequested) && !isShuttingDown) {
+            val close = {
+                setupNeeded = false
+                SetupWizardState.open.value = false
+            }
+            SetupWizard(onFinish = close, onSkip = close)
+        }
 
         pendingClose?.let { id ->
             val w = openWindows.firstOrNull { it.id == id }
