@@ -2684,6 +2684,21 @@ fun SettingsWindowContent(
             }
         }
 
+        // Title bar bugs: what the accessibility service saw, so it can be pasted into a report
+        AppWindows.lastReport?.let { report ->
+            val clipboard = LocalClipboardManager.current
+            val indonesian = strings === IndonesianStrings
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    if (indonesian) "Info jendela terakhir yang diberi title bar, untuk laporan bug" else "Last window given a title bar, for bug reports",
+                    color = Color(0xFF8FA0B2), fontSize = 11.sp, modifier = Modifier.weight(1f)
+                )
+                GuideButton(if (indonesian) "Salin info jendela" else "Copy window info", primary = false, tag = "copy_window_report") {
+                    clipboard.setText(AnnotatedString(report))
+                }
+            }
+        }
+
         // Default home app
         Text(strings.defaultLauncher, color = Appearance.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
         Text(strings.defaultLauncherHint, color = Color(0xFF8FA0B2), fontSize = 11.sp)

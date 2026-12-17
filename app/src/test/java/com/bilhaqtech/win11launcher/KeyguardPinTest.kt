@@ -50,6 +50,11 @@ class KeyguardPinTest {
     rule.onNodeWithTag("lock_pin_field").performTextInput("2468")
     rule.onNodeWithTag("lock_pin_submit").performClick()
     assertEquals("2468", entered)
+
+    // Without any keyboard: the number pad on the screen
+    listOf("1", "9", "9", "<", "0").forEach { rule.onNodeWithTag("lock_pin_key_$it").performClick() }
+    rule.onNodeWithTag("lock_pin_submit").performClick()
+    assertEquals("190", entered)
     rule.onNodeWithTag("lock_sign_in_options").performClick()
     assertEquals(1, options)
   }

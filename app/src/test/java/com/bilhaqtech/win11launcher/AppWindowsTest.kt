@@ -234,11 +234,4 @@ class AppWindowsTest {
     assertFalse(isPopupTitle("Claude"))
     assertFalse(isPopupTitle(null))
   }
-
-  @Test
-  fun only_the_empty_keyboard_strip_counts_as_a_strip() {
-    assertTrue(HardwareKeyboardGuard.isKeyboardStrip(110, 1200))
-    assertFalse(HardwareKeyboardGuard.isKeyboardStrip(480, 1200))
-    assertFalse(HardwareKeyboardGuard.isKeyboardStrip(0, 1200))
-  }
 }

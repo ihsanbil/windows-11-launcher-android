@@ -80,8 +80,6 @@ class HardwareKeyboardGuard(private val activity: Activity) : InputManager.Input
     override fun onInputDeviceChanged(deviceId: Int) = refresh()
 
     companion object {
-        /** The keyboard window is only Android's small strip, not a keyboard one can type on. */
-        fun isKeyboardStrip(height: Int, screenHeight: Int): Boolean = height in 1..(screenHeight * 0.15f).toInt()
 
         private val _connected = MutableStateFlow(false)
 

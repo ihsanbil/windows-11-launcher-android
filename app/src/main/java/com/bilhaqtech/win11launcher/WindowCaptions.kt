@@ -54,6 +54,10 @@ object AppWindows {
     /** Apps opened this session that were not closed: shown on the taskbar, also while minimized. */
     val running: StateFlow<List<String>> = _running
 
+    /** The windows the service saw the last time it put a title bar on a window that is not full screen. */
+    @Volatile
+    var lastReport: String? = null
+
     internal fun update(windows: List<AppWindowInfo>) {
         _visible.value = windows
         val known = _running.value
@@ -271,6 +275,7 @@ class WindowCaptionController(private val service: AccessibilityService) {
         }
         val apps = captionedWindows(candidates, fullscreenPackages).filter { it.packageName.isNotEmpty() }
         val merged = mergeAppPanes(apps, dw, dh)
+        if (merged.any { !it.fullscreen }) AppWindows.lastReport = windowReport(all, dw, dh, merged)
         AppWindows.update(merged)
         AppWindows.pruneExited(service)
         taskbar.update(merged, imeShown)
@@ -284,6 +289,19 @@ class WindowCaptionController(private val service: AccessibilityService) {
         // Apps that quit on their own may not send a last window event: look again while a bar is up
         handler.removeCallbacks(recheck)
         if (captions.isNotEmpty()) handler.postDelayed(recheck, 1500)
+    }
+
+    /** What the service saw when it gave a window a title bar, for bug reports (Settings, copy). */
+    private fun windowReport(all: List<AccessibilityWindowInfo>, dw: Int, dh: Int, captioned: List<AppWindowInfo>): String = buildString {
+        appendLine("Display ${dw}x$dh, captioned ${captioned.map { "${it.windowId}:${it.packageName}" }}")
+        all.sortedByDescending { it.layer }.forEach { w ->
+            val b = Rect().also { w.getBoundsInScreen(it) }
+            val pkg = runCatching { w.root?.packageName }.getOrNull() ?: "(unreadable)"
+            appendLine(
+                "#${w.id} type=${w.type} layer=${w.layer} $pkg title=\"${w.title}\" $b " +
+                    "focused=${w.isFocused} active=${w.isActive} parent=${runCatching { w.parent?.id }.getOrNull()}"
+            )
+        }
     }
 
     private fun toAppWindow(w: AccessibilityWindowInfo, dw: Int, dh: Int): AppWindowInfo? {

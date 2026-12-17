@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -208,7 +209,9 @@ fun Modifier.acrylic(tint: Color, active: Boolean = true, blurRadius: Float = 90
         layer.record {
             translate(-origin.x, -origin.y) { drawWallpaper(backdrop.theme, backdrop.size.width, backdrop.size.height, backdrop.photo) }
         }
-        drawLayer(layer)
+        // The blur reaches past the layer's edges: keep it on the surface, or the wallpaper paints over
+        // whatever is next to it (it covered the windows above the taskbar)
+        clipRect { drawLayer(layer) }
         drawRect(tint)
     }
 }

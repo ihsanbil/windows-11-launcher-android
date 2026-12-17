@@ -13,8 +13,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
-import android.graphics.Rect
-import android.hardware.input.InputManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
@@ -22,7 +20,6 @@ import android.os.IBinder
 import android.provider.Settings
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
-import android.view.accessibility.AccessibilityWindowInfo
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -55,6 +52,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.automirrored.outlined.Backspace
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -358,6 +356,7 @@ private fun PinBox(onPin: (String) -> Unit) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     val submit = { if (pin.isNotEmpty()) { onPin(pin); pin = "" } }
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
     Row(
         modifier = Modifier.width(260.dp).clip(RoundedCornerShape(4.dp)).background(Color(0x66000000))
             .border(1.dp, Color(0x55FFFFFF), RoundedCornerShape(4.dp)),
@@ -382,6 +381,34 @@ private fun PinBox(onPin: (String) -> Unit) {
             contentAlignment = Alignment.Center
         ) {
             Icon(Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+        }
+    }
+    // A number pad on the screen: the PIN never depends on the keyboard app showing up
+    PinPad(onDigit = { pin += it }, onBackspace = { pin = pin.dropLast(1) })
+    }
+}
+
+@Composable
+private fun PinPad(onDigit: (Char) -> Unit, onBackspace: () -> Unit) {
+    val rows = listOf("123", "456", "789", "<0")
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        rows.forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { key ->
+                    Box(
+                        Modifier.size(72.dp, 48.dp).clip(RoundedCornerShape(6.dp)).background(Color(0x33FFFFFF))
+                            .clickable { if (key == '<') onBackspace() else onDigit(key) }
+                            .testTag("lock_pin_key_$key"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (key == '<') {
+                            Icon(Icons.AutoMirrored.Outlined.Backspace, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                        } else {
+                            Text(key.toString(), color = Color.White, fontSize = 20.sp)
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -530,45 +557,13 @@ class WinPowerService : AccessibilityService() {
         instance = this
         captions.onWindowsChanged()
         NightLight.onServiceConnected(this)
-        setStripHidden(false)
-        getSystemService(InputManager::class.java)?.registerInputDeviceListener(keyboards, null)
+        // Earlier versions could leave the on-screen keyboard switched off for every app, and Android
+        // keeps that setting: always hand the keyboard back to Android
+        runCatching { softKeyboardController.showMode = SHOW_MODE_AUTO }
     }
 
-    private var stripHidden = false
-
-    /**
-     * With a hardware keyboard Android leaves an empty keyboard strip (the black bar with the hide
-     * and switch-keyboard buttons) at the bottom of other apps. Once that strip shows up, the
-     * keyboard app itself is telling us a hardware keyboard is in use, so the on-screen keyboard
-     * stays put away until that keyboard is gone. A full on-screen keyboard is never hidden, and the
-     * mode is set once, not toggled: switching back makes Android show the strip again.
-     */
-    private fun updateKeyboardStrip() {
-        if (stripHidden) {
-            if (!HardwareKeyboardGuard.isPhysicalKeyboardConnected(this)) setStripHidden(false)
-            return
-        }
-        val ime = runCatching { windows }.getOrNull().orEmpty()
-            .firstOrNull { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD } ?: return
-        val bounds = Rect().also { ime.getBoundsInScreen(it) }
-        if (!HardwareKeyboardGuard.isKeyboardStrip(bounds.height(), resources.displayMetrics.heightPixels)) return
-        if (HardwareKeyboardGuard.isPhysicalKeyboardConnected(this)) setStripHidden(true)
-    }
-
-    private fun setStripHidden(hidden: Boolean) {
-        stripHidden = hidden
-        runCatching { softKeyboardController.showMode = if (hidden) SHOW_MODE_HIDDEN else SHOW_MODE_AUTO }
-    }
-
-    private val keyboards = object : InputManager.InputDeviceListener {
-        override fun onInputDeviceAdded(deviceId: Int) = Unit
-        override fun onInputDeviceRemoved(deviceId: Int) = updateKeyboardStrip()
-        override fun onInputDeviceChanged(deviceId: Int) = updateKeyboardStrip()
-    }
 
     override fun onUnbind(intent: Intent?): Boolean {
-        getSystemService(InputManager::class.java)?.unregisterInputDeviceListener(keyboards)
-        setStripHidden(false)
         if (::captions.isInitialized) captions.destroy()
         instance = null
         NightLight.onServiceGone()
@@ -581,7 +576,6 @@ class WinPowerService : AccessibilityService() {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
                 if (::captions.isInitialized) captions.onWindowsChanged()
                 ShadeGuard.onEvent(this, event)
-                updateKeyboardStrip()
             }
         }
     }
