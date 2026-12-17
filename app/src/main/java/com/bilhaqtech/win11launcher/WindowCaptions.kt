@@ -277,6 +277,7 @@ class WindowCaptionController(private val service: AccessibilityService) {
         val merged = mergeAppPanes(apps, dw, dh)
         if (merged.any { !it.fullscreen }) AppWindows.lastReport = windowReport(all, dw, dh, merged)
         AppWindows.update(merged)
+        merged.filter { !it.fullscreen }.forEach { WindowBoundsStore.remember(service, it.packageName, it.bounds) }
         AppWindows.pruneExited(service)
         taskbar.update(merged, imeShown)
         val ids = merged.map { it.windowId }.toSet()
@@ -451,10 +452,37 @@ class WindowCaptionController(private val service: AccessibilityService) {
         override fun onMaximize() = toggleMaximize(c.info)
         override fun onClose() = closeWindow(c.info)
         override fun onInteraction() { if (c.info.fullscreen) scheduleHide(c) }
-        override fun onDrag(fromX: Float, fromY: Float, toX: Float, toY: Float) = moveWindow(c, fromX, fromY, toX, toY)
+        override fun onDrag(fromX: Float, fromY: Float, toX: Float, toY: Float) {
+            // Dropped on an edge: snap there, as on Windows (needs Shizuku to set the bounds)
+            val target = snapTargetForDrop(toX, toY, displaySize().first, 24 * density)
+            if (target != null && AppTasks.snap(service, c.info.packageName, target)) {
+                handler.postDelayed({ onWindowsChanged() }, 600)
+                return
+            }
+            moveWindow(c, fromX, fromY, toX, toY)
+        }
     }
 
     private fun toggleMaximize(info: AppWindowInfo) {
+        // With Shizuku: fill the space above the taskbar, and back to the last size the window had
+        if (ShizukuShell.isReady) {
+            val (dw, dh) = displaySize()
+            val restore = WindowBoundsStore.recall(service, info.packageName, dw, dh)
+            val started = if (info.fullscreen && restore != null) AppTasks.resize(info.packageName, restore) { ok -> afterResize(info, ok) }
+            else if (!info.fullscreen) AppTasks.resize(
+                info.packageName, snapBounds(SnapTarget.MAXIMIZE, dw, dh, (TaskbarHeight.value * density).toInt())
+            ) { ok -> afterResize(info, ok) }
+            else false
+            if (started) return
+        }
+        toggleMaximizeWithoutShell(info)
+    }
+
+    private fun afterResize(info: AppWindowInfo, ok: Boolean) {
+        if (ok) handler.postDelayed({ onWindowsChanged() }, 400) else toggleMaximizeWithoutShell(info)
+    }
+
+    private fun toggleMaximizeWithoutShell(info: AppWindowInfo) {
         if (clickSystemButton(info, SystemCaptionButton.MAXIMIZE)) return
         // No system button: re-open the app in the other mode
         val launch = service.packageManager.getLaunchIntentForPackage(info.packageName) ?: return

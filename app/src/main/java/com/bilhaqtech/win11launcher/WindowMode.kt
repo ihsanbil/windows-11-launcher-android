@@ -64,17 +64,20 @@ object WindowMode {
      */
     fun start(context: Context, intent: Intent, forceWindow: Boolean = false): Boolean {
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        val options = launchOptions(context, forceWindow) ?: return runCatching { context.startActivity(intent) }.isSuccess
+        val pkg = intent.component?.packageName ?: intent.`package`
+        val options = launchOptions(context, forceWindow, pkg) ?: return runCatching { context.startActivity(intent) }.isSuccess
         return runCatching { context.startActivity(intent, options) }.isSuccess ||
             runCatching { context.startActivity(intent) }.isSuccess
     }
 
     /** Freeform options for the next app window (cascaded), or null when apps open full screen. */
-    fun launchOptions(context: Context, forceWindow: Boolean = false): Bundle? {
+    fun launchOptions(context: Context, forceWindow: Boolean = false, packageName: String? = null): Bundle? {
         val windowed = forceWindow || (isOpenInWindowsEnabled(context) && status(context).ready)
         if (!windowed) return null
         val metrics = context.resources.displayMetrics
-        val bounds = cascadeBounds(
+        // Reopen where it was last time, like Windows; a new app cascades
+        val remembered = packageName?.let { WindowBoundsStore.recall(context, it, metrics.widthPixels, metrics.heightPixels) }
+        val bounds = remembered ?: cascadeBounds(
             screenWidth = metrics.widthPixels,
             screenHeight = metrics.heightPixels,
             reservedBottom = (TaskbarHeight.value * metrics.density).toInt(),

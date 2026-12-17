@@ -143,8 +143,15 @@ object Shortcuts {
                 if (app != null) AppWindows.close(app.packageName) else events.tryEmit(shortcut)
             }
             DesktopShortcut.SNAP_LEFT, DesktopShortcut.SNAP_RIGHT, DesktopShortcut.SNAP_UP, DesktopShortcut.SNAP_DOWN -> {
-                // Only the desktop's own windows snap; an Android app in front keeps its place
-                if (AppWindows.visible.value.none { it.focused }) toDesktop(context, shortcut)
+                // The desktop's own windows snap there; an Android app in front snaps through Shizuku
+                val app = AppWindows.visible.value.firstOrNull { it.focused }
+                if (app == null) toDesktop(context, shortcut)
+                else when (shortcut) {
+                    DesktopShortcut.SNAP_LEFT -> AppTasks.snap(context, app.packageName, SnapTarget.LEFT)
+                    DesktopShortcut.SNAP_RIGHT -> AppTasks.snap(context, app.packageName, SnapTarget.RIGHT)
+                    DesktopShortcut.SNAP_UP -> AppTasks.snap(context, app.packageName, SnapTarget.MAXIMIZE)
+                    else -> AppWindows.minimize(context)
+                }
             }
             DesktopShortcut.SCREENSHOT -> takeScreenshot(context)
             else -> toDesktop(context, shortcut)
