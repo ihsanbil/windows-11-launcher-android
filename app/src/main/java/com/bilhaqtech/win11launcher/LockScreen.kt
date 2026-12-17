@@ -193,6 +193,13 @@ fun WindowsLockScreen(wallpaper: WallpaperTheme, userName: String, onSignIn: () 
         }
     }
     BackHandler { stage = LockStage.CLOCK } // back never leaves the lock screen
+    val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(wallpaper) {
+        // The lock screen has its own activity; it may open before the launcher has loaded the picture
+        if (wallpaper == WallpaperTheme.SPOTLIGHT && Spotlight.image.value == null) {
+            Spotlight.load(context, context.resources.displayMetrics.let { maxOf(it.widthPixels, it.heightPixels) })
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black).testTag("lock_screen")) {
         DesktopWallpaper(theme = wallpaper)

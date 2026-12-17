@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.getValue
@@ -19,6 +20,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -27,11 +29,28 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import kotlin.math.roundToInt
 
-/** Draws the wallpaper as if the screen were [width] x [height] px. */
-fun DrawScope.drawWallpaper(theme: WallpaperTheme, width: Float, height: Float) {
+/**
+ * Draws the wallpaper as if the screen were [width] x [height] px. Spotlight shows [photo] filling the
+ * screen; until the first one has been downloaded it shows the dark bloom.
+ */
+fun DrawScope.drawWallpaper(theme: WallpaperTheme, width: Float, height: Float, photo: ImageBitmap? = null) {
     val maxDim = maxOf(width, height)
     when (theme) {
+        WallpaperTheme.SPOTLIGHT -> if (photo != null) {
+            // Centre crop, like "Fill" in Windows
+            val scale = maxOf(width / photo.width, height / photo.height)
+            val w = photo.width * scale
+            val h = photo.height * scale
+            drawImage(
+                photo,
+                dstOffset = IntOffset(((width - w) / 2).roundToInt(), ((height - h) / 2).roundToInt()),
+                dstSize = IntSize(w.roundToInt(), h.roundToInt()),
+            )
+        } else drawWallpaper(WallpaperTheme.BLOOM_DARK, width, height)
         WallpaperTheme.BLOOM_DARK -> {
             // Windows 11 signature dark radial bloom
             drawRect(
@@ -155,14 +174,15 @@ fun DrawScope.drawWallpaper(theme: WallpaperTheme, width: Float, height: Float) 
 
 @Composable
 fun DesktopWallpaper(theme: WallpaperTheme) {
-    Canvas(modifier = Modifier.fillMaxSize()) { drawWallpaper(theme, size.width, size.height) }
+    val photo by Spotlight.image.collectAsState()
+    Canvas(modifier = Modifier.fillMaxSize()) { drawWallpaper(theme, size.width, size.height, photo) }
 }
 
 /**
  * What acrylic surfaces show through: the wallpaper as laid out on the whole screen ([size] in px).
  * [enabled] follows "Transparency effects" in Settings.
  */
-class Backdrop(val theme: WallpaperTheme, val size: Size, val enabled: Boolean)
+class Backdrop(val theme: WallpaperTheme, val size: Size, val enabled: Boolean, val photo: ImageBitmap? = null)
 
 val LocalBackdrop = compositionLocalOf<Backdrop?> { null }
 
@@ -184,7 +204,7 @@ fun Modifier.acrylic(tint: Color, active: Boolean = true, blurRadius: Float = 90
     }
     onGloballyPositioned { origin = it.positionInRoot() }.drawBehind {
         layer.record {
-            translate(-origin.x, -origin.y) { drawWallpaper(backdrop.theme, backdrop.size.width, backdrop.size.height) }
+            translate(-origin.x, -origin.y) { drawWallpaper(backdrop.theme, backdrop.size.width, backdrop.size.height, backdrop.photo) }
         }
         drawLayer(layer)
         drawRect(tint)

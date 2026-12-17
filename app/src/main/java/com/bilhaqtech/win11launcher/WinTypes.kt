@@ -50,7 +50,9 @@ enum class WindowType {
 }
 
 enum class WallpaperTheme {
-    BLOOM_LIGHT, BLOOM_DARK, GLOW_PURPLE, WAVES_EMERALD
+    BLOOM_LIGHT, BLOOM_DARK, GLOW_PURPLE, WAVES_EMERALD,
+    /** A new photo every day (Windows Spotlight). */
+    SPOTLIGHT
 }
 
 enum class IconSize(val dp: Dp, val fontSize: Float) {

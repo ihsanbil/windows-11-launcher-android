@@ -297,6 +297,17 @@ fun Windows11SimulatorApp() {
     var wallpaperTheme by remember { mutableStateOf(saved?.wallpaperTheme ?: WallpaperTheme.BLOOM_DARK) }
     var iconSize by remember { mutableStateOf(saved?.iconSize ?: IconSize.MEDIUM) }
     val appearance = remember { AppearanceState(saved?.accent ?: Appearance.accents.first(), saved?.transparency ?: true) }
+    // Spotlight: show the last picture at once, then fetch today's (again each hour until it arrives)
+    val spotlightPhoto by Spotlight.image.collectAsState()
+    LaunchedEffect(wallpaperTheme) {
+        if (wallpaperTheme != WallpaperTheme.SPOTLIGHT) return@LaunchedEffect
+        val maxWidth = context.resources.displayMetrics.let { maxOf(it.widthPixels, it.heightPixels) }
+        if (spotlightPhoto == null) Spotlight.load(context, maxWidth)
+        while (true) {
+            Spotlight.refresh(context, maxWidth)
+            delay(60 * 60 * 1000L)
+        }
+    }
     // Screen size in px, so acrylic surfaces know which part of the wallpaper is behind them
     var rootSize by remember { mutableStateOf(androidx.compose.ui.geometry.Size.Zero) }
 
@@ -943,7 +954,7 @@ fun Windows11SimulatorApp() {
             onStrengthChange = { nightLightStrength = it; NightLight.saveStrength(context, it) },
         ),
         LocalAppearance provides appearance,
-        LocalBackdrop provides Backdrop(wallpaperTheme, rootSize, appearance.transparency),
+        LocalBackdrop provides Backdrop(wallpaperTheme, rootSize, appearance.transparency, spotlightPhoto),
     ) {
     // Container filling full screen
     Box(
@@ -1164,6 +1175,8 @@ fun Windows11SimulatorApp() {
             }
         }
 
+        // Above the icons so it can be tapped, below the windows like on Windows
+        if (wallpaperTheme == WallpaperTheme.SPOTLIGHT) SpotlightBadge { url -> HomeEvents.openUrl.tryEmit(url) }
         // 3. Render Windows Overlap on the Desktop Space
         Box(
             Modifier
@@ -2620,6 +2633,7 @@ fun SettingsWindowContent(
                 WallpaperTheme.BLOOM_LIGHT to strings.wallpaperBloomLight,
                 WallpaperTheme.GLOW_PURPLE to strings.wallpaperAuraPurple,
                 WallpaperTheme.WAVES_EMERALD to strings.wallpaperEmerald,
+                WallpaperTheme.SPOTLIGHT to strings.wallpaperSpotlight,
             ).forEach { (theme, label) ->
                 SettingsChoiceChip(label, theme == wallpaperTheme) { onWallpaperChange(theme) }
             }
