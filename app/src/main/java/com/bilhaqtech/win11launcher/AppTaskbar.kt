@@ -280,6 +280,7 @@ internal class OverlayTaskbarView(context: Context, private val onAction: (Actio
         textAlign = Paint.Align.RIGHT
     }
     private val rect = RectF()
+    private val now = Date()
 
     init {
         isClickable = true
@@ -335,7 +336,7 @@ internal class OverlayTaskbarView(context: Context, private val onAction: (Actio
                 else -> drawApp(canvas, entries[i - 3], cx, cy, h)
             }
         }
-        val now = Date()
+        now.time = System.currentTimeMillis()
         val right = width - 12 * d
         canvas.drawText(DateFormat.getTimeFormat(context).format(now), right, h / 2 - 2 * d, text)
         canvas.drawText(DateFormat.getDateFormat(context).format(now), right, h / 2 + 13 * d, text)

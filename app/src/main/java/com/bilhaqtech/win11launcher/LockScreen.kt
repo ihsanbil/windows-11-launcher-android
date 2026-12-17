@@ -1,6 +1,5 @@
 package com.bilhaqtech.win11launcher
 
-import androidx.compose.foundation.layout.Row
 import android.accessibilityservice.AccessibilityService
 import android.annotation.SuppressLint
 import android.app.Activity
@@ -31,14 +30,17 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -46,6 +48,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -58,10 +66,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -144,12 +159,17 @@ class LockScreenActivity : ComponentActivity() {
             CompositionLocalProvider(LocalStrings provides strings) {
                 WindowsLockScreen(
                     wallpaper = wallpaper,
-                    userName = strings.user,
-                    onSignIn = ::unlock
+                    userName = UserProfile.name(this@LockScreenActivity).value ?: strings.user,
+                    onSignIn = ::unlock,
+                    pinSignIn = keyguardSecure() && KeyguardPin.canRelay,
+                    onPin = { pin -> KeyguardPin.submit(pin); unlock() }
                 )
             }
         }
     }
+
+    private fun keyguardSecure(): Boolean =
+        getSystemService(KeyguardManager::class.java)?.isDeviceSecure == true
 
     private fun unlock() {
         val keyguard = getSystemService(KeyguardManager::class.java)
@@ -183,7 +203,13 @@ class LockScreenActivity : ComponentActivity() {
 private enum class LockStage { CLOCK, SIGN_IN }
 
 @Composable
-fun WindowsLockScreen(wallpaper: WallpaperTheme, userName: String, onSignIn: () -> Unit) {
+fun WindowsLockScreen(
+    wallpaper: WallpaperTheme,
+    userName: String,
+    onSignIn: () -> Unit,
+    pinSignIn: Boolean = false,
+    onPin: (String) -> Unit = {},
+) {
     val strings = LocalStrings.current
     var stage by remember { mutableStateOf(LockStage.CLOCK) }
     var now by remember { mutableStateOf(Date()) }
@@ -211,7 +237,7 @@ fun WindowsLockScreen(wallpaper: WallpaperTheme, userName: String, onSignIn: () 
         ) { current ->
             when (current) {
                 LockStage.CLOCK -> LockClock(now, onDismiss = { stage = LockStage.SIGN_IN })
-                LockStage.SIGN_IN -> SignIn(userName, strings.signIn, onSignIn)
+                LockStage.SIGN_IN -> SignIn(userName, strings.signIn, onSignIn, pinSignIn, onPin)
             }
         }
     }
@@ -279,7 +305,7 @@ private fun LockClock(now: Date, onDismiss: () -> Unit) {
 }
 
 @Composable
-private fun SignIn(userName: String, signInLabel: String, onSignIn: () -> Unit) {
+private fun SignIn(userName: String, signInLabel: String, onSignIn: () -> Unit, pinSignIn: Boolean, onPin: (String) -> Unit) {
     Box(modifier = Modifier.fillMaxSize().background(Color(0x66000000))) {
         Column(
             modifier = Modifier.align(Alignment.Center),
@@ -294,6 +320,18 @@ private fun SignIn(userName: String, signInLabel: String, onSignIn: () -> Unit) 
             }
             Text(userName, color = Color.White, fontSize = 28.sp)
             Spacer(Modifier.height(8.dp))
+            if (pinSignIn) {
+                PinBox(onPin)
+                val options = if (LocalStrings.current === IndonesianStrings) "Opsi masuk" else "Sign-in options"
+                Text(
+                    options,
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    modifier = Modifier.clip(RoundedCornerShape(4.dp)).clickable(onClick = onSignIn)
+                        .padding(horizontal = 10.dp, vertical = 6.dp).testTag("lock_sign_in_options")
+                )
+                return@Column
+            }
             Text(
                 signInLabel,
                 color = Color.White,
@@ -307,6 +345,41 @@ private fun SignIn(userName: String, signInLabel: String, onSignIn: () -> Unit) 
                     .testTag("lock_sign_in"),
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
             )
+        }
+    }
+}
+
+/** Windows' PIN box: dots, and an arrow (or Enter) to sign in. */
+@Composable
+private fun PinBox(onPin: (String) -> Unit) {
+    var pin by remember { mutableStateOf("") }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    val submit = { if (pin.isNotEmpty()) { onPin(pin); pin = "" } }
+    Row(
+        modifier = Modifier.width(260.dp).clip(RoundedCornerShape(4.dp)).background(Color(0x66000000))
+            .border(1.dp, Color(0x55FFFFFF), RoundedCornerShape(4.dp)),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 10.dp)) {
+            if (pin.isEmpty()) Text("PIN", color = Color(0xB3FFFFFF), fontSize = 15.sp)
+            BasicTextField(
+                value = pin,
+                onValueChange = { pin = it.filterNot(Char::isWhitespace) },
+                singleLine = true,
+                textStyle = TextStyle(color = Color.White, fontSize = 15.sp),
+                cursorBrush = SolidColor(Color.White),
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { submit() }),
+                modifier = Modifier.fillMaxWidth().focusRequester(focus).testTag("lock_pin_field")
+            )
+        }
+        Box(
+            Modifier.size(40.dp).clickable { submit() }.testTag("lock_pin_submit"),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
         }
     }
 }

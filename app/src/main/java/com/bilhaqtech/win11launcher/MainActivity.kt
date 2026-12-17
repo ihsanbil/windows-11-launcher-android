@@ -290,6 +290,8 @@ fun clampWindowPosition(x: Dp, y: Dp, size: DpSize, screenWidth: Dp, screenHeigh
 @Composable
 fun Windows11SimulatorApp() {
     val context = LocalContext.current
+    val userName by remember { UserProfile.name(context) }.collectAsState()
+    var renamingUser by remember { mutableStateOf(false) }
     val density = LocalDensity.current
     val configuration = LocalConfiguration.current
     val screenWidth = configuration.screenWidthDp.dp
@@ -1534,7 +1536,8 @@ fun Windows11SimulatorApp() {
                         }
                     }
                 },
-                userName = strings.user
+                userName = userName ?: strings.user,
+                onUserClick = { isStartMenuOpen = false; renamingUser = true }
             )
         }
 
@@ -1763,6 +1766,15 @@ fun Windows11SimulatorApp() {
             )
         }
         PermissionGuideDialog()
+        // Asked once, like the Windows setup (unit tests start on a desktop that already has a user)
+        val firstStart = userName == null && android.os.Build.FINGERPRINT != "robolectric"
+        if ((firstStart || renamingUser) && !isShuttingDown) {
+            UserNameDialog(
+                initial = userName.orEmpty(),
+                onDone = { UserProfile.setName(context, it); renamingUser = false },
+                onCancel = if (userName == null) null else ({ renamingUser = false })
+            )
+        }
 
         pendingClose?.let { id ->
             val w = openWindows.firstOrNull { it.id == id }

@@ -138,6 +138,7 @@ fun StartMenu(
     onUninstall: (InstalledApp) -> Unit,
     onPower: (PowerAction) -> Unit,
     userName: String,
+    onUserClick: () -> Unit = {},
 ) {
     val strings = LocalStrings.current
     val configuration = LocalConfiguration.current
@@ -325,7 +326,12 @@ fun StartMenu(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onUserClick)
+                        .padding(horizontal = 8.dp, vertical = 6.dp).testTag("start_user"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     Box(
                         modifier = Modifier.size(32.dp).clip(CircleShape).background(Color(0xFF3A6EA5)),
                         contentAlignment = Alignment.Center
