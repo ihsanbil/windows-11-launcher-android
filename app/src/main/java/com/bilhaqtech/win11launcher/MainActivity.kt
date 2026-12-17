@@ -646,6 +646,7 @@ fun Windows11SimulatorApp() {
             terminalSession?.close()
             terminalSession = null
         }
+        if (id == WindowType.REMOTE_DESKTOP.name) RemoteDesktops.session.disconnect()
         openWindows.removeAll { it.id == id }
         if (focusedWindowId == id) {
             focusedWindowId = openWindows.lastOrNull { it.desktopId == currentDesktop }?.id
@@ -1819,6 +1820,7 @@ fun windowTitle(window: OpenWindow, strings: Strings): String = when (window.typ
     WindowType.NOTEPAD -> window.title
     WindowType.BROWSER -> strings.browser
     WindowType.TERMINAL -> strings.terminal
+    WindowType.REMOTE_DESKTOP -> strings.remoteDesktop
 }
 
 @Composable
@@ -1830,6 +1832,7 @@ fun WindowTypeIcon(type: WindowType, recycleBinEmpty: Boolean, size: Dp) = when 
     WindowType.SETTINGS -> WinIconSettings(sizeDp = size)
     WindowType.BROWSER -> WinIconBrowser(sizeDp = size)
     WindowType.TERMINAL -> WinIconTerminal(sizeDp = size)
+    WindowType.REMOTE_DESKTOP -> WinIconRemoteDesktop(sizeDp = size)
 }
 
 // Window Container Composable (Enables moving, resizing, closing and maximize status)
@@ -2062,6 +2065,7 @@ fun DesktopWindowLayer(
                         if (browserSession != null) BrowserContent(browserSession, browserStringsFor(language))
                         else BrowserProfilePicker(browserStringsFor(language), onPickProfile)
                     WindowType.TERMINAL -> terminalSession?.let { TerminalContent(it, terminalStringsFor(language)) }
+                    WindowType.REMOTE_DESKTOP -> RemoteDesktopContent()
                 }
             }
         }

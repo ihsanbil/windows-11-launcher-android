@@ -1,9 +1,6 @@
 package com.bilhaqtech.win11launcher
 
 import android.content.Context
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
-import android.util.Base64
 import com.hierynomus.msdtyp.AccessMask
 import com.hierynomus.msfscc.FileAttributes
 import com.hierynomus.mssmb2.SMB2CreateDisposition
@@ -21,14 +18,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.Closeable
 import java.io.File
-import java.security.KeyStore
 import java.util.EnumSet
 import java.util.UUID
 import java.util.concurrent.TimeUnit
-import javax.crypto.Cipher
-import javax.crypto.KeyGenerator
-import javax.crypto.SecretKey
-import javax.crypto.spec.GCMParameterSpec
 
 /** A saved network location, like a mapped drive: \\host\share, signed in as [user] (blank = guest). */
 data class NetworkLocation(
@@ -93,7 +85,7 @@ object NetworkLocations {
     fun add(context: Context, location: NetworkLocation, password: String?) {
         write(context, _all.value.filter { it.id != location.id } + location)
         val edit = prefs(context).edit()
-        val sealed = password?.takeIf { it.isNotEmpty() }?.let(::encrypt)
+        val sealed = password?.takeIf { it.isNotEmpty() }?.let { Secrets.seal(KEY_ALIAS, it) }
         if (sealed != null) edit.putString("pw_${location.id}", sealed) else edit.remove("pw_${location.id}")
         edit.apply()
     }
@@ -104,7 +96,7 @@ object NetworkLocations {
     }
 
     fun savedPassword(context: Context, location: NetworkLocation): String? =
-        prefs(context).getString("pw_${location.id}", null)?.let(::decrypt)
+        prefs(context).getString("pw_${location.id}", null)?.let { Secrets.open(KEY_ALIAS, it) }
 
     private fun write(context: Context, list: List<NetworkLocation>) {
         _all.value = list
@@ -112,31 +104,6 @@ object NetworkLocations {
         list.forEach { a.put(JSONObject().put("id", it.id).put("host", it.host).put("share", it.share).put("user", it.user).put("domain", it.domain)) }
         prefs(context).edit().putString("list", a.toString()).apply()
     }
-
-    private fun key(): SecretKey {
-        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (store.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
-        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
-            init(
-                KeyGenParameterSpec.Builder(KEY_ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                    .build()
-            )
-        }.generateKey()
-    }
-
-    private fun encrypt(text: String): String? = runCatching {
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
-        Base64.encodeToString(cipher.iv + cipher.doFinal(text.toByteArray()), Base64.NO_WRAP)
-    }.getOrNull()
-
-    private fun decrypt(sealed: String): String? = runCatching {
-        val bytes = Base64.decode(sealed, Base64.NO_WRAP)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes, 0, 12))
-        String(cipher.doFinal(bytes, 12, bytes.size - 12))
-    }.getOrNull()
 }
 
 /** A share opened over SMB 2/3. Every call blocks: use it off the main thread. */

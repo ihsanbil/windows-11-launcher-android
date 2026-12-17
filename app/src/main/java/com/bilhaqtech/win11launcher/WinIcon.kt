@@ -412,3 +412,31 @@ fun WinIconTerminal(sizeDp: Dp = 24.dp) {
         drawLine(Color(0xFFF2F2F2), Offset(w * 0.48f, h * 0.66f), Offset(w * 0.76f, h * 0.66f), s, cap = androidx.compose.ui.graphics.StrokeCap.Round)
     }
 }
+
+/** Remote Desktop: a screen with a second, linked screen in front of it. */
+@Composable
+fun WinIconRemoteDesktop(sizeDp: Dp = 24.dp) {
+    Canvas(modifier = Modifier.size(sizeDp)) {
+        val w = size.width
+        val h = size.height
+        drawRoundRect(
+            brush = Brush.linearGradient(listOf(Color(0xFF4CC2FF), Color(0xFF0067C0)), Offset(0f, 0f), Offset(w, h)),
+            topLeft = Offset(w * 0.06f, h * 0.10f),
+            size = Size(w * 0.70f, h * 0.50f),
+            cornerRadius = CornerRadius(w * 0.08f)
+        )
+        drawRoundRect(
+            color = Color(0xFF1B2B45),
+            topLeft = Offset(w * 0.32f, h * 0.38f),
+            size = Size(w * 0.62f, h * 0.44f),
+            cornerRadius = CornerRadius(w * 0.08f)
+        )
+        drawRoundRect(
+            brush = Brush.linearGradient(listOf(Color(0xFF9BE1FF), Color(0xFF3A96DD)), Offset(0f, 0f), Offset(w, h)),
+            topLeft = Offset(w * 0.37f, h * 0.43f),
+            size = Size(w * 0.52f, h * 0.34f),
+            cornerRadius = CornerRadius(w * 0.05f)
+        )
+        drawLine(Color(0xFFF2F2F2), Offset(w * 0.52f, h * 0.90f), Offset(w * 0.74f, h * 0.90f), (w * 0.07f).coerceAtLeast(1f))
+    }
+}

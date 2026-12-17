@@ -71,7 +71,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /** Built-in "Windows" apps that open as windows inside the desktop. */
-val BuiltInStartApps = listOf(WindowType.BROWSER, WindowType.THIS_PC, WindowType.CALCULATOR, WindowType.TERMINAL, WindowType.SETTINGS, WindowType.RECYCLE_BIN)
+val BuiltInStartApps = listOf(WindowType.BROWSER, WindowType.THIS_PC, WindowType.CALCULATOR, WindowType.TERMINAL, WindowType.REMOTE_DESKTOP, WindowType.SETTINGS, WindowType.RECYCLE_BIN)
 
 fun builtInLabel(type: WindowType, strings: Strings): String = when (type) {
     WindowType.THIS_PC -> strings.fileExplorer
@@ -81,6 +81,7 @@ fun builtInLabel(type: WindowType, strings: Strings): String = when (type) {
     WindowType.SETTINGS -> strings.settings
     WindowType.BROWSER -> strings.browser
     WindowType.TERMINAL -> strings.terminal
+    WindowType.REMOTE_DESKTOP -> strings.remoteDesktop
 }
 
 @Composable
@@ -93,6 +94,7 @@ fun BuiltInAppIcon(type: WindowType, size: Dp) {
         WindowType.SETTINGS -> WinIconSettings(sizeDp = size)
         WindowType.BROWSER -> WinIconBrowser(sizeDp = size)
         WindowType.TERMINAL -> WinIconTerminal(sizeDp = size)
+        WindowType.REMOTE_DESKTOP -> WinIconRemoteDesktop(sizeDp = size)
     }
 }
 
