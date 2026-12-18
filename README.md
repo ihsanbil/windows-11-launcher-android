@@ -1,46 +1,51 @@
-# BDeck — Windows-style desktop launcher for Android
+# BDeck
 
-A Windows 11 style home screen for Android tablets, by **Bilhaqtech**.
-Built with Kotlin and Jetpack Compose, tuned for the Tecno Megapad 11 (2000×1200, landscape).
+A desktop launcher for Android tablets and phones: a full desktop with windows, a taskbar or Dock,
+and built-in apps, in a Windows-style or a Mac-style look of your choice.
+
+Developed by **Ihsan Bilhaq** ([Bilhaqtech](https://github.com/ihsanbil)).
+Built with Kotlin and Jetpack Compose. Tuned for the Tecno Megapad 11, responsive down to phones.
 
 ## Features
-- Works as the default home app: desktop, Start menu with all installed apps, taskbar with pinned apps
-- Taskbar tray: Wi-Fi, volume and battery icons, hidden-icons flyout with recently running apps
-- Notification center showing the phone's real notifications, and quick settings
-- Windows 11 lock screen and power menu (no root needed)
-- Desktop windows (This PC, Notepad, Calculator, Settings, Recycle Bin) with minimize/maximize/close
-- English and Bahasa Indonesia
+- **Two desktop styles**, switchable in Settings › Personalization:
+  - Windows style: Start menu, taskbar, Action Center, snap layouts, virtual desktops
+  - Mac style: menu bar, Dock, Launchpad, Spotlight, Control Center
+- **Real app windows**: Android apps open in resizable windows with their own title bar
+  (freeform mode, Shizuku recommended)
+- **Built-in apps**: File Explorer (with SMB network shares), Portal browser, BDeck Store,
+  Terminal, Notepad, Calculator, Task Manager, Settings, Remote Desktop (VNC), Phone Link
+- **System settings inside BDeck**: Wi-Fi, Bluetooth, display, sound, per-app notifications,
+  storage, without leaving the launcher
+- Lock screen, notification center, clipboard history, keyboard shortcuts, external displays
+- English and Bahasa Indonesia; no root required
 
 ## Build
-Requires JDK 17+ and the Android SDK (API 36).
+Requires JDK 21 and the Android SDK (API 36).
 
 ```
-./gradlew testDebugUnitTest   # unit + screenshot tests
-./gradlew assembleDebug       # app/build/outputs/apk/debug/
+./gradlew testDebugUnitTest   # unit and screenshot tests
+./gradlew assembleRelease     # app/build/outputs/apk/release/
 ```
 
-CI (GitHub Actions) builds a debug APK on every push; download it from the run's artifacts.
+Publishing a GitHub Release builds the signed APK and attaches it, with the notes from
+`release-notes/<tag>.md` when present.
 
-## First-run permissions
-Some features need a one-time permission from Android settings: notification access, usage access
-(hidden-icons flyout), accessibility (lock / power menu), display over other apps (lock screen) and
-modify system settings (brightness). On Android 13+, a sideloaded APK must first allow
+## First run
+A setup guide on first launch asks for the permissions BDeck needs (notification access, usage
+access, accessibility, display over other apps, modify system settings, and optionally Shizuku)
+and explains each step. On Android 13+, a sideloaded APK must first allow
 *App info › ⋮ › Allow restricted settings*.
 
-## Browser sign-in (Google sync)
+## Browser sync (optional)
+Portal can sync favorites, history and settings to a hidden app folder in the user's Google Drive
+(`drive.appdata` scope). This needs a one-time **OAuth client ID of type Android** in Google Cloud
+Console for package `com.bilhaqtech.win11launcher` and the SHA-1 of the signing key. No client ID
+or secret is stored in the code. Without it, sign-in shows an error and everything else works.
 
-The browser syncs favorites, history, extensions and settings to a hidden app folder in the
-user's Google Drive (`drive.appdata` scope only). Google only lets an app ask for this after the
-app is registered once:
+## Privacy
+BDeck stores everything on the device. Tokens and passwords the user enters (BDeck Store, Remote
+Desktop) are encrypted with the Android Keystore and never leave the device except to the service
+they belong to.
 
-1. In Google Cloud Console create a project, enable the **Google Drive API**, and set up the
-   **OAuth consent screen** (External; add your Google account as a test user while testing).
-2. Create an **OAuth client ID** of type **Android**: package `com.bilhaqtech.win11launcher`,
-   and the **SHA-1** of the key that signs the APK you install. Get it with
-   `keytool -list -v -keystore <your.jks>` (or `./gradlew signingReport` for the debug key).
-3. No client ID goes into the code: Google Play services matches the package name and SHA-1.
-
-Without this registration, "Sign in with Google" shows an error and everything else keeps working.
-
-## Licenses
-The bundled web inspector (Eruda) is MIT licensed, see `app/src/main/assets/browser/NOTICE.txt`.
+## License
+Copyright (c) 2025-2026 Ihsan Bilhaq (Bilhaqtech). All rights reserved. See [LICENSE](LICENSE).

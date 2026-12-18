@@ -20,3 +20,6 @@ debug.keystore
 # Build outputs must not be committed
 .build-outputs/
 /Windows11-Launcher-*.apk
+
+# Release APKs are shared from GitHub Releases, not committed
+*.apk

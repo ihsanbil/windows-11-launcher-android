@@ -942,7 +942,7 @@ private fun AboutPage(s: SettingsStrings) {
     InfoCard(
         listOf(
             strings.productVersion to "BDeck ${BuildConfig.VERSION_NAME}",
-            strings.developer to "Bilhaqtech",
+            strings.developer to "Ihsan Bilhaq (Bilhaqtech)",
             strings.framework to "Jetpack Compose",
         )
     )

@@ -1,0 +1,12 @@
+Copyright (c) 2025-2026 Ihsan Bilhaq (Bilhaqtech). All rights reserved.
+
+BDeck and its source code are the property of Ihsan Bilhaq. No part of this
+repository may be copied, modified, published, distributed, sublicensed or sold
+without prior written permission from the author.
+
+The BDeck APK may be installed and used free of charge as it is distributed by
+the author. It may not be repackaged, re-signed or published under another name.
+
+Third-party components keep their own licenses: the bundled web inspector (Eruda)
+is MIT licensed, see app/src/main/assets/browser/NOTICE.txt. Libraries pulled in
+by Gradle are under the licenses of their respective owners.
