@@ -329,7 +329,7 @@ private fun explorerStrings(): ExplorerStrings =
 
 /** The overview page's name: "This PC", or in the Mac style the device's own name, as a Mac's sidebar shows it. */
 @Composable
-private fun homeName(s: ExplorerStrings): String = if (DesktopStyle.mac) deviceDisplayName(LocalContext.current) else homeName(s)
+private fun homeName(s: ExplorerStrings): String = if (DesktopStyle.mac) deviceDisplayName(LocalContext.current) else s.home
 
 // ---------------------------------------------------------------------------------------------
 // Navigation state
