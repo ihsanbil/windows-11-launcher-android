@@ -66,7 +66,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-private val SnMuted = Color(0xFFA9B4C0)
+private val SnMuted get() = Color(0xFFA9B4C0).tone
 
 @Composable
 private fun indonesianUi() = LocalStrings.current === IndonesianStrings
@@ -168,7 +168,7 @@ internal fun NotificationsPage() {
                             }
                         }
                     },
-                    colors = SwitchDefaults.colors(checkedTrackColor = Appearance.accent, checkedThumbColor = Color(0xFF0B1220)),
+                    colors = SwitchDefaults.colors(checkedTrackColor = Appearance.accent, checkedThumbColor = Color(0xFF0B1220).tone),
                     modifier = Modifier.testTag("notify_${app.packageName}")
                 )
             }

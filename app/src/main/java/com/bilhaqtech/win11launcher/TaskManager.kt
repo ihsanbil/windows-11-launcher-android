@@ -317,7 +317,7 @@ private val MemoryColor = Color(0xFFB48CFF)
 private val DiskColor = Color(0xFF6CCB5F)
 private val NetworkColor = Color(0xFFFFA25F)
 private val BatteryColor = Color(0xFFF2D25C)
-private val TmMuted = Color(0xFFA9B4C0)
+private val TmMuted get() = Color(0xFFA9B4C0).tone
 
 private fun gbText(value: Double) = String.format(Locale.US, "%.1f GB", value)
 private fun percent(f: Float) = "${(f * 100).toInt()}%"

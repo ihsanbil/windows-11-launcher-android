@@ -129,7 +129,7 @@ fun ApkInstallDialogHost() {
             val d = details
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.testTag("apk_install_dialog")) {
                 Box(
-                    Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFF2B3140)),
+                    Modifier.size(56.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFF2B3140).tone),
                     contentAlignment = Alignment.Center
                 ) {
                     val icon = d?.icon
@@ -144,9 +144,9 @@ fun ApkInstallDialogHost() {
                             d.isUpdate -> "${d.installedVersion} \u2192 ${d.versionName}"
                             else -> s.t("Version ", "Versi ") + d.versionName
                         },
-                        color = Color(0xFF9AA4B2), fontSize = 12.sp
+                        color = Color(0xFF9AA4B2).tone, fontSize = 12.sp
                     )
-                    d?.let { Text("${it.packageName} \u00b7 ${formatBytes(it.sizeBytes)}", color = Color(0xFF9AA4B2), fontSize = 11.sp) }
+                    d?.let { Text("${it.packageName} \u00b7 ${formatBytes(it.sizeBytes)}", color = Color(0xFF9AA4B2).tone, fontSize = 11.sp) }
                 }
             }
 

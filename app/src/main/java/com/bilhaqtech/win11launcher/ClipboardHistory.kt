@@ -156,7 +156,7 @@ fun ClipboardPanel(maxHeight: Dp, onClose: () -> Unit) {
             .width(360.dp)
             .heightIn(max = maxHeight.coerceAtMost(520.dp))
             .clip(RoundedCornerShape(10.dp))
-            .acrylic(Color(0xC8202638))
+            .acrylic(Color(0xC8202638).tone)
             .border(1.dp, Color(0x22FFFFFF), RoundedCornerShape(10.dp))
             .padding(14.dp)
     ) {
@@ -193,7 +193,7 @@ fun ClipboardPanel(maxHeight: Dp, onClose: () -> Unit) {
                         Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(6.dp))
-                            .background(Color(0xFF2A3148))
+                            .background(Color(0xFF2A3148).tone)
                             .clickable {
                                 ClipboardHistory.use(context, entry)
                                 Toast.makeText(context, strings.clipCopied, Toast.LENGTH_SHORT).show()
@@ -227,7 +227,7 @@ fun ClipboardPanel(maxHeight: Dp, onClose: () -> Unit) {
 
 @Composable
 private fun Hint(text: String) {
-    Text(text, color = Color(0xFFB8C0D8), fontSize = 13.sp, modifier = Modifier.padding(vertical = 24.dp, horizontal = 4.dp))
+    Text(text, color = Color(0xFFB8C0D8).tone, fontSize = 13.sp, modifier = Modifier.padding(vertical = 24.dp, horizontal = 4.dp))
 }
 
 @Composable
@@ -239,5 +239,5 @@ private fun ClipAction(icon: ImageVector, label: String, tag: String, onClick: (
             .clickable(onClickLabel = label, onClick = onClick)
             .testTag(tag),
         contentAlignment = Alignment.Center
-    ) { Icon(icon, contentDescription = label, tint = Color(0xFFDCDCE6), modifier = Modifier.size(16.dp)) }
+    ) { Icon(icon, contentDescription = label, tint = Color(0xFFDCDCE6).tone, modifier = Modifier.size(16.dp)) }
 }

@@ -314,9 +314,9 @@ object SetupWizardState {
     fun markTourSeen(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(TOUR_SEEN, true).apply()
 }
 
-private val WizardCard = Color(0xFF1C2130)
+private val WizardCard get() = Color(0xFF1C2130).tone
 private val WizardBorder = Color(0x26FFFFFF)
-private val WizardMuted = Color(0xFFA9B4C0)
+private val WizardMuted get() = Color(0xFFA9B4C0).tone
 private val WizardOk = Color(0xFF6CCB5F)
 
 /**
@@ -350,7 +350,7 @@ fun SetupWizard(onFinish: () -> Unit, onSkip: () -> Unit) {
     }
 
     Box(
-        Modifier.fillMaxSize().background(Color(0xE6070A12))
+        Modifier.fillMaxSize().background(Color(0xE6070A12).tone)
             // Swallows every touch: the desktop behind waits until setup is done
             .clickable(MutableInteractionSource(), null) {}
             .testTag("setup_wizard"),
@@ -480,7 +480,7 @@ private fun StepRow(
                             Modifier.size(20.dp).clip(CircleShape).background(Appearance.accent.copy(alpha = 0.18f)),
                             contentAlignment = Alignment.Center
                         ) { Text("${i + 1}", color = Appearance.accent, fontSize = 10.sp, fontWeight = FontWeight.SemiBold) }
-                        Text(line, color = Color(0xFFD5DCE4), fontSize = 12.sp, modifier = Modifier.padding(start = 10.dp).weight(1f))
+                        Text(line, color = Color(0xFFD5DCE4).tone, fontSize = 12.sp, modifier = Modifier.padding(start = 10.dp).weight(1f))
                     }
                 }
             }
@@ -519,9 +519,9 @@ private fun Tour(id: Boolean, onDone: () -> Unit) {
             Modifier.padding(vertical = 24.dp).size(84.dp).clip(RoundedCornerShape(20.dp))
                 .background(Brush.linearGradient(listOf(Appearance.accent, Appearance.accent.copy(alpha = 0.45f)))),
             contentAlignment = Alignment.Center
-        ) { Icon(p.icon, contentDescription = null, tint = Color(0xFF0B1220), modifier = Modifier.size(40.dp)) }
+        ) { Icon(p.icon, contentDescription = null, tint = Color(0xFF0B1220).tone, modifier = Modifier.size(40.dp)) }
         Text(p.title, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-        Text(p.body, color = Color(0xFFD5DCE4), fontSize = 13.sp, modifier = Modifier.widthIn(max = 520.dp).padding(top = 8.dp).height(60.dp))
+        Text(p.body, color = Color(0xFFD5DCE4).tone, fontSize = 13.sp, modifier = Modifier.widthIn(max = 520.dp).padding(top = 8.dp).height(60.dp))
         Row(Modifier.padding(vertical = 18.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             pages.indices.forEach { i ->
                 Box(Modifier.size(width = if (i == page) 18.dp else 7.dp, height = 7.dp).clip(CircleShape).background(if (i == page) Appearance.accent else Color(0x40FFFFFF)))

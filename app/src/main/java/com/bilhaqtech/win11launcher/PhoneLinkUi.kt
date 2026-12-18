@@ -170,8 +170,8 @@ private val IndonesianLink = PhoneLinkStrings(
 @Composable
 private fun phoneLinkStrings() = if (LocalStrings.current === IndonesianStrings) IndonesianLink else EnglishLink
 
-private val Panel = Color(0xFF131824)
-private val Muted = Color(0xFF8FA0B2)
+private val Panel get() = Color(0xFF131824).tone
+private val Muted get() = Color(0xFF8FA0B2).tone
 
 @Composable
 fun PhoneLinkContent() {
@@ -206,7 +206,7 @@ fun PhoneLinkPane(engine: PhoneLinkEngine) {
     Row(Modifier.fillMaxSize().testTag("phone_link")) {
         // Devices
         Column(
-            Modifier.width(280.dp).fillMaxHeight().background(Color(0xFF0F1524)).padding(14.dp),
+            Modifier.width(280.dp).fillMaxHeight().background(Color(0xFF0F1524).tone).padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(s.title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
@@ -316,7 +316,7 @@ private fun DeviceDetail(engine: PhoneLinkEngine, d: LinkDevice, s: PhoneLinkStr
                             Text(format.format(Date(n.time)), color = Muted, fontSize = 11.sp)
                         }
                         if (n.title.isNotBlank()) Text(n.title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        if (n.text.isNotBlank()) Text(n.text, color = Color(0xFFD6DEE8), fontSize = 12.sp)
+                        if (n.text.isNotBlank()) Text(n.text, color = Color(0xFFD6DEE8).tone, fontSize = 12.sp)
                     }
                 }
             }
@@ -403,10 +403,10 @@ private fun AddByIp(s: PhoneLinkStrings, onAdd: (String) -> Unit) {
             cursorBrush = SolidColor(Appearance.accent),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
             modifier = Modifier.weight(1f).clip(RoundedCornerShape(4.dp)).background(Panel)
-                .border(1.dp, Color(0x338FA0B2), RoundedCornerShape(4.dp)).padding(8.dp).testTag("link_ip"),
+                .border(1.dp, Color(0x338FA0B2).tone, RoundedCornerShape(4.dp)).padding(8.dp).testTag("link_ip"),
             decorationBox = { inner ->
                 Box {
-                    if (text.isEmpty()) Text(s.ipHint, color = Color(0x668FA0B2), fontSize = 12.sp)
+                    if (text.isEmpty()) Text(s.ipHint, color = Color(0x668FA0B2).tone, fontSize = 12.sp)
                     inner()
                 }
             },

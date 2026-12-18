@@ -79,7 +79,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val ModesMuted = Color(0xFFA9B4C0)
+private val ModesMuted get() = Color(0xFFA9B4C0).tone
 
 @Composable
 private fun indonesian() = LocalStrings.current === IndonesianStrings
@@ -146,7 +146,7 @@ internal fun DarkScheduleSettings() {
                 checked = settings.enabled,
                 onCheckedChange = { ThemeSchedule.update(context, settings.copy(enabled = it)) },
                 modifier = Modifier.testTag("dark_schedule_switch"),
-                colors = SwitchDefaults.colors(checkedTrackColor = Appearance.accent, checkedThumbColor = Color(0xFF0B1220))
+                colors = SwitchDefaults.colors(checkedTrackColor = Appearance.accent, checkedThumbColor = Color(0xFF0B1220).tone)
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -207,7 +207,7 @@ internal fun StartupAppsPage() {
                     checked = app.key in chosen,
                     onCheckedChange = { StartupApps.set(context, app.key, it) },
                     modifier = Modifier.testTag("startup_${app.packageName}"),
-                    colors = SwitchDefaults.colors(checkedTrackColor = Appearance.accent, checkedThumbColor = Color(0xFF0B1220))
+                    colors = SwitchDefaults.colors(checkedTrackColor = Appearance.accent, checkedThumbColor = Color(0xFF0B1220).tone)
                 )
             }
         }
@@ -300,7 +300,7 @@ internal fun StoreSettingsPage() {
     // Hero: what the token does, with a live status chip
     Box(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-            .background(Brush.linearGradient(listOf(accent.copy(alpha = 0.55f), Color(0xFF3B2E7E), Color(0xFF1B1F2E))))
+            .background(Brush.linearGradient(listOf(accent.copy(alpha = 0.55f), Color(0xFF3B2E7E), Color(0xFF1B1F2E).tone)))
             .padding(18.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -346,7 +346,7 @@ internal fun StoreSettingsPage() {
 
     // Token field
     Heading(if (connected) (if (id) "Ganti token" else "Replace token") else (if (id) "Pasang token" else "Add a token"))
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Color(0xFF262A33)).padding(14.dp)) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Color(0xFF262A33).tone).padding(14.dp)) {
         OutlinedTextField(
             value = input,
             onValueChange = { input = it.trim(); message = null },
@@ -364,7 +364,7 @@ internal fun StoreSettingsPage() {
             colors = OutlinedTextFieldDefaults.colors(
                 focusedTextColor = Color.White, unfocusedTextColor = Color.White,
                 focusedBorderColor = accent, unfocusedBorderColor = Color.White.copy(alpha = 0.15f),
-                focusedContainerColor = Color(0xFF1E2129), unfocusedContainerColor = Color(0xFF1E2129)
+                focusedContainerColor = Color(0xFF1E2129).tone, unfocusedContainerColor = Color(0xFF1E2129).tone
             ),
             modifier = Modifier.fillMaxWidth().testTag("store_token_input")
         )
@@ -459,7 +459,7 @@ private fun StatusChip(connected: Boolean, id: Boolean) {
 
 @Composable
 private fun StatTile(icon: ImageVector, label: String, value: String, modifier: Modifier, extra: @Composable () -> Unit = {}) {
-    Column(modifier.clip(RoundedCornerShape(10.dp)).background(Color(0xFF262A33)).padding(14.dp)) {
+    Column(modifier.clip(RoundedCornerShape(10.dp)).background(Color(0xFF262A33).tone).padding(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, contentDescription = null, tint = Appearance.accent, modifier = Modifier.size(16.dp))
             Text(label, color = ModesMuted, fontSize = 11.sp, modifier = Modifier.padding(start = 6.dp))
@@ -471,7 +471,7 @@ private fun StatTile(icon: ImageVector, label: String, value: String, modifier: 
 
 @Composable
 private fun StepCard(number: Int, icon: ImageVector, title: String, body: String, modifier: Modifier, action: @Composable () -> Unit = {}) {
-    Column(modifier.clip(RoundedCornerShape(10.dp)).background(Color(0xFF262A33)).padding(14.dp)) {
+    Column(modifier.clip(RoundedCornerShape(10.dp)).background(Color(0xFF262A33).tone).padding(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(26.dp).clip(CircleShape).background(Appearance.accent.copy(alpha = 0.2f)), contentAlignment = Alignment.Center) {
                 Text("$number", color = Appearance.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)

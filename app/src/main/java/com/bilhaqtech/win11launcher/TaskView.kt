@@ -89,13 +89,13 @@ fun TaskView(
     Box(
         modifier
             .fillMaxSize()
-            .background(Color(0xD9161A24))
+            .background(Color(0xD9161A24).tone)
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onDismiss)
             .testTag("task_view"),
         contentAlignment = Alignment.Center
     ) {
         if (items.isEmpty()) {
-            Text(strings.noOpenWindows, color = Color(0xFFB8C2D4), fontSize = 14.sp)
+            Text(strings.noOpenWindows, color = Color(0xFFB8C2D4).tone, fontSize = 14.sp)
         } else {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(20.dp, Alignment.CenterHorizontally),
@@ -134,7 +134,7 @@ private fun DesktopStrip(
     Row(
         modifier
             .clip(RoundedCornerShape(10.dp))
-            .background(Color(0xCC202638))
+            .background(Color(0xCC202638).tone)
             .padding(10.dp)
             .testTag("desktop_strip"),
         horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -145,7 +145,7 @@ private fun DesktopStrip(
                 Modifier
                     .width(150.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(if (selected) Color(0xFF2E3650) else Color(0xFF232836))
+                    .background(if (selected) Color(0xFF2E3650).tone else Color(0xFF232836).tone)
                     .border(if (selected) 2.dp else 1.dp, if (selected) Appearance.accent else Color(0x22FFFFFF), RoundedCornerShape(8.dp))
                     .clickable { onSwitch(id) }
                     .testTag("desktop_${index + 1}")
@@ -157,11 +157,11 @@ private fun DesktopStrip(
                             Modifier.size(30.dp).clickable { onClose(id) }
                                 .semantics { contentDescription = strings.close }.testTag("desktop_close_${index + 1}"),
                             contentAlignment = Alignment.Center
-                        ) { Icon(Icons.Filled.Close, null, tint = Color(0xFFDDE3EE), modifier = Modifier.size(13.dp)) }
+                        ) { Icon(Icons.Filled.Close, null, tint = Color(0xFFDDE3EE).tone, modifier = Modifier.size(13.dp)) }
                     }
                 }
                 Row(
-                    Modifier.fillMaxWidth().height(56.dp).background(Color(0xFF1A1E29)),
+                    Modifier.fillMaxWidth().height(56.dp).background(Color(0xFF1A1E29).tone),
                     horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -209,7 +209,7 @@ private fun TaskCard(
         Modifier
             .width(260.dp)
             .clip(RoundedCornerShape(8.dp))
-            .background(Color(0xFF232836))
+            .background(Color(0xFF232836).tone)
             .border(
                 if (focused || hovered) 2.dp else 1.dp,
                 if (focused || hovered) Appearance.accent else Color(0x22FFFFFF),
@@ -231,15 +231,15 @@ private fun TaskCard(
             Box(
                 Modifier.size(36.dp).clickable(onClick = onClose).semantics { contentDescription = strings.close }.testTag("task_card_close"),
                 contentAlignment = Alignment.Center
-            ) { Icon(Icons.Filled.Close, null, tint = Color(0xFFDDE3EE), modifier = Modifier.size(15.dp)) }
+            ) { Icon(Icons.Filled.Close, null, tint = Color(0xFFDDE3EE).tone, modifier = Modifier.size(15.dp)) }
         }
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, modifier = Modifier.background(Color(0xFF263048))) {
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, modifier = Modifier.background(Color(0xFF263048).tone)) {
             moveTargets.forEach { (id, name) ->
                 MenuEntry("${strings.moveTo} $name", { menu = false }, tag = "move_to_$id") { onMove(id) }
             }
         }
         Box(
-            Modifier.fillMaxWidth().height(150.dp).background(Color(0xFF1A1E29)),
+            Modifier.fillMaxWidth().height(150.dp).background(Color(0xFF1A1E29).tone),
             contentAlignment = Alignment.Center
         ) { ItemIcon(item, 56.dp) }
     }
@@ -261,8 +261,8 @@ fun TaskViewGlyph(size: Dp = 22.dp) {
     Canvas(Modifier.size(size)) {
         val s = this.size.width
         val r = CornerRadius(s * 0.08f)
-        drawRoundRect(Color(0xFF8C96A8), Offset(s * 0.08f, s * 0.2f), Size(s * 0.56f, s * 0.5f), r)
-        drawRoundRect(Color(0xFFE8ECF4), Offset(s * 0.36f, s * 0.32f), Size(s * 0.56f, s * 0.5f), r)
-        drawRoundRect(Color(0xFF1C2233), Offset(s * 0.36f, s * 0.32f), Size(s * 0.56f, s * 0.5f), r, style = Stroke(s * 0.05f))
+        drawRoundRect(Color(0xFF8C96A8).tone, Offset(s * 0.08f, s * 0.2f), Size(s * 0.56f, s * 0.5f), r)
+        drawRoundRect(Color(0xFFE8ECF4).tone, Offset(s * 0.36f, s * 0.32f), Size(s * 0.56f, s * 0.5f), r)
+        drawRoundRect(Color(0xFF1C2233).tone, Offset(s * 0.36f, s * 0.32f), Size(s * 0.56f, s * 0.5f), r, style = Stroke(s * 0.05f))
     }
 }

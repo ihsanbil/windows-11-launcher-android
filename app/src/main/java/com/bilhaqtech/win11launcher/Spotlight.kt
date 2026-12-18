@@ -188,7 +188,7 @@ fun SpotlightBadge(onLearnMore: (String) -> Unit) {
             Row(
                 Modifier
                     .clip(RoundedCornerShape(6.dp))
-                    .acrylic(Color(0x991B2133))
+                    .acrylic(Color(0x991B2133).tone)
                     .clickable { open = !open }
                     .testTag("spotlight_badge")
                     .padding(horizontal = 10.dp, vertical = 6.dp),
@@ -202,17 +202,17 @@ fun SpotlightBadge(onLearnMore: (String) -> Unit) {
                 Modifier
                     .widthIn(max = 320.dp)
                     .clip(RoundedCornerShape(8.dp))
-                    .acrylic(Color(0xCC1B2133))
+                    .acrylic(Color(0xCC1B2133).tone)
                     .testTag("spotlight_card")
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 val current = info
                 if (current == null) {
-                    Text(strings.spotlightWaiting, color = Color(0xFFB8C2CF), fontSize = 12.sp)
+                    Text(strings.spotlightWaiting, color = Color(0xFFB8C2CF).tone, fontSize = 12.sp)
                 } else {
                     Text(current.title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    if (current.credit.isNotBlank()) Text(current.credit, color = Color(0xFFB8C2CF), fontSize = 11.sp)
+                    if (current.credit.isNotBlank()) Text(current.credit, color = Color(0xFFB8C2CF).tone, fontSize = 11.sp)
                     if (current.pageUrl.isNotBlank()) Text(
                         strings.learnMore,
                         color = Appearance.accent,

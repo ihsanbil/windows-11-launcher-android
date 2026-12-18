@@ -100,10 +100,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val StoreBg = Color(0xFF1B1F2A)
-private val StoreCard = Color(0xFF242A38)
+private val StoreBg get() = Color(0xFF1B1F2A).tone
+private val StoreCard get() = Color(0xFF242A38).tone
 private val StoreBorder = Color(0x1AFFFFFF)
-private val StoreMuted = Color(0xFF9AA4B2)
+private val StoreMuted get() = Color(0xFF9AA4B2).tone
 
 enum class StorePage { HOME, SEARCH, LIBRARY }
 
@@ -234,7 +234,7 @@ private fun RailItem(icon: ImageVector, label: String, selected: Boolean, tag: S
             if (badge > 0) Box(
                 Modifier.align(Alignment.TopEnd).padding(start = 14.dp).size(14.dp).clip(RoundedCornerShape(7.dp)).background(Appearance.accent),
                 contentAlignment = Alignment.Center
-            ) { Text(badge.toString(), color = Color(0xFF0B1220), fontSize = 9.sp, fontWeight = FontWeight.Bold) }
+            ) { Text(badge.toString(), color = Color(0xFF0B1220).tone, fontSize = 9.sp, fontWeight = FontWeight.Bold) }
         }
         Text(label, color = if (selected) Color.White else StoreMuted, fontSize = 10.sp, modifier = Modifier.padding(top = 3.dp))
     }
@@ -450,7 +450,7 @@ private fun QuickInstall(app: StoreApp, s: StoreText, onLight: Boolean = false) 
         if (installed) PillButton(s.t("Open", "Buka"), Icons.AutoMirrored.Outlined.OpenInNew, Color.White.copy(alpha = 0.14f), Color.White, tag) {
             Store.open(context, app)
         } else PillButton(
-            "Google Play", Icons.Outlined.Shop, if (onLight) Color.White else Color(0xFF34A853), if (onLight) Color(0xFF0B1220) else Color.White, tag
+            "Google Play", Icons.Outlined.Shop, if (onLight) Color.White else Color(0xFF34A853), if (onLight) Color(0xFF0B1220).tone else Color.White, tag
         ) { app.packageName?.let { Store.openPlay(context, it) } }
         return
     }
@@ -485,7 +485,7 @@ private fun QuickInstall(app: StoreApp, s: StoreText, onLight: Boolean = false) 
             }
         }
         else -> when {
-            installed && app.repo in updates -> PillButton(s.t("Update", "Update"), Icons.Outlined.Download, Appearance.accent, Color(0xFF0B1220), tag) {
+            installed && app.repo in updates -> PillButton(s.t("Update", "Update"), Icons.Outlined.Download, Appearance.accent, Color(0xFF0B1220).tone, tag) {
                 Store.install(context, app)
             }
             installed -> PillButton(s.t("Open", "Buka"), Icons.AutoMirrored.Outlined.OpenInNew, Color.White.copy(alpha = 0.14f), Color.White, tag) {
@@ -493,7 +493,7 @@ private fun QuickInstall(app: StoreApp, s: StoreText, onLight: Boolean = false) 
             }
             else -> PillButton(
                 s.t("Install", "Pasang"), Icons.Outlined.Download,
-                if (onLight) Color.White else Appearance.accent, Color(0xFF0B1220), tag
+                if (onLight) Color.White else Appearance.accent, Color(0xFF0B1220).tone, tag
             ) { Store.install(context, app) }
         }
     }
@@ -514,7 +514,7 @@ private fun PillButton(label: String, icon: ImageVector, bg: Color, fg: Color, t
 @Composable
 private fun CategoryChip(label: String, icon: ImageVector, selected: Boolean, tag: String, onClick: () -> Unit) {
     val bg by animateColorAsState(if (selected) Color.White else StoreCard, label = "chip")
-    val fg = if (selected) Color(0xFF111522) else Color.White
+    val fg = if (selected) Color(0xFF111522).tone else Color.White
     Row(
         Modifier.clip(RoundedCornerShape(50)).background(bg).border(1.dp, if (selected) Color.Transparent else StoreBorder, RoundedCornerShape(50))
             .clickable(onClick = onClick).testTag(tag).padding(horizontal = 14.dp, vertical = 8.dp),
@@ -847,7 +847,7 @@ private fun AppPage(app: StoreApp, s: StoreText, onBack: () -> Unit) {
         val description = s.summary(app).ifBlank { info?.description.orEmpty() }
         if (description.isNotBlank()) {
             SectionTitle(s.t("Description", "Deskripsi"))
-            Text(description, color = Color(0xFFD5DCEA), fontSize = 13.sp)
+            Text(description, color = Color(0xFFD5DCEA).tone, fontSize = 13.sp)
             info?.description?.takeIf { it.isNotBlank() && it != description }?.let {
                 Text(it, color = StoreMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
             }
@@ -856,7 +856,7 @@ private fun AppPage(app: StoreApp, s: StoreText, onBack: () -> Unit) {
             SectionTitle(s.t("What's new in ${release!!.tag}", "Yang baru di ${release!!.tag}"))
             Text(
                 notes.lines().take(30).joinToString("\n") { it.trim().removePrefix("#").removePrefix("#").trim() },
-                color = Color(0xFFBFC8D6), fontSize = 12.sp
+                color = Color(0xFFBFC8D6).tone, fontSize = 12.sp
             )
         }
         Row(Modifier.padding(top = 16.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -918,7 +918,7 @@ private fun InstallButton(app: StoreApp, state: InstallState?, label: String) {
 private fun StoreButton(label: String, primary: Boolean, tag: String, onClick: () -> Unit) {
     Text(
         label,
-        color = if (primary) Color(0xFF0B1220) else Color.White,
+        color = if (primary) Color(0xFF0B1220).tone else Color.White,
         fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
         modifier = Modifier.clip(RoundedCornerShape(50))
             .background(if (primary) Appearance.accent else Color(0x1FFFFFFF))

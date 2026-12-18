@@ -243,8 +243,8 @@ private fun RemoteStrings.describe(error: Throwable): String = when (error) {
     else -> lost
 }
 
-private val Panel = Color(0xFF131824)
-private val Muted = Color(0xFF8FA0B2)
+private val Panel get() = Color(0xFF131824).tone
+private val Muted get() = Color(0xFF8FA0B2).tone
 
 @Composable
 fun RemoteDesktopContent(session: RemoteSession = RemoteDesktops.session) {
@@ -353,10 +353,10 @@ private fun Field(label: String, value: String, onChange: (String) -> Unit, tag:
             visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
             keyboardOptions = KeyboardOptions(keyboardType = if (password) KeyboardType.Password else KeyboardType.Uri),
             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(Panel)
-                .border(1.dp, Color(0x338FA0B2), RoundedCornerShape(4.dp)).padding(8.dp).testTag(tag),
+                .border(1.dp, Color(0x338FA0B2).tone, RoundedCornerShape(4.dp)).padding(8.dp).testTag(tag),
             decorationBox = { inner ->
                 Box {
-                    if (value.isEmpty() && hint.isNotEmpty()) Text(hint, color = Color(0x668FA0B2), fontSize = 13.sp)
+                    if (value.isEmpty() && hint.isNotEmpty()) Text(hint, color = Color(0x668FA0B2).tone, fontSize = 13.sp)
                     inner()
                 }
             },
@@ -415,7 +415,7 @@ private fun RemoteScreen(session: RemoteSession, host: RemoteHost) {
 
     Column(Modifier.fillMaxSize().background(Color.Black)) {
         Row(
-            Modifier.fillMaxWidth().height(34.dp).background(Color(0xFF0F1524)).padding(horizontal = 8.dp),
+            Modifier.fillMaxWidth().height(34.dp).background(Color(0xFF0F1524).tone).padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -542,7 +542,7 @@ private fun SoftKeyboardInput(onKey: (Int) -> Unit, onClose: () -> Unit) {
     var value by remember { mutableStateOf(TextFieldValue(sentinel, TextRange(1))) }
     val focus = remember { FocusRequester() }
     Row(
-        Modifier.fillMaxWidth().padding(8.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xE61C2233)).padding(8.dp),
+        Modifier.fillMaxWidth().padding(8.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xE61C2233).tone).padding(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(Icons.Outlined.Keyboard, null, tint = Appearance.accent, modifier = Modifier.size(18.dp))

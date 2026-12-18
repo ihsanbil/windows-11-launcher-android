@@ -243,13 +243,13 @@ internal fun SystemSwitchControl(switch: SystemSwitch) {
     val (on, set) = rememberSystemSwitch(switch)
     Switch(
         checked = on, onCheckedChange = set,
-        colors = SwitchDefaults.colors(checkedTrackColor = Appearance.accent, checkedThumbColor = Color(0xFF0B1220)),
+        colors = SwitchDefaults.colors(checkedTrackColor = Appearance.accent, checkedThumbColor = Color(0xFF0B1220).tone),
         modifier = Modifier.testTag("switch_${switch.name.lowercase()}")
     )
 }
 
-private val BtMuted = Color(0xFFA9B4C0)
-private val BtCard = Color(0xFF262A33)
+private val BtMuted get() = Color(0xFFA9B4C0).tone
+private val BtCard get() = Color(0xFF262A33).tone
 
 private fun bluetoothAllowed(context: Context) = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
     ContextCompat.checkSelfPermission(context, Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
@@ -308,7 +308,7 @@ internal fun BluetoothSettingsPage() {
                 if (id) "Diperlukan untuk menampilkan perangkat yang sudah dipasangkan dan memasangkan yang baru." else "Needed to list paired devices and pair new ones.",
                 color = BtMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp, bottom = 12.dp)
             )
-            BtPill(if (id) "Izinkan" else "Allow", Appearance.accent, Color(0xFF0B1220), "bt_allow") {
+            BtPill(if (id) "Izinkan" else "Allow", Appearance.accent, Color(0xFF0B1220).tone, "bt_allow") {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) ask.launch(arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN))
             }
         }
@@ -334,7 +334,7 @@ internal fun BluetoothSettingsPage() {
     Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(if (id) "Tambah perangkat" else "Add a device", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
         if (searching) CircularProgressIndicator(color = Appearance.accent, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
-        else BtPill(if (id) "Cari" else "Search", Appearance.accent, Color(0xFF0B1220), "bt_search") {
+        else BtPill(if (id) "Cari" else "Search", Appearance.accent, Color(0xFF0B1220).tone, "bt_search") {
             found.clear()
             searching = runCatching { adapter.startDiscovery() }.getOrDefault(false)
         }
@@ -347,7 +347,7 @@ internal fun BluetoothSettingsPage() {
             val busy = pairing == d.address
             BtRow(deviceIcon(d), d.name ?: d.address, if (busy) (if (id) "Memasangkan..." else "Pairing...") else d.address) {
                 if (busy) CircularProgressIndicator(color = Appearance.accent, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
-                else BtPill(if (id) "Pasangkan" else "Pair", Appearance.accent, Color(0xFF0B1220), "bt_pair_${d.address}") {
+                else BtPill(if (id) "Pasangkan" else "Pair", Appearance.accent, Color(0xFF0B1220).tone, "bt_pair_${d.address}") {
                     runCatching { adapter.cancelDiscovery() }
                     searching = false
                     if (runCatching { d.createBond() }.getOrDefault(false)) pairing = d.address
@@ -373,7 +373,7 @@ private fun BtHero(on: Boolean, id: Boolean, set: (Boolean) -> Unit) {
     val accent = Appearance.accent
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-            .background(Brush.linearGradient(listOf(accent.copy(alpha = if (on) 0.5f else 0.18f), Color(0xFF26305A), Color(0xFF1B1F2E))))
+            .background(Brush.linearGradient(listOf(accent.copy(alpha = if (on) 0.5f else 0.18f), Color(0xFF26305A).tone, Color(0xFF1B1F2E).tone)))
             .padding(18.dp).testTag("bluetooth_page"),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -389,7 +389,7 @@ private fun BtHero(on: Boolean, id: Boolean, set: (Boolean) -> Unit) {
         }
         Switch(
             checked = on, onCheckedChange = set,
-            colors = SwitchDefaults.colors(checkedTrackColor = accent, checkedThumbColor = Color(0xFF0B1220)),
+            colors = SwitchDefaults.colors(checkedTrackColor = accent, checkedThumbColor = Color(0xFF0B1220).tone),
             modifier = Modifier.testTag("switch_bluetooth")
         )
     }
@@ -436,7 +436,7 @@ internal fun SwitchTile(icon: ImageVector, label: String, status: String, on: Bo
     val accent = Appearance.accent
     val top by androidx.compose.animation.animateColorAsState(if (on) accent else Color.White.copy(alpha = 0.07f), label = "tile")
     val bottom by androidx.compose.animation.animateColorAsState(if (on) accent.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.04f), label = "tile2")
-    val fg = if (on) Color(0xFF0B1220) else Color.White
+    val fg = if (on) Color(0xFF0B1220).tone else Color.White
     Column(
         modifier.clip(RoundedCornerShape(12.dp)).background(Brush.verticalGradient(listOf(top, bottom)))
             .clickable(onClick = onClick).testTag(tag).padding(horizontal = 16.dp, vertical = 14.dp)

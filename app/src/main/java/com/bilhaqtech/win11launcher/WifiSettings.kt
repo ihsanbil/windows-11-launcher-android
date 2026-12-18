@@ -253,8 +253,8 @@ internal object WifiControl {
     private fun key(ssid: String) = "pw_" + Base64.encodeToString(ssid.toByteArray(), Base64.NO_WRAP)
 }
 
-private val WifiMuted = Color(0xFFA9B4C0)
-private val WifiCard = Color(0xFF262A33)
+private val WifiMuted get() = Color(0xFFA9B4C0).tone
+private val WifiCard get() = Color(0xFF262A33).tone
 private val Good = Color(0xFF6CCB5F)
 private val Warn = Color(0xFFFFB454)
 
@@ -362,7 +362,7 @@ internal fun WifiPageContent(
     // Hero: the connection at a glance, with the switch
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-            .background(Brush.linearGradient(listOf(accent.copy(alpha = if (enabled) 0.5f else 0.18f), Color(0xFF1E3550), Color(0xFF1B1F2E))))
+            .background(Brush.linearGradient(listOf(accent.copy(alpha = if (enabled) 0.5f else 0.18f), Color(0xFF1E3550).tone, Color(0xFF1B1F2E).tone)))
             .padding(18.dp).testTag("wifi_page"),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -384,7 +384,7 @@ internal fun WifiPageContent(
         }
         Switch(
             checked = enabled, onCheckedChange = onToggle,
-            colors = SwitchDefaults.colors(checkedTrackColor = accent, checkedThumbColor = Color(0xFF0B1220)),
+            colors = SwitchDefaults.colors(checkedTrackColor = accent, checkedThumbColor = Color(0xFF0B1220).tone),
             modifier = Modifier.testTag("wifi_toggle")
         )
     }
@@ -405,7 +405,7 @@ internal fun WifiPageContent(
                 color = WifiMuted, fontSize = 12.sp
             )
         }
-        PillAction(if (id) "Izinkan" else "Allow", accent, Color(0xFF0B1220), "wifi_allow", onAllowNetworks)
+        PillAction(if (id) "Izinkan" else "Allow", accent, Color(0xFF0B1220).tone, "wifi_allow", onAllowNetworks)
     }
     if (!ready) {
         Column(Modifier.fillMaxWidth().padding(top = 12.dp).clip(RoundedCornerShape(10.dp)).background(WifiCard).padding(16.dp)) {
@@ -422,7 +422,7 @@ internal fun WifiPageContent(
                 color = WifiMuted, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp, bottom = 12.dp)
             )
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PillAction(if (id) "Siapkan Shizuku" else "Set up Shizuku", accent, Color(0xFF0B1220), "wifi_setup_shizuku", openShizuku)
+                PillAction(if (id) "Siapkan Shizuku" else "Set up Shizuku", accent, Color(0xFF0B1220).tone, "wifi_setup_shizuku", openShizuku)
                 PillAction(if (id) "Panel Wi-Fi Android" else "Android Wi-Fi panel", Color.White.copy(alpha = 0.1f), Color.White, "wifi_panel") { onToggle(!enabled) }
             }
         }
@@ -508,7 +508,7 @@ private fun NetworkRow(
     val secure = n.security !in setOf("open", "owe")
     val supported = n.security != "eap" && n.security != "wep"
     val known = remember(n.ssid, saved) { storedPassword(n.ssid) }
-    val bg by animateColorAsState(if (open || connected) Color(0xFF2E3440) else WifiCard, label = "row")
+    val bg by animateColorAsState(if (open || connected) Color(0xFF2E3440).tone else WifiCard, label = "row")
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(bg)
             .clickable { open = !open }.testTag("wifi_net_${n.ssid}").padding(horizontal = 16.dp, vertical = 10.dp)
@@ -567,7 +567,7 @@ private fun NetworkRow(
                         Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             val canGo = !needsPassword || password.length >= 8
                             PillAction(
-                                if (id) "Sambungkan" else "Connect", if (canGo) accent else accent.copy(alpha = 0.35f), Color(0xFF0B1220), "wifi_connect"
+                                if (id) "Sambungkan" else "Connect", if (canGo) accent else accent.copy(alpha = 0.35f), Color(0xFF0B1220).tone, "wifi_connect"
                             ) { if (canGo) onConnect(n, if (secure) (known ?: password) else null) }
                             if (saved) PillAction(if (id) "Lupakan" else "Forget", Color.White.copy(alpha = 0.08f), Color.White, "wifi_forget_${n.ssid}") { onForget(n.ssid) }
                         }

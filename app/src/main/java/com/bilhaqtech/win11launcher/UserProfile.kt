@@ -124,12 +124,12 @@ fun UserNameDialog(
             }
         }
         Text(title ?: if (onCancel == null) s.title else s.change, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-        Text(body ?: s.body, color = Color(0xFFB8C2CC), fontSize = 12.sp)
+        Text(body ?: s.body, color = Color(0xFFB8C2CC).tone, fontSize = 12.sp)
         Box(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(Color(0xFF131824))
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(Color(0xFF131824).tone)
                 .border(1.dp, Appearance.accent, RoundedCornerShape(4.dp)).padding(8.dp)
         ) {
-            if (value.isEmpty()) Text(s.placeholder, color = Color(0xFF6B7785), fontSize = 13.sp)
+            if (value.isEmpty()) Text(s.placeholder, color = Color(0xFF6B7785).tone, fontSize = 13.sp)
             BasicTextField(
                 value = value,
                 onValueChange = { value = it.take(UserProfile.MAX_LENGTH) },

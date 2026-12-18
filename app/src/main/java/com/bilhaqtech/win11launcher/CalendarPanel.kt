@@ -67,9 +67,9 @@ object MonthGrid {
     }
 }
 
-private val Panel = Color(0xC4202A3F)
+private val Panel get() = Color(0xC4202A3F).tone
 private val Accent @Composable get() = Appearance.accent
-private val Muted = Color(0xFF9AA8C0)
+private val Muted get() = Color(0xFF9AA8C0).tone
 
 /** The calendar under the notification center: full date on top, a month you can page through. */
 @Composable
@@ -140,7 +140,7 @@ fun CalendarPanel(modifier: Modifier = Modifier) {
                             Text(
                                 d.day.toString(),
                                 color = when {
-                                    isToday -> Color(0xFF0B1220)
+                                    isToday -> Color(0xFF0B1220).tone
                                     d.inMonth -> Color.White
                                     else -> Color(0x66FFFFFF)
                                 },

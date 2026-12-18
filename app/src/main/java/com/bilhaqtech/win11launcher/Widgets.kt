@@ -132,8 +132,8 @@ private fun appLabel(context: Context, pkg: String): String = runCatching {
     pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
 }.getOrDefault(pkg)
 
-private val BoardBg = Color(0xCC1B2133)
-private val CardBg = Color(0xFF242B40)
+private val BoardBg get() = Color(0xCC1B2133).tone
+private val CardBg get() = Color(0xFF242B40).tone
 
 /**
  * The Widgets board (Win+W), sliding in from the left like Windows 11: the date and time, then the
@@ -213,7 +213,7 @@ fun WidgetsBoard(onClose: () -> Unit, maxHeight: Dp) {
                     )
                     Text(
                         SimpleDateFormat("EEEE, d MMMM", if (strings === IndonesianStrings) java.util.Locale.forLanguageTag("id") else java.util.Locale.ENGLISH).format(now),
-                        color = Color(0xFFB8C0D8), fontSize = 13.sp
+                        color = Color(0xFFB8C0D8).tone, fontSize = 13.sp
                     )
                 }
                 BoardButton(Icons.Outlined.Add, strings.addWidget, "widgets_add") { picking = true }
@@ -227,7 +227,7 @@ fun WidgetsBoard(onClose: () -> Unit, maxHeight: Dp) {
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Icon(Icons.Outlined.Widgets, null, tint = Appearance.accent, modifier = Modifier.size(40.dp))
-                    Text(strings.widgetsEmpty, color = Color(0xFFB8C0D8), fontSize = 13.sp)
+                    Text(strings.widgetsEmpty, color = Color(0xFFB8C0D8).tone, fontSize = 13.sp)
                     Text(
                         strings.addWidget,
                         color = Color.Black,
@@ -288,7 +288,7 @@ private fun WidgetCard(id: Int, info: AppWidgetProviderInfo, host: AppWidgetHost
         Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 widgetLabel(info, context.packageManager),
-                color = Color(0xFFB8C0D8),
+                color = Color(0xFFB8C0D8).tone,
                 fontSize = 11.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -296,7 +296,7 @@ private fun WidgetCard(id: Int, info: AppWidgetProviderInfo, host: AppWidgetHost
             )
             Box {
                 BoardButton(Icons.Outlined.MoreHoriz, strings.moreOptions, "widget_more_$id") { menu = true }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, modifier = Modifier.background(Color(0xFF263048))) {
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }, modifier = Modifier.background(Color(0xFF263048).tone)) {
                     MenuEntry(strings.removeWidget, { menu = false }, icon = Icons.Outlined.Close, tag = "widget_remove_$id", action = onRemove)
                 }
             }
@@ -334,7 +334,7 @@ private fun WidgetPicker(onPick: (AppWidgetProviderInfo) -> Unit, onDismiss: () 
                 .width(460.dp)
                 .fillMaxHeight(0.85f)
                 .clip(RoundedCornerShape(10.dp))
-                .background(Color(0xFF202638))
+                .background(Color(0xFF202638).tone)
                 .pointerInput(Unit) { detectTapGestures { } } // taps inside don't close it
                 .padding(16.dp)
         ) {
@@ -344,7 +344,7 @@ private fun WidgetPicker(onPick: (AppWidgetProviderInfo) -> Unit, onDismiss: () 
             }
             Spacer(Modifier.height(8.dp))
             if (providers.isEmpty()) {
-                Text(strings.noWidgetsInstalled, color = Color(0xFFB8C0D8), fontSize = 13.sp)
+                Text(strings.noWidgetsInstalled, color = Color(0xFFB8C0D8).tone, fontSize = 13.sp)
             }
             LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 items(providers, key = { it.provider.flattenToString() }) { info ->
@@ -367,7 +367,7 @@ private fun WidgetPicker(onPick: (AppWidgetProviderInfo) -> Unit, onDismiss: () 
                         }
                         Column(Modifier.weight(1f)) {
                             Text(widgetLabel(info, context.packageManager), color = Color.White, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(appLabel(context, info.provider.packageName), color = Color(0xFF9AA3BC), fontSize = 11.sp, maxLines = 1)
+                            Text(appLabel(context, info.provider.packageName), color = Color(0xFF9AA3BC).tone, fontSize = 11.sp, maxLines = 1)
                         }
                     }
                 }

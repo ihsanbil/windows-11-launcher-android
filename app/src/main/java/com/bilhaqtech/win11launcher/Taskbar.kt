@@ -94,7 +94,7 @@ fun Taskbar(
         modifier = modifier
             .fillMaxWidth()
             .height(TaskbarHeight)
-            .acrylic(Color(0xB81C2233))
+            .acrylic(Color(0xB81C2233).tone)
             .border(width = 0.5.dp, color = Color(0x22FFFFFF))
             .padding(horizontal = if (compact) 2.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -112,7 +112,7 @@ fun Taskbar(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(Icons.Outlined.Widgets, contentDescription = null, tint = Appearance.accent, modifier = Modifier.size(20.dp))
-                Text(strings.widgets, color = Color(0xFFDCDCE6), fontSize = 12.sp)
+                Text(strings.widgets, color = Color(0xFFDCDCE6).tone, fontSize = 12.sp)
             }
         }
 
@@ -127,7 +127,7 @@ fun Taskbar(
             }
             // Start has search at its top, so a phone keeps the room for apps
             if (!compact) TaskbarButton(active = false, description = strings.search, tag = "taskbar_search_button", onClick = onSearch) {
-                Icon(Icons.Default.Search, contentDescription = null, tint = Color(0xFFDCDCE6), modifier = Modifier.size(20.dp))
+                Icon(Icons.Default.Search, contentDescription = null, tint = Color(0xFFDCDCE6).tone, modifier = Modifier.size(20.dp))
             }
             TaskbarButton(active = isTaskViewOpen, description = strings.taskView, tag = "taskbar_task_view", onClick = onTaskView) {
                 TaskViewGlyph()
@@ -233,7 +233,7 @@ fun Taskbar(
                             ) {
                                 Text(
                                     if (notificationCount > 9) "9+" else notificationCount.toString(),
-                                    color = Color(0xFF0B1220),
+                                    color = Color(0xFF0B1220).tone,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -270,7 +270,7 @@ private fun AppTaskbarButton(
         DropdownMenu(
             expanded = menu,
             onDismissRequest = { menu = false },
-            modifier = Modifier.background(Color(0xFF263048))
+            modifier = Modifier.background(Color(0xFF263048).tone)
         ) {
             JumpListEntries(app.packageName) { menu = false }
             MenuEntry(app.label, { menu = false }, action = onClick)
@@ -337,7 +337,7 @@ private fun TaskbarButton(
                     .width(if (active) 16.dp else 6.dp)
                     .height(3.dp)
                     .clip(RoundedCornerShape(2.dp))
-                    .background(if (active) Appearance.accent else Color(0xFF9AA8C0))
+                    .background(if (active) Appearance.accent else Color(0xFF9AA8C0).tone)
             )
         }
     }

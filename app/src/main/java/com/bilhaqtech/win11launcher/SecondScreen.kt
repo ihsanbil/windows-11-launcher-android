@@ -279,7 +279,7 @@ fun SecondScreenDesktop(
         // Taskbar of this screen
         Row(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(TaskbarHeight)
-                .background(Color(0xE61C2233)).padding(horizontal = 12.dp),
+                .background(Color(0xE61C2233).tone).padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -349,7 +349,7 @@ fun TouchpadOverlay(onExit: () -> Unit) {
     val touches = remember { ViewTouches() }
     val input = remember { TouchpadInput(touches::send) }
     Box(
-        Modifier.fillMaxSize().background(Color(0xF00E1320)).testTag("touchpad")
+        Modifier.fillMaxSize().background(Color(0xF00E1320).tone).testTag("touchpad")
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -380,7 +380,7 @@ fun TouchpadOverlay(onExit: () -> Unit) {
         Column(Modifier.align(Alignment.TopCenter).padding(top = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(Icons.Outlined.TouchApp, null, tint = Appearance.accent, modifier = Modifier.size(36.dp))
             Text(s.touchpad, color = Color.White, fontSize = 18.sp)
-            Text(s.touchpadHint, color = Color(0xFF8FA0B2), fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+            Text(s.touchpadHint, color = Color(0xFF8FA0B2).tone, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
         }
         Row(
             Modifier.align(Alignment.BottomEnd).padding(24.dp).clip(RoundedCornerShape(6.dp))

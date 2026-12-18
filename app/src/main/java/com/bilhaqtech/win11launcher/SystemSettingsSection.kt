@@ -51,7 +51,7 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.delay
 
 private val Accent @Composable get() = Appearance.accent
-private val Muted = Color(0xFFA9B4C0)
+private val Muted get() = Color(0xFFA9B4C0).tone
 internal val SettingsCardColor = Color(0x0FFFFFFF)
 internal val SettingsCardBorder = Color(0x14FFFFFF)
 
@@ -128,7 +128,7 @@ fun PowerServiceSettings() {
                 Text(strings.enabled, color = Color(0xFF6CCB5F), fontSize = 12.sp)
             }
         } else {
-            Text(strings.restrictedSettingsHint, color = Color(0xFF7F8BA3), fontSize = 10.sp)
+            Text(strings.restrictedSettingsHint, color = Color(0xFF7F8BA3).tone, fontSize = 10.sp)
             PermissionRow(strings.powerButtonEnable, strings.allow) { PermissionGuide.request(context, SystemAccess.ACCESSIBILITY) }
         }
     }
@@ -154,7 +154,7 @@ fun AppWindowsSettings() {
         }
         StatusLine(strings.titleBarsStatus, titleBarsEnabled, if (titleBarsEnabled) strings.enabled else strings.notActive)
         if (!titleBarsEnabled) {
-            Text(strings.restrictedSettingsHint, color = Color(0xFF7F8BA3), fontSize = 10.sp)
+            Text(strings.restrictedSettingsHint, color = Color(0xFF7F8BA3).tone, fontSize = 10.sp)
             PermissionRow(strings.titleBarsHint, strings.allow) { PermissionGuide.request(context, SystemAccess.ACCESSIBILITY) }
         }
         PermissionRow(strings.testWindow, strings.open) {
@@ -178,10 +178,10 @@ fun NightLightSettings() {
                 checked = control.enabled,
                 onCheckedChange = control.onEnabledChange,
                 modifier = Modifier.testTag("night_light_switch"),
-                colors = SwitchDefaults.colors(checkedTrackColor = Appearance.accent, checkedThumbColor = Color(0xFF0B1220))
+                colors = SwitchDefaults.colors(checkedTrackColor = Appearance.accent, checkedThumbColor = Color(0xFF0B1220).tone)
             )
         }
-        Text(strings.nightLightStrength, color = Color(0xFF8FA0B2), fontSize = 11.sp)
+        Text(strings.nightLightStrength, color = Color(0xFF8FA0B2).tone, fontSize = 11.sp)
         Slider(
             value = control.strength,
             onValueChange = control.onStrengthChange,
@@ -208,10 +208,10 @@ fun AppearanceSettings() {
                 checked = appearance.transparency,
                 onCheckedChange = { appearance.transparency = it },
                 modifier = Modifier.testTag("transparency_switch"),
-                colors = SwitchDefaults.colors(checkedTrackColor = Appearance.accent, checkedThumbColor = Color(0xFF0B1220))
+                colors = SwitchDefaults.colors(checkedTrackColor = Appearance.accent, checkedThumbColor = Color(0xFF0B1220).tone)
             )
         }
-        Text(strings.accentColor, color = Color(0xFF8FA0B2), fontSize = 11.sp)
+        Text(strings.accentColor, color = Color(0xFF8FA0B2).tone, fontSize = 11.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Appearance.accents.forEachIndexed { i, color ->
                 val selected = color == Appearance.accent
@@ -225,7 +225,7 @@ fun AppearanceSettings() {
                         .testTag("accent_$i"),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (selected) Icon(Icons.Outlined.Check, contentDescription = null, tint = Color(0xFF0B1220), modifier = Modifier.size(16.dp))
+                    if (selected) Icon(Icons.Outlined.Check, contentDescription = null, tint = Color(0xFF0B1220).tone, modifier = Modifier.size(16.dp))
                 }
             }
         }
@@ -242,7 +242,7 @@ internal fun SwitchLine(title: String, hint: String?, checked: Boolean, tag: Str
         Switch(
             checked = checked,
             onCheckedChange = onChange,
-            colors = SwitchDefaults.colors(checkedTrackColor = Accent, checkedThumbColor = Color(0xFF0B1220)),
+            colors = SwitchDefaults.colors(checkedTrackColor = Accent, checkedThumbColor = Color(0xFF0B1220).tone),
             modifier = Modifier.testTag(tag)
         )
     }
@@ -284,7 +284,7 @@ internal fun PermissionRow(text: String, button: String, onClick: () -> Unit) {
         Text(text, color = Color.White, fontSize = 11.sp, modifier = Modifier.weight(1f))
         Text(
             button,
-            color = Color(0xFF0B1220),
+            color = Color(0xFF0B1220).tone,
             fontSize = 11.sp,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier

@@ -221,13 +221,13 @@ fun HiddenIconsFlyout(
         modifier = modifier
             .width(HiddenIconsFlyoutWidth)
             .clip(RoundedCornerShape(8.dp))
-            .background(Color(0xF2242B3D))
+            .background(Color(0xF2242B3D).tone)
             .border(0.5.dp, Color(0x33FFFFFF), RoundedCornerShape(8.dp))
             .clickable(enabled = false) {}
             .padding(10.dp)
             .testTag("hidden_icons_flyout")
     ) {
-        Text(strings.runningApps, color = Color(0xFFB8C2D6), fontSize = 11.sp, modifier = Modifier.padding(start = 2.dp, bottom = 8.dp))
+        Text(strings.runningApps, color = Color(0xFFB8C2D6).tone, fontSize = 11.sp, modifier = Modifier.padding(start = 2.dp, bottom = 8.dp))
         when {
             !hasAccess -> {
                 Text(strings.usageAccessHint, color = Color.White, fontSize = 12.sp, lineHeight = 16.sp)
@@ -239,11 +239,11 @@ fun HiddenIconsFlyout(
                         .clickable(onClick = onGrantAccess)
                         .testTag("grant_usage_access")
                         .padding(horizontal = 12.dp, vertical = 6.dp)
-                ) { Text(strings.allow, color = Color(0xFF0B1220), fontSize = 12.sp) }
+                ) { Text(strings.allow, color = Color(0xFF0B1220).tone, fontSize = 12.sp) }
                 Spacer(Modifier.height(6.dp))
-                Text(strings.restrictedSettingsHint, color = Color(0xFF8F9AB0), fontSize = 10.sp, lineHeight = 13.sp)
+                Text(strings.restrictedSettingsHint, color = Color(0xFF8F9AB0).tone, fontSize = 10.sp, lineHeight = 13.sp)
             }
-            apps.isEmpty() -> Text(strings.noRunningApps, color = Color(0xFFDCDCE6), fontSize = 12.sp)
+            apps.isEmpty() -> Text(strings.noRunningApps, color = Color(0xFFDCDCE6).tone, fontSize = 12.sp)
             else -> FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -442,7 +442,7 @@ fun BatteryGlyph(percent: Int, charging: Boolean, size: Dp = 18.dp) {
                 lineTo(cx - w * 0.01f, h * 0.47f)
                 close()
             }
-            drawPath(bolt, Color(0xFF1C2233), style = Stroke(stroke * 1.6f))
+            drawPath(bolt, Color(0xFF1C2233).tone, style = Stroke(stroke * 1.6f))
             drawPath(bolt, GlyphColor)
         }
     }

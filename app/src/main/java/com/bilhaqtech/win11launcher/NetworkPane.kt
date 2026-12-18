@@ -161,8 +161,8 @@ private val IndonesianNetwork = NetworkStrings(
 @Composable
 private fun networkStrings() = if (LocalStrings.current === IndonesianStrings) IndonesianNetwork else EnglishNetwork
 
-private val Muted = Color(0xFF8FA0B2)
-private val Card = Color(0xFF131824)
+private val Muted get() = Color(0xFF8FA0B2).tone
+private val Card get() = Color(0xFF131824).tone
 
 /** File Explorer > Network: saved shares, and browsing the one that is open. */
 @Composable
@@ -349,7 +349,7 @@ private fun LocationsPage(
                 }
             }
             Row(
-                Modifier.width(260.dp).clip(RoundedCornerShape(6.dp)).border(1.dp, Color(0x338FA0B2), RoundedCornerShape(6.dp))
+                Modifier.width(260.dp).clip(RoundedCornerShape(6.dp)).border(1.dp, Color(0x338FA0B2).tone, RoundedCornerShape(6.dp))
                     .clickable(onClick = onAdd).testTag("network_add").padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -397,8 +397,8 @@ private fun Tool(icon: androidx.compose.ui.graphics.vector.ImageVector, label: S
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Icon(icon, label, tint = if (enabled) Appearance.accent else Color(0x558FA0B2), modifier = Modifier.size(16.dp))
-        Text(label, color = if (enabled) Color.White else Color(0x558FA0B2), fontSize = 11.sp)
+        Icon(icon, label, tint = if (enabled) Appearance.accent else Color(0x558FA0B2).tone, modifier = Modifier.size(16.dp))
+        Text(label, color = if (enabled) Color.White else Color(0x558FA0B2).tone, fontSize = 11.sp)
     }
 }
 
@@ -454,10 +454,10 @@ private fun Field(label: String, value: String, onChange: (String) -> Unit, tag:
             visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
             keyboardOptions = if (password) KeyboardOptions(keyboardType = KeyboardType.Password) else KeyboardOptions.Default,
             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(Card)
-                .border(1.dp, Color(0x338FA0B2), RoundedCornerShape(4.dp)).padding(8.dp).testTag(tag),
+                .border(1.dp, Color(0x338FA0B2).tone, RoundedCornerShape(4.dp)).padding(8.dp).testTag(tag),
             decorationBox = { inner ->
                 Box {
-                    if (value.isEmpty() && hint.isNotEmpty()) Text(hint, color = Color(0x668FA0B2), fontSize = 13.sp)
+                    if (value.isEmpty() && hint.isNotEmpty()) Text(hint, color = Color(0x668FA0B2).tone, fontSize = 13.sp)
                     inner()
                 }
             },

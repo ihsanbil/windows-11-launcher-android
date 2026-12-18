@@ -79,7 +79,7 @@ import androidx.compose.ui.unit.sp
 /** Built-in "Windows" apps that open as windows inside the desktop. */
 val BuiltInStartApps = listOf(WindowType.BROWSER, WindowType.THIS_PC, WindowType.CALCULATOR, WindowType.TERMINAL, WindowType.REMOTE_DESKTOP, WindowType.PHONE_LINK, WindowType.SETTINGS, WindowType.STORE, WindowType.TASK_MANAGER, WindowType.RECYCLE_BIN)
 
-fun builtInLabel(type: WindowType, strings: Strings): String = when (type) {
+fun builtInLabel(type: WindowType, strings: Strings): String = macName(type, strings) ?: when (type) {
     WindowType.THIS_PC -> strings.fileExplorer
     WindowType.RECYCLE_BIN -> strings.recycleBin
     WindowType.NOTEPAD -> strings.notepad
@@ -117,7 +117,7 @@ fun InstalledAppIcon(app: InstalledApp, size: Dp) {
         Image(bitmap = icon, contentDescription = null, modifier = Modifier.size(size))
     } else {
         Box(
-            modifier = Modifier.size(size).clip(RoundedCornerShape(8.dp)).background(Color(0xFF2A3550)),
+            modifier = Modifier.size(size).clip(RoundedCornerShape(8.dp)).background(Color(0xFF2A3550).tone),
             contentAlignment = Alignment.Center
         ) {
             Text(app.label.take(1).uppercase(), color = Color.White, fontSize = (size.value * 0.45f).sp)
@@ -179,7 +179,7 @@ fun StartMenu(
             .testTag("start_menu")
             .shadow(24.dp, shape = RoundedCornerShape(12.dp))
             .clip(RoundedCornerShape(12.dp))
-            .acrylic(Color(0xC4202A3F))
+            .acrylic(Color(0xC4202A3F).tone)
             .border(width = 1.dp, color = Color(0x33FFFFFF), shape = RoundedCornerShape(12.dp)),
         shape = RoundedCornerShape(12.dp),
         colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = Color.Transparent)
@@ -196,16 +196,16 @@ fun StartMenu(
                         .fillMaxWidth()
                         .height(40.dp)
                         .clip(RoundedCornerShape(20.dp))
-                        .background(Color(0xFF131A2B))
+                        .background(Color(0xFF131A2B).tone)
                         .border(1.dp, Color(0x33FFFFFF), RoundedCornerShape(20.dp))
                         .padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Icon(Icons.Default.Search, contentDescription = null, tint = Color(0xFF9AA8C0), modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.Search, contentDescription = null, tint = Color(0xFF9AA8C0).tone, modifier = Modifier.size(18.dp))
                     Box(modifier = Modifier.weight(1f)) {
                         if (query.isEmpty()) {
-                            Text(strings.searchPlaceholder, color = Color(0xFF8C98AE), fontSize = 13.sp, maxLines = 1)
+                            Text(strings.searchPlaceholder, color = Color(0xFF8C98AE).tone, fontSize = 13.sp, maxLines = 1)
                         }
                         BasicTextField(
                             value = query,
@@ -232,7 +232,7 @@ fun StartMenu(
                     trimmed.isNotEmpty() -> {
                         SectionHeader(strings.bestMatch)
                         if (builtInResults.isEmpty() && appResults.isEmpty()) {
-                            Text(strings.noResults(trimmed), color = Color(0xFF9AA8C0), fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp))
+                            Text(strings.noResults(trimmed), color = Color(0xFF9AA8C0).tone, fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp))
                         }
                         LazyColumn(modifier = Modifier.fillMaxSize().padding(top = 8.dp)) {
                             items(builtInResults) { type ->
@@ -331,7 +331,7 @@ fun StartMenu(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(64.dp)
-                    .background(Color(0x66101626))
+                    .background(Color(0x66101626).tone)
                     .padding(horizontal = 40.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -361,12 +361,12 @@ fun StartMenu(
                             .testTag("start_power"),
                         contentAlignment = Alignment.Center
                     ) {
-                        PowerGlyph(color = Color(0xFFE4E7F0), modifier = Modifier.size(16.dp))
+                        PowerGlyph(color = Color(0xFFE4E7F0).tone, modifier = Modifier.size(16.dp))
                     }
                     DropdownMenu(
                         expanded = powerMenu,
                         onDismissRequest = { powerMenu = false },
-                        modifier = Modifier.background(Color(0xFF263048))
+                        modifier = Modifier.background(Color(0xFF263048).tone)
                     ) {
                         listOf(
                             PowerAction.LOCK to strings.lock,
@@ -506,7 +506,7 @@ fun AppContextMenu(
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismiss,
-        modifier = Modifier.background(Color(0xFF263048))
+        modifier = Modifier.background(Color(0xFF263048).tone)
     ) {
         JumpListEntries(app.packageName, onDismiss)
         MenuEntry(
@@ -566,7 +566,7 @@ fun ClearDataDialogHost() {
             Text(
                 if (id) "Akun, pengaturan, file, dan database aplikasi ini dihapus permanen, seperti baru dipasang. Tindakan ini tidak bisa dibatalkan."
                 else "This app's accounts, settings, files and databases are deleted for good, as if freshly installed. This can't be undone.",
-                color = Color(0xFFD5DCEA), fontSize = 12.sp
+                color = Color(0xFFD5DCEA).tone, fontSize = 12.sp
             )
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                 DialogButton(if (id) "Batal" else "Cancel", primary = false, tag = "clear_data_cancel") { AppDataClear.pending.value = null }

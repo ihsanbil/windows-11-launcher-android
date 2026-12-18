@@ -77,11 +77,11 @@ internal enum class SettingsCategory(val tag: String, val icon: ImageVector, val
     DEVICES("devices", Icons.Outlined.Bluetooth, Color(0xFF4C9AFF)),
     NETWORK("network", Icons.Outlined.Wifi, Color(0xFF60CDFF)),
     PERSONALIZATION("personalization", Icons.Outlined.Brush, Color(0xFFFFA25F)),
-    APPS("apps", Icons.Outlined.Apps, Color(0xFFB4A0FF)),
+    APPS("apps", Icons.Outlined.Apps, Color(0xFFB4A0FF).tone),
     ACCOUNTS("accounts", Icons.Outlined.AccountCircle, Color(0xFF6CCB5F)),
     TIME_LANGUAGE("time_language", Icons.Outlined.Language, Color(0xFF4CC2FF)),
     ACCESSIBILITY("accessibility", Icons.Outlined.Accessibility, Color(0xFF7FB3FF)),
-    PRIVACY("privacy", Icons.Outlined.Shield, Color(0xFF9AA8B8)),
+    PRIVACY("privacy", Icons.Outlined.Shield, Color(0xFF9AA8B8).tone),
 }
 
 /** Pages one level down, opened from a row in their category (System > About). */
@@ -348,7 +348,7 @@ internal fun openSystemSettings(context: Context, action: String) {
     if (!WindowMode.start(context, Intent(action))) WindowMode.start(context, Intent(Settings.ACTION_SETTINGS))
 }
 
-private val PageMuted = Color(0xFFA9B4C0)
+private val PageMuted get() = Color(0xFFA9B4C0).tone
 
 // 5. Windows 11 Settings: navigation on the left, a page of cards on the right
 @Composable
@@ -503,8 +503,12 @@ private fun SettingsNavPane(
         }
         SettingsCategory.entries.forEach { c ->
             val active = c == selected && query.isBlank()
-            val pill by animateColorAsState(if (active) c.tint.copy(alpha = 0.16f) else Color.Transparent, label = "nav")
-            val bar by animateDpAsState(if (active) 18.dp else 0.dp, label = "bar")
+            // Mac style: a solid accent selection and each icon on its own coloured tile
+            val mac = DesktopStyle.mac
+            val pill by animateColorAsState(
+                if (!active) Color.Transparent else if (mac) Appearance.accent.copy(alpha = 0.8f) else c.tint.copy(alpha = 0.16f), label = "nav"
+            )
+            val bar by animateDpAsState(if (active && !mac) 18.dp else 0.dp, label = "bar")
             Row(
                 Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(8.dp))
                     .background(pill)
@@ -515,7 +519,11 @@ private fun SettingsNavPane(
                 Box(
                     Modifier.width(3.dp).height(bar).clip(RoundedCornerShape(2.dp)).background(c.tint)
                 )
-                Icon(
+                if (mac) Box(
+                    Modifier.padding(start = if (compact) 11.dp else 7.dp).size(24.dp).clip(RoundedCornerShape(6.dp)).background(c.tint),
+                    contentAlignment = Alignment.Center
+                ) { Icon(c.icon, contentDescription = s.category(c), tint = Color.White, modifier = Modifier.size(15.dp)) }
+                else Icon(
                     c.icon, contentDescription = s.category(c), tint = c.tint,
                     modifier = Modifier.padding(start = if (compact) 14.dp else 10.dp).size(18.dp)
                 )
@@ -550,7 +558,7 @@ internal fun SearchBox(value: String, hint: String, tag: String, onChange: (Stri
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(Modifier.weight(1f)) {
-            if (value.isEmpty()) Text(hint, color = Color(0xFF8A96A3), fontSize = 13.sp)
+            if (value.isEmpty()) Text(hint, color = Color(0xFF8A96A3).tone, fontSize = 13.sp)
             BasicTextField(
                 value = value, onValueChange = onChange, singleLine = true,
                 textStyle = TextStyle(color = Color.White, fontSize = 13.sp),
@@ -577,7 +585,7 @@ private fun SettingsHeader(category: SettingsCategory, sub: SettingsSub?, search
             Modifier.padding(end = 14.dp).size(40.dp).clip(RoundedCornerShape(11.dp))
                 .background(Brush.linearGradient(listOf(category.tint, category.tint.copy(alpha = 0.55f)))),
             contentAlignment = Alignment.Center
-        ) { Icon(category.icon, contentDescription = null, tint = Color(0xFF0E1420), modifier = Modifier.size(22.dp)) }
+        ) { Icon(category.icon, contentDescription = null, tint = Color(0xFF0E1420).tone, modifier = Modifier.size(22.dp)) }
         if (sub == null || searching) {
             Text(title, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
         } else {
@@ -716,7 +724,7 @@ private fun InfoCard(rows: List<Pair<String, String>>) {
 internal fun ChoiceChip(label: String, selected: Boolean, tag: String, onClick: () -> Unit) {
     Text(
         label,
-        color = if (selected) Color(0xFF0B1220) else Color.White,
+        color = if (selected) Color(0xFF0B1220).tone else Color.White,
         fontSize = 12.sp,
         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
         modifier = Modifier.clip(RoundedCornerShape(4.dp))
@@ -952,7 +960,7 @@ private fun AboutPage(s: SettingsStrings) {
         ) {
             Text(strings.crashTitle, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             Text(strings.crashHint, color = Color(0xFFD0D0D0), fontSize = 11.sp)
-            Text(text.lineSequence().take(8).joinToString("\n"), color = Color(0xFFB4BED0), fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+            Text(text.lineSequence().take(8).joinToString("\n"), color = Color(0xFFB4BED0).tone, fontSize = 10.sp, fontFamily = FontFamily.Monospace)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 GuideButton(strings.copyReport, primary = true, tag = "crash_copy") { clipboard.setText(AnnotatedString(text)) }
                 GuideButton(strings.dismiss, primary = false, tag = "crash_dismiss") { CrashLog.clear(context); crash = null }
@@ -1391,7 +1399,7 @@ private fun ShizukuPage() {
                 landscape = on
                 ShizukuShell.launch("wm set-ignore-orientation-request $on")
             },
-            colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = Appearance.accent, checkedThumbColor = Color(0xFF0B1220)),
+            colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = Appearance.accent, checkedThumbColor = Color(0xFF0B1220).tone),
             modifier = Modifier.testTag("shizuku_landscape")
         )
     }

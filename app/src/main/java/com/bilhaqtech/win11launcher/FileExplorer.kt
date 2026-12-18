@@ -327,6 +327,10 @@ private val IndonesianExplorer = ExplorerStrings(
 private fun explorerStrings(): ExplorerStrings =
     if (LocalStrings.current === IndonesianStrings) IndonesianExplorer else EnglishExplorer
 
+/** The overview page's name: "This PC", or in the Mac style the device's own name, as a Mac's sidebar shows it. */
+@Composable
+private fun homeName(s: ExplorerStrings): String = if (DesktopStyle.mac) deviceDisplayName(LocalContext.current) else homeName(s)
+
 // ---------------------------------------------------------------------------------------------
 // Navigation state
 // ---------------------------------------------------------------------------------------------
@@ -400,9 +404,9 @@ class ExplorerState(start: File? = null) {
 // ---------------------------------------------------------------------------------------------
 
 private val Accent @Composable get() = Appearance.accent
-private val MutedText = Color(0xFF8FA0B2)
-private val Pane = Color(0xFF0F1524)
-private val Card = Color(0xFF131824)
+private val MutedText get() = Color(0xFF8FA0B2).tone
+private val Pane get() = Color(0xFF0F1524).tone
+private val Card get() = Color(0xFF131824).tone
 private val SelectedRow @Composable get() = Appearance.accent.copy(alpha = 0.20f)
 private val FolderYellow = Color(0xFFFFC83D)
 
@@ -457,12 +461,12 @@ fun FileExplorerTabsWindow(tabs: ExplorerTabs) {
                 val selected = i == tabs.current
                 val title = when {
                     tab.network -> s.network
-                    else -> tab.location?.let { displayName(it, s) } ?: s.home
+                    else -> tab.location?.let { displayName(it, s) } ?: homeName(s)
                 }
                 Row(
                     Modifier.widthIn(max = 200.dp)
                         .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp))
-                        .background(if (selected) Color(0xFF1A2030) else Color.Transparent)
+                        .background(if (selected) Color(0xFF1A2030).tone else Color.Transparent)
                         .clickable { tabs.current = i }
                         .padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)
                         .testTag("explorer_tab_$i"),
@@ -556,9 +560,9 @@ fun FileExplorerWindow(state: ExplorerState = remember { ExplorerState() }, onOp
         // A phone-width window: icons without labels in the sidebar and command bar
         CompositionLocalProvider(LocalExplorerNarrow provides (maxWidth < 560.dp)) {
         Column(Modifier.fillMaxSize()) {
-            NavigationBar(state, s, if (location == null) s.home else displayName(location, s))
+            NavigationBar(state, s, if (location == null) homeName(s) else displayName(location, s))
             CommandBar(state, s, actions, inFolder = location != null && hasAccess && !state.network)
-            HorizontalDivider(color = Color(0x228FA0B2))
+            HorizontalDivider(color = Color(0x228FA0B2).tone)
             Row(Modifier.weight(1f)) {
                 Sidebar(state, s)
                 Box(Modifier.weight(1f).fillMaxHeight()) {
@@ -672,11 +676,11 @@ private fun NavigationBar(state: ExplorerState, s: ExplorerStrings, here: String
         // Address bar: every folder on the way is a link, like Windows' breadcrumb
         Row(
             Modifier.weight(1f).height(30.dp).clip(RoundedCornerShape(4.dp)).background(Card)
-                .border(1.dp, Color(0x228FA0B2), RoundedCornerShape(4.dp)).padding(horizontal = 8.dp)
+                .border(1.dp, Color(0x228FA0B2).tone, RoundedCornerShape(4.dp)).padding(horizontal = 8.dp)
                 .testTag("explorer_address"),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Crumb(s.home) { state.go(null) }
+            Crumb(homeName(s)) { state.go(null) }
             if (state.network) {
                 Icon(Icons.Outlined.ChevronRight, null, tint = MutedText, modifier = Modifier.size(14.dp))
                 Crumb(s.network) {}
@@ -690,7 +694,7 @@ private fun NavigationBar(state: ExplorerState, s: ExplorerStrings, here: String
         // Search in the current folder
         if (!state.network) Row(
             Modifier.widthIn(max = 220.dp).width(if (LocalExplorerNarrow.current) 110.dp else 200.dp).height(30.dp).clip(RoundedCornerShape(4.dp)).background(Card)
-                .border(1.dp, Color(0x228FA0B2), RoundedCornerShape(4.dp)).padding(horizontal = 8.dp),
+                .border(1.dp, Color(0x228FA0B2).tone, RoundedCornerShape(4.dp)).padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             BasicTextField(
@@ -727,7 +731,7 @@ private fun ToolIcon(icon: ImageVector, label: String, enabled: Boolean, tag: St
         Modifier.size(30.dp).clip(RoundedCornerShape(4.dp)).clickable(enabled = enabled, onClick = onClick).testTag(tag),
         contentAlignment = Alignment.Center
     ) {
-        Icon(icon, label, tint = if (enabled) Color.White else Color(0x558FA0B2), modifier = Modifier.size(18.dp))
+        Icon(icon, label, tint = if (enabled) Color.White else Color(0x558FA0B2).tone, modifier = Modifier.size(18.dp))
     }
 }
 
@@ -740,7 +744,7 @@ private fun CommandBar(state: ExplorerState, s: ExplorerStrings, a: ExplorerActi
         horizontalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         Command(Icons.Outlined.CreateNewFolder, s.newFolder, inFolder, "explorer_new_folder", a.newFolder)
-        Spacer(Modifier.width(6.dp).height(20.dp).padding(horizontal = 2.dp).background(Color(0x228FA0B2)))
+        Spacer(Modifier.width(6.dp).height(20.dp).padding(horizontal = 2.dp).background(Color(0x228FA0B2).tone))
         Command(Icons.Outlined.ContentCut, s.cut, inFolder && selected > 0, "explorer_cut", a.cut)
         Command(Icons.Outlined.ContentCopy, s.copy, inFolder && selected > 0, "explorer_copy", a.copy)
         Command(Icons.Outlined.ContentPaste, s.paste, inFolder && ExplorerClipboard.files.isNotEmpty(), "explorer_paste", a.paste)
@@ -751,7 +755,7 @@ private fun CommandBar(state: ExplorerState, s: ExplorerStrings, a: ExplorerActi
 
 @Composable
 private fun Command(icon: ImageVector, label: String, enabled: Boolean, tag: String, onClick: () -> Unit) {
-    val tint = if (enabled) Color.White else Color(0x558FA0B2)
+    val tint = if (enabled) Color.White else Color(0x558FA0B2).tone
     Row(
         Modifier.clip(RoundedCornerShape(4.dp)).clickable(enabled = enabled, onClick = onClick).testTag(tag)
             .padding(horizontal = 8.dp, vertical = 6.dp),
@@ -770,12 +774,12 @@ private fun Sidebar(state: ExplorerState, s: ExplorerStrings) {
         Modifier.width(if (LocalExplorerNarrow.current) 44.dp else 170.dp).fillMaxHeight().background(Pane).verticalScroll(rememberScrollState()).padding(6.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        SidebarItem(Icons.Outlined.Storage, s.home, here == null && !state.network, "explorer_nav_home") { state.go(null) }
-        HorizontalDivider(color = Color(0x228FA0B2), modifier = Modifier.padding(vertical = 4.dp))
+        SidebarItem(Icons.Outlined.Storage, homeName(s), here == null && !state.network, "explorer_nav_home") { state.go(null) }
+        HorizontalDivider(color = Color(0x228FA0B2).tone, modifier = Modifier.padding(vertical = 4.dp))
         quickFolders(s).forEach { f ->
             SidebarItem(f.icon, f.label, here == f.dir.canonicalPath, "explorer_nav_${f.dir.name.lowercase(Locale.ROOT)}") { state.go(f.dir) }
         }
-        HorizontalDivider(color = Color(0x228FA0B2), modifier = Modifier.padding(vertical = 4.dp))
+        HorizontalDivider(color = Color(0x228FA0B2).tone, modifier = Modifier.padding(vertical = 4.dp))
         SidebarItem(Icons.Outlined.Storage, s.internalStorage, !state.network && here == StorageAccess.root.canonicalPath, "explorer_nav_storage") {
             state.go(StorageAccess.root)
         }
@@ -797,7 +801,7 @@ private fun SidebarItem(icon: ImageVector, label: String, selected: Boolean, tag
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Icon(icon, label, tint = if (icon == Icons.Outlined.Storage || icon == Icons.Outlined.Lan) Accent else FolderYellow, modifier = Modifier.size(16.dp))
-        if (!LocalExplorerNarrow.current) Text(label, color = if (selected) Color.White else Color(0xFFD0D8E2), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (!LocalExplorerNarrow.current) Text(label, color = if (selected) Color.White else Color(0xFFD0D8E2).tone, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -854,12 +858,12 @@ private fun ThisPcPage(state: ExplorerState, s: ExplorerStrings, hasAccess: Bool
         ) {
             Icon(Icons.Outlined.Storage, null, tint = Accent, modifier = Modifier.size(30.dp))
             Column(Modifier.weight(1f)) {
-                Text(strings.localDisk, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text(if (DesktopStyle.mac) macStrings().internalStorage else strings.localDisk, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(6.dp))
                 LinearProgressIndicator(
                     progress = { storage.usedFraction },
                     color = Accent,
-                    trackColor = Color(0xFF223650),
+                    trackColor = Color(0xFF223650).tone,
                     modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp))
                 )
                 Spacer(Modifier.height(4.dp))
@@ -893,7 +897,7 @@ private fun DeviceSpecs() {
         SpecItemRow(strings.processor, "${socName()} (${Build.SUPPORTED_ABIS.firstOrNull() ?: "?"})")
         SpecItemRow(strings.installedRam, ram)
         SpecItemRow(strings.systemType, systemTypeLabel(strings))
-        SpecItemRow(strings.version, "Windows 11 Home (Android ${Build.VERSION.RELEASE})")
+        SpecItemRow(strings.version, if (DesktopStyle.mac) "BDeck (Android ${Build.VERSION.RELEASE})" else "Windows 11 Home (Android ${Build.VERSION.RELEASE})")
         SpecItemRow(strings.build, strings.apiLevel(Build.VERSION.SDK_INT))
         SpecItemRow(strings.uptime, strings.uptimeValue(uptimeMin / 60, uptimeMin % 60))
     }
@@ -950,7 +954,7 @@ private fun FolderListing(state: ExplorerState, s: ExplorerStrings, entries: Lis
             HeaderCell(s.type, Modifier.weight(0.18f))
             HeaderCell(s.size, Modifier.weight(0.12f))
         }
-        HorizontalDivider(color = Color(0x228FA0B2))
+        HorizontalDivider(color = Color(0x228FA0B2).tone)
         if (entries.isEmpty()) {
             Text(
                 if (state.query.isBlank()) s.emptyFolder else s.noResults,
@@ -1053,8 +1057,8 @@ internal fun fileIcon(name: String, isDirectory: Boolean): Pair<ImageVector, Col
         mime == "application/pdf" -> Icons.Outlined.PictureAsPdf to Color(0xFFE5534B)
         mime == "application/vnd.android.package-archive" -> Icons.Outlined.Android to Color(0xFF3DDC84)
         file.extension.lowercase(Locale.ROOT) in setOf("zip", "rar", "7z", "tar", "gz") -> Icons.Outlined.FolderZip to FolderYellow
-        mime.startsWith("text/") -> Icons.Outlined.Description to Color(0xFFD0D8E2)
-        else -> Icons.AutoMirrored.Outlined.InsertDriveFile to Color(0xFFD0D8E2)
+        mime.startsWith("text/") -> Icons.Outlined.Description to Color(0xFFD0D8E2).tone
+        else -> Icons.AutoMirrored.Outlined.InsertDriveFile to Color(0xFFD0D8E2).tone
     }
 }
 

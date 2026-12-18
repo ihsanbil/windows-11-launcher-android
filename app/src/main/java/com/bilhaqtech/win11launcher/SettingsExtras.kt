@@ -57,7 +57,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val ExtraMuted = Color(0xFFA9B4C0)
+private val ExtraMuted get() = Color(0xFFA9B4C0).tone
 
 @Composable
 private fun indonesian() = LocalStrings.current === IndonesianStrings

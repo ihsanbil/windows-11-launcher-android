@@ -78,10 +78,10 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private val PanelColor = Color(0xC4202A3F)
-private val TileOff = Color(0xFF2D3850)
+private val PanelColor get() = Color(0xC4202A3F).tone
+private val TileOff get() = Color(0xFF2D3850).tone
 private val TileOn @Composable get() = Appearance.accent
-private val Muted = Color(0xFF9AA8C0)
+private val Muted get() = Color(0xFF9AA8C0).tone
 
 private fun Modifier.panel(): Modifier {
     // The Mac style rounds its panels more and tints them neutral grey
@@ -182,7 +182,7 @@ fun ActionCenter(
                 !accessGranted -> {
                     Text(strings.notificationAccessHint, color = Muted, fontSize = 11.sp)
                     Spacer(Modifier.height(6.dp))
-                    Text(strings.restrictedSettingsHint, color = Color(0xFF7F8BA3), fontSize = 10.sp)
+                    Text(strings.restrictedSettingsHint, color = Color(0xFF7F8BA3).tone, fontSize = 10.sp)
                     Spacer(Modifier.height(10.dp))
                     AccentButton(strings.allow, Modifier.testTag("grant_notifications")) {
                         PermissionGuide.request(context, SystemAccess.NOTIFICATIONS)
@@ -315,7 +315,7 @@ private fun QuickTileView(tile: QuickTile, modifier: Modifier) {
             contentAlignment = Alignment.Center
         ) {
             // Like Windows: a dark glyph on the accent colour when on, a white one when off
-            Icon(tile.icon, contentDescription = null, tint = if (tile.on) Color(0xFF0B1220) else Color.White, modifier = Modifier.size(18.dp))
+            Icon(tile.icon, contentDescription = null, tint = if (tile.on) Color(0xFF0B1220).tone else Color.White, modifier = Modifier.size(18.dp))
         }
         Spacer(Modifier.height(4.dp))
         Text(tile.label, color = Color.White, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -353,9 +353,9 @@ fun WinSlider(value: Float, onValueChange: (Float) -> Unit, modifier: Modifier =
         val radius = 9.dp.toPx()
         val cy = size.height / 2
         val x = radius + (size.width - radius * 2) * value.coerceIn(0f, 1f)
-        drawLine(Color(0xFF5A6680), androidx.compose.ui.geometry.Offset(radius, cy), androidx.compose.ui.geometry.Offset(size.width - radius, cy), track, androidx.compose.ui.graphics.StrokeCap.Round)
+        drawLine(Color(0xFF5A6680).tone, androidx.compose.ui.geometry.Offset(radius, cy), androidx.compose.ui.geometry.Offset(size.width - radius, cy), track, androidx.compose.ui.graphics.StrokeCap.Round)
         drawLine(accent, androidx.compose.ui.geometry.Offset(radius, cy), androidx.compose.ui.geometry.Offset(x, cy), track, androidx.compose.ui.graphics.StrokeCap.Round)
-        drawCircle(Color(0xFF454F66), radius, androidx.compose.ui.geometry.Offset(x, cy))
+        drawCircle(Color(0xFF454F66).tone, radius, androidx.compose.ui.geometry.Offset(x, cy))
         drawCircle(accent, radius * 0.55f, androidx.compose.ui.geometry.Offset(x, cy))
     }
 }
@@ -364,7 +364,7 @@ fun WinSlider(value: Float, onValueChange: (Float) -> Unit, modifier: Modifier =
 private fun AccentButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Text(
         text,
-        color = Color(0xFF0B1220),
+        color = Color(0xFF0B1220).tone,
         fontSize = 12.sp,
         fontWeight = FontWeight.SemiBold,
         modifier = modifier
@@ -387,7 +387,7 @@ private fun NotificationCard(n: WinNotification, onOpen: () -> Unit, onDismiss: 
         }
     )
     SwipeToDismissBox(state = dismissState, backgroundContent = {}, enableDismissFromEndToStart = n.clearable, enableDismissFromStartToEnd = n.clearable) {
-        NotificationBody(n, onOpen, onDismiss, Modifier.background(Color(0xFF2A3550), RoundedCornerShape(8.dp)))
+        NotificationBody(n, onOpen, onDismiss, Modifier.background(Color(0xFF2A3550).tone, RoundedCornerShape(8.dp)))
     }
 }
 
@@ -414,7 +414,7 @@ private fun NotificationBody(n: WinNotification, onOpen: () -> Unit, onDismiss: 
         }
         Spacer(Modifier.height(4.dp))
         if (n.title.isNotBlank()) Text(n.title, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (n.text.isNotBlank()) Text(n.text, color = Color(0xFFD5DCEA), fontSize = 11.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        if (n.text.isNotBlank()) Text(n.text, color = Color(0xFFD5DCEA).tone, fontSize = 11.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
         if (n.reply != null) QuickReply(n)
     }
 }

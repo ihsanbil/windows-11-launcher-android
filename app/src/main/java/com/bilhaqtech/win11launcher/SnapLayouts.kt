@@ -141,8 +141,8 @@ object Snap {
     }
 }
 
-private val FlyoutBg = Color(0xF2202638)
-private val ZoneIdle = Color(0xFF3A4157)
+private val FlyoutBg get() = Color(0xF2202638).tone
+private val ZoneIdle get() = Color(0xFF3A4157).tone
 private val ZoneHot @Composable get() = Appearance.accent
 
 /**
@@ -264,7 +264,7 @@ fun SnapAssist(
                 .padding(6.dp)
                 .testTag("snap_assist")
                 .clip(RoundedCornerShape(10.dp))
-                .background(Color(0xCC161B2B))
+                .background(Color(0xCC161B2B).tone)
                 .border(1.dp, Appearance.accent.copy(alpha = 0.40f), RoundedCornerShape(10.dp))
                 .pointerInput(Unit) { detectTapGestures { } } // taps inside don't close it
                 .padding(12.dp),
@@ -275,7 +275,7 @@ fun SnapAssist(
                     Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(6.dp))
-                        .background(Color(0xFF262D42))
+                        .background(Color(0xFF262D42).tone)
                         .clickable { onPick(c.id) }
                         .testTag("snap_assist_${c.id}")
                         .padding(horizontal = 12.dp, vertical = 10.dp),

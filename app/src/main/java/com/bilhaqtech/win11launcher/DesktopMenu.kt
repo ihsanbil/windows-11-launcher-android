@@ -109,7 +109,7 @@ private enum class SubMenu { VIEW, SORT, NEW }
 
 private val MenuWidth = 236.dp
 private val SubWidth = 210.dp
-private val MenuColor = Color(0xF2202838)
+private val MenuColor get() = Color(0xF2202838).tone
 private val Hover = Color(0x14FFFFFF)
 
 /**
@@ -263,7 +263,7 @@ private fun MenuRow(
             label, color = Color.White, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(start = 12.dp).weight(1f),
         )
-        if (trailing != null) Icon(trailing, null, tint = Color(0xFFB8C2CF), modifier = Modifier.size(14.dp))
+        if (trailing != null) Icon(trailing, null, tint = Color(0xFFB8C2CF).tone, modifier = Modifier.size(14.dp))
     }
 }
 
@@ -294,23 +294,23 @@ fun ShortcutPickerDialog(apps: List<InstalledApp>, onPick: (InstalledApp) -> Uni
             Modifier
                 .width(380.dp)
                 .clip(RoundedCornerShape(8.dp))
-                .background(Color(0xFF202838))
+                .background(Color(0xFF202838).tone)
                 .border(0.5.dp, Color(0x33FFFFFF), RoundedCornerShape(8.dp))
                 .testTag("shortcut_picker")
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(strings.createShortcut, color = Color.White, fontSize = 15.sp)
-            Text(strings.createShortcutHint, color = Color(0xFFB8C2CF), fontSize = 12.sp)
+            Text(strings.createShortcutHint, color = Color(0xFFB8C2CF).tone, fontSize = 12.sp)
             Row(
                 Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(4.dp))
-                    .background(Color(0xFF151B27))
+                    .background(Color(0xFF151B27).tone)
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Outlined.Search, null, tint = Color(0xFFB8C2CF), modifier = Modifier.size(16.dp))
+                Icon(Icons.Outlined.Search, null, tint = Color(0xFFB8C2CF).tone, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(8.dp))
                 BasicTextField(
                     query, { query = it }, singleLine = true,

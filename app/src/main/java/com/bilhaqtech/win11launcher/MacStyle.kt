@@ -205,6 +205,9 @@ internal data class MacStrings(
     val styleHint: String,
     val windows: String,
     val mac: String,
+    val files: String,
+    val internalStorage: String,
+    val settingsTitle: String,
 )
 
 internal val EnglishMac = MacStrings(
@@ -222,7 +225,7 @@ internal val EnglishMac = MacStrings(
     connected = "Connected", notConnected = "Not connected", allowBrightness = "Allow BDeck to change brightness",
     battery = "Battery", charging = "Charging", tapToUnlock = "Tap to unlock", style = "Desktop style",
     styleHint = "Choose how BDeck looks. Your apps, files and settings stay the same.",
-    windows = "Windows", mac = "Mac",
+    windows = "Windows", mac = "Mac", files = "Files", internalStorage = "Internal storage", settingsTitle = "System Settings",
 )
 
 internal val IndonesianMac = MacStrings(
@@ -240,8 +243,20 @@ internal val IndonesianMac = MacStrings(
     connected = "Tersambung", notConnected = "Tidak tersambung", allowBrightness = "Izinkan BDeck mengubah kecerahan",
     battery = "Baterai", charging = "Mengisi daya", tapToUnlock = "Ketuk untuk membuka", style = "Gaya desktop",
     styleHint = "Pilih tampilan BDeck. Aplikasi, file dan pengaturan Anda tetap sama.",
-    windows = "Windows", mac = "Mac",
+    windows = "Windows", mac = "Mac", files = "File", internalStorage = "Penyimpanan internal", settingsTitle = "Pengaturan Sistem",
 )
+
+/** The Mac-style words for BDeck's own apps, or null where the Windows name stays. */
+internal fun macName(type: WindowType, strings: Strings): String? {
+    if (!DesktopStyle.mac) return null
+    val m = if (strings === IndonesianStrings) IndonesianMac else EnglishMac
+    return when (type) {
+        WindowType.THIS_PC -> m.files
+        WindowType.RECYCLE_BIN -> m.trash
+        WindowType.SETTINGS -> m.settingsTitle
+        else -> null
+    }
+}
 
 @Composable
 internal fun macStrings(): MacStrings = if (LocalStrings.current === IndonesianStrings) IndonesianMac else EnglishMac
@@ -327,4 +342,15 @@ private fun StyleCard(mac: Boolean, label: String, selected: Boolean, wallpaper:
         androidx.compose.foundation.layout.Spacer(Modifier.size(6.dp))
         androidx.compose.material3.Text(label, color = if (selected) Color.White else Color(0xFFB8C2D6), fontSize = androidx.compose.ui.unit.TextUnit(13f, androidx.compose.ui.unit.TextUnitType.Sp))
     }
+}
+
+/**
+ * BDeck's dark surfaces and grey text have a blue cast in the Windows style. In the Mac style the
+ * same colours turn neutral grey of the same lightness, as Mac's dark mode is.
+ */
+val Color.tone: Color get() = if (DesktopStyle.mac) neutralTone(this) else this
+
+internal fun neutralTone(c: Color): Color {
+    val y = (0.299f * c.red + 0.587f * c.green + 0.114f * c.blue).coerceIn(0f, 1f)
+    return Color(y, y, y, c.alpha)
 }

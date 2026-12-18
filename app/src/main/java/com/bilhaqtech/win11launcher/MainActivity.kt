@@ -1128,18 +1128,23 @@ fun Windows11SimulatorApp() {
                 val cell = DesktopGrid.cellSize(iconSize)
                 val rows = DesktopGrid.rows(maxHeight, cell)
                 val cols = DesktopGrid.cols(maxWidth, cell)
-                val gridLayout = DesktopGrid.layout(desktopFiles.map { it.id }, iconPositions, rows, cols, autoArrange)
+                // The Mac style keeps Trash in the Dock, not on the desktop, and lines icons up from the right
+                val mac = DesktopStyle.mac
+                val shownFiles = if (mac) desktopFiles.filter { it.type != DesktopFileType.RECYCLE_BIN } else desktopFiles.toList()
+                val gridLayout = DesktopGrid.layout(shownFiles.map { it.id }, iconPositions, rows, cols, autoArrange)
                 val dropIcon: (String, GridCell) -> Unit = { id, target ->
                     if (autoArrange) {
-                        val from = desktopFiles.indexOfFirst { it.id == id }
-                        val reordered = DesktopGrid.reorder(desktopFiles.toList(), from, DesktopGrid.indexOf(target, rows))
+                        // Reorder what is shown; anything hidden in this style keeps its place at the end
+                        val from = shownFiles.indexOfFirst { it.id == id }
+                        val reordered = DesktopGrid.reorder(shownFiles, from, DesktopGrid.indexOf(target, rows))
+                        val hidden = desktopFiles.filter { f -> shownFiles.none { it.id == f.id } }
                         desktopFiles.clear()
-                        desktopFiles.addAll(reordered)
+                        desktopFiles.addAll(reordered + hidden)
                     } else {
                         iconPositions.putAll(DesktopGrid.drop(gridLayout, id, target, rows, cols))
                     }
                 }
-                if (showDesktopIcons && !refreshingIcons) desktopFiles.toList().forEach { file -> key(file.id) {
+                if (showDesktopIcons && !refreshingIcons) shownFiles.forEach { file -> key(file.id) {
                     val place = gridLayout[file.id] ?: GridCell(0, 0)
                     var dragOffset by remember { mutableStateOf(Offset.Zero) }
                     val currentPlace by rememberUpdatedState(place)
@@ -1166,7 +1171,7 @@ fun Windows11SimulatorApp() {
 
                     Box(
                         Modifier
-                            .offset(cell.width * place.col, cell.height * place.row)
+                            .offset(if (mac) maxWidth - cell.width * (place.col + 1) else cell.width * place.col, cell.height * place.row)
                             .zIndex(if (dragOffset != Offset.Zero) 1f else 0f)
                             .graphicsLayer {
                                 translationX = dragOffset.x
@@ -1184,7 +1189,7 @@ fun Windows11SimulatorApp() {
                                     onDragEnd = {
                                         val p = currentPlace
                                         val target = DesktopGrid.cellAt(
-                                            cell.width * p.col + cell.width / 2 + dragOffset.x.toDp(),
+                                            cell.width * p.col + cell.width / 2 + (if (mac) -dragOffset.x else dragOffset.x).toDp(),
                                             cell.height * p.row + cell.height / 2 + dragOffset.y.toDp(),
                                             cell, rows, cols
                                         )
@@ -1259,7 +1264,7 @@ fun Windows11SimulatorApp() {
                     DropdownMenu(
                         expanded = iconMenuOpen,
                         onDismissRequest = { iconMenuOpen = false },
-                        modifier = Modifier.background(Color(0xFF263048))
+                        modifier = Modifier.background(Color(0xFF263048).tone)
                     ) {
                         MenuEntry(strings.open, { iconMenuOpen = false }) { openItem() }
                         if (shortcutApp != null) {
@@ -1531,7 +1536,7 @@ fun Windows11SimulatorApp() {
                 modifier = Modifier
                     .align(Alignment.Center)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xE6202638))
+                    .background(Color(0xE6202638).tone)
                     .testTag("desktop_toast")
                     .padding(horizontal = 28.dp, vertical = 16.dp)
             )
@@ -2012,7 +2017,7 @@ fun Windows11SimulatorApp() {
 }
 
 /** A desktop window's name: system windows follow the current language, Notepad shows its file. */
-fun windowTitle(window: OpenWindow, strings: Strings): String = when (window.type) {
+fun windowTitle(window: OpenWindow, strings: Strings): String = macName(window.type, strings) ?: when (window.type) {
     WindowType.THIS_PC -> strings.thisPc
     WindowType.RECYCLE_BIN -> strings.recycleBin
     WindowType.CALCULATOR -> strings.calculator
@@ -2118,7 +2123,7 @@ fun DesktopWindowLayer(
             .shadow(if (isFocused) 20.dp else 6.dp, shape = RoundedCornerShape(12.dp))
             .clip(RoundedCornerShape(12.dp))
             // Mica: the focused window shows the wallpaper through its frame, like Windows 11
-            .acrylic(Color(0xD8151B2E), active = isFocused)
+            .acrylic(Color(0xD8151B2E).tone, active = isFocused)
             .clickable(interactionSource = null, indication = null) { onFocus() }
             .border(
                 width = 1.3.dp,
@@ -2141,7 +2146,7 @@ fun DesktopWindowLayer(
                             browserSession?.profile?.ephemeral == true -> PrivateTitleBarColor
                             window.type == WindowType.BROWSER -> BrowserTitleBarColor
                             DesktopStyle.mac -> Color(0xFF2A2A2F)
-                            else -> Color(0xFF0F1524)
+                            else -> Color(0xFF0F1524).tone
                         }
                     )
                     .onGloballyPositioned { titleBarOrigin = it.positionInRoot() }
@@ -2289,7 +2294,7 @@ fun DesktopWindowLayer(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .background(Color(0xFF1E263E))
+                    .background(Color(0xFF1E263E).tone)
             ) {
                 when (window.type) {
                     WindowType.THIS_PC -> FileExplorerTabsWindow(remember(window.id) { ExplorerTabs(folderPath?.let(::File)) })
@@ -2333,7 +2338,7 @@ fun SpecItemRow(label: String, valText: String) {
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.Top
         ) {
-            Text(label, color = Color(0xFF8FA0B2), fontSize = 11.sp, modifier = Modifier.weight(0.35f))
+            Text(label, color = Color(0xFF8FA0B2).tone, fontSize = 11.sp, modifier = Modifier.weight(0.35f))
             Text(valText, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(0.65f))
         }
         Spacer(modifier = Modifier.height(2.dp))
@@ -2353,7 +2358,7 @@ fun RecycleBinWindowContent(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color(0xFF131824))
+                .background(Color(0xFF131824).tone)
                 .padding(horizontal = 8.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
@@ -2373,7 +2378,7 @@ fun RecycleBinWindowContent(
             Button(
                 onClick = onRestore,
                 enabled = deletedFiles.isNotEmpty(),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1D5A2B), disabledContainerColor = Color(0xFF112317)),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1D5A2B).tone, disabledContainerColor = Color(0xFF112317)),
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                 shape = RoundedCornerShape(6.dp),
                 modifier = Modifier.height(30.dp)
@@ -2393,7 +2398,7 @@ fun RecycleBinWindowContent(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     WinIconRecycleBin(sizeDp = 64.dp, isEmpty = true)
                     Spacer(modifier = Modifier.height(10.dp))
-                    Text(strings.folderEmpty, color = Color(0xFF8FA0B2), fontSize = 13.sp)
+                    Text(strings.folderEmpty, color = Color(0xFF8FA0B2).tone, fontSize = 13.sp)
                 }
             }
         } else {
@@ -2410,7 +2415,7 @@ fun RecycleBinWindowContent(
                     Column(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
-                            .background(Color(0xFF151B2E))
+                            .background(Color(0xFF151B2E).tone)
                             .padding(8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
@@ -2479,7 +2484,7 @@ fun NotepadWindowContent(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color(0xFF131824))
+                .background(Color(0xFF131824).tone)
                 .padding(horizontal = 6.dp, vertical = 2.dp),
             horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -2557,18 +2562,18 @@ fun NotepadWindowContent(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xFF131824))
+                    .background(Color(0xFF131824).tone)
                     .padding(horizontal = 12.dp, vertical = 4.dp)
                     .testTag("notepad_status"),
                 horizontalArrangement = Arrangement.spacedBy(18.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(strings.lineColumn(line, column), color = Color(0xFFB4BED0), fontSize = 10.sp)
-                Text(strings.characters(value.text.length), color = Color(0xFFB4BED0), fontSize = 10.sp)
+                Text(strings.lineColumn(line, column), color = Color(0xFFB4BED0).tone, fontSize = 10.sp)
+                Text(strings.characters(value.text.length), color = Color(0xFFB4BED0).tone, fontSize = 10.sp)
                 Spacer(Modifier.weight(1f))
-                if (unsaved) Box(Modifier.size(6.dp).clip(CircleShape).background(Color(0xFFB4BED0)))
-                Text("$zoom%", color = Color(0xFFB4BED0), fontSize = 10.sp)
-                Text("UTF-8", color = Color(0xFFB4BED0), fontSize = 10.sp)
+                if (unsaved) Box(Modifier.size(6.dp).clip(CircleShape).background(Color(0xFFB4BED0).tone))
+                Text("$zoom%", color = Color(0xFFB4BED0).tone, fontSize = 10.sp)
+                Text("UTF-8", color = Color(0xFFB4BED0).tone, fontSize = 10.sp)
             }
         }
     }
@@ -2612,7 +2617,7 @@ private fun NotepadMenu(label: String, tag: String, items: @Composable ColumnSco
         DropdownMenu(
             expanded = open,
             onDismissRequest = { open = false },
-            modifier = Modifier.background(Color(0xFF1E263E)).widthIn(min = 220.dp)
+            modifier = Modifier.background(Color(0xFF1E263E).tone).widthIn(min = 220.dp)
         ) {
             items { open = false }
         }
@@ -2638,7 +2643,7 @@ private fun NotepadMenuItem(
         trailingIcon = {
             when {
                 checked -> Icon(Icons.Outlined.Check, contentDescription = null, tint = Appearance.accent, modifier = Modifier.size(16.dp))
-                shortcut.isNotEmpty() -> Text(shortcut, color = Color(0xFF8FA0B2), fontSize = 11.sp)
+                shortcut.isNotEmpty() -> Text(shortcut, color = Color(0xFF8FA0B2).tone, fontSize = 11.sp)
             }
         },
         modifier = if (tag != null) Modifier.testTag(tag) else Modifier
@@ -2699,13 +2704,13 @@ fun CalculationWindowContent() {
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(8.dp))
-                .background(Color(0xFF131824))
+                .background(Color(0xFF131824).tone)
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.End
         ) {
             Text(
                 formulaText.ifEmpty { "0" },
-                color = Color(0xFF8FA0B2),
+                color = Color(0xFF8FA0B2).tone,
                 fontSize = 12.sp,
                 textAlign = TextAlign.End,
                 maxLines = 1,
@@ -2738,8 +2743,8 @@ fun CalculationWindowContent() {
                         val isOp = keySym in listOf("/", "*", "-", "+", "=")
                         val btnColor = when {
                             keySym == "=" -> Appearance.accent // signature accent
-                            isOp -> Color(0xFF161F32)
-                            else -> Color(0xFF131824)
+                            isOp -> Color(0xFF161F32).tone
+                            else -> Color(0xFF131824).tone
                         }
 
                         Button(
@@ -2887,7 +2892,7 @@ fun WindowsShutdownScreen(onShutdownFinish: () -> Unit) {
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 strings.signingOut,
-                color = Color(0xFFAEC6E8),
+                color = Color(0xFFAEC6E8).tone,
                 fontSize = 12.sp,
                 textAlign = TextAlign.Center
             )
@@ -2963,7 +2968,8 @@ const val README_FILE_ID = "readme_txt"
 
 // System icons are named in the current UI language; user files keep their own names.
 fun desktopFileDisplayName(file: DesktopFile, strings: Strings): String = when (file.type) {
-    DesktopFileType.THIS_PC -> strings.thisPc
+    // The Mac style shows the storage itself on the desktop, as a Mac shows its disk
+    DesktopFileType.THIS_PC -> if (DesktopStyle.mac) (if (strings === IndonesianStrings) IndonesianMac else EnglishMac).internalStorage else strings.thisPc
     DesktopFileType.RECYCLE_BIN -> strings.recycleBin
     else -> file.name
 }
@@ -3001,7 +3007,7 @@ fun WindowCaptionButton(
         pressed -> Color(0x26FFFFFF)
         else -> Color.Transparent
     }
-    val iconColor = if (isClose && pressed) Color.White else Color(0xFFE4E7F0)
+    val iconColor = if (isClose && pressed) Color.White else Color(0xFFE4E7F0).tone
     val shape = if (roundTopEnd) RoundedCornerShape(topEnd = 12.dp) else androidx.compose.ui.graphics.RectangleShape
 
     Box(

@@ -204,8 +204,8 @@ private val IndonesianAutomation = AutomationStrings(
 fun automationStringsFor(language: AppLanguage) =
     if (language == AppLanguage.INDONESIAN) IndonesianAutomation else EnglishAutomation
 
-private val Card = Color(0xFF131824)
-private val Muted = Color(0xFF8FA0B2)
+private val Card get() = Color(0xFF131824).tone
+private val Muted get() = Color(0xFF8FA0B2).tone
 private val TIME_PATTERN = Regex("^([01]\\d|2[0-3]):[0-5]\\d$")
 
 /** Settings > Automation: the rules, each with a switch, and a way to add more. */
@@ -239,7 +239,7 @@ fun AutomationSettings(language: AppLanguage) {
                     checked = rule.enabled,
                     onCheckedChange = { on -> Automation.save(context, rules.map { if (it.id == rule.id) it.copy(enabled = on) else it }) },
                     modifier = Modifier.testTag("rule_switch_$i"),
-                    colors = SwitchDefaults.colors(checkedTrackColor = Appearance.accent, checkedThumbColor = Color(0xFF0B1220)),
+                    colors = SwitchDefaults.colors(checkedTrackColor = Appearance.accent, checkedThumbColor = Color(0xFF0B1220).tone),
                 )
                 IconButton(onClick = { Automation.save(context, rules - rule) }, modifier = Modifier.testTag("rule_delete_$i")) {
                     Icon(Icons.Outlined.Delete, contentDescription = null, tint = Muted, modifier = Modifier.size(18.dp))
@@ -301,7 +301,7 @@ private fun RuleEditor(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF1F2638),
+        containerColor = Color(0xFF1F2638).tone,
         modifier = Modifier.testTag("rule_editor"),
         title = { Text(s.addRule, color = Color.White, fontSize = 16.sp) },
         confirmButton = {
@@ -403,7 +403,7 @@ private fun RuleEditor(
 private fun Chip(label: String, selected: Boolean, tag: String, onClick: () -> Unit) {
     Text(
         label,
-        color = if (selected) Color(0xFF0B1220) else Color.White,
+        color = if (selected) Color(0xFF0B1220).tone else Color.White,
         fontSize = 11.sp,
         modifier = Modifier
             .clip(RoundedCornerShape(4.dp))

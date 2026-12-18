@@ -58,7 +58,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.sqrt
 
-private val DsMuted = Color(0xFFA9B4C0)
+private val DsMuted get() = Color(0xFFA9B4C0).tone
 
 @Composable
 private fun indo() = LocalStrings.current === IndonesianStrings
