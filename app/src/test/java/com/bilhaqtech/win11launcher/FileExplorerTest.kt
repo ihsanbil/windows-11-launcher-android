@@ -194,6 +194,51 @@ class FileExplorerTest {
     assertTrue(File(root, "Documents/notes.txt").exists())
   }
 
+  @Test fun ctrl_and_shift_pick_several_items() {
+    val state = ExplorerState(File(root, "Download"))
+    val items = listOf("a", "b", "c", "d", "e").map { File(root, it) }
+    state.click(items[1], items, ctrl = false, shift = false)
+    assertEquals(setOf(items[1]), state.selection)
+    // Shift: everything from the last click
+    state.click(items[3], items, ctrl = false, shift = true)
+    assertEquals(items.subList(1, 4).toSet(), state.selection)
+    // Shift again keeps the same start
+    state.click(items[0], items, ctrl = false, shift = true)
+    assertEquals(items.subList(0, 2).toSet(), state.selection)
+    // Ctrl adds and removes one at a time
+    state.click(items[4], items, ctrl = true, shift = false)
+    assertEquals(setOf(items[0], items[1], items[4]), state.selection)
+    state.click(items[0], items, ctrl = true, shift = false)
+    assertEquals(setOf(items[1], items[4]), state.selection)
+    // A plain click starts over
+    state.click(items[2], items, ctrl = false, shift = false)
+    assertEquals(setOf(items[2]), state.selection)
+    state.selectAll(items)
+    assertEquals(items.toSet(), state.selection)
+  }
+
+  @Test fun tick_boxes_select_several_files_and_delete_them_together() {
+    val state = ExplorerState(File(root, "Download"))
+    show(state)
+    compose.onAllNodesWithTag("explorer_check_report.pdf").assertCountEquals(0)
+    compose.onNodeWithTag("explorer_item_notes.txt").performClick()
+    compose.mainClock.advanceTimeBy(500)
+    compose.waitForIdle()
+    // With something selected every item has a tick box
+    compose.onNodeWithTag("explorer_check_report.pdf").performClick()
+    compose.waitForIdle()
+    compose.onNodeWithText("2 items selected").assertIsDisplayed()
+    compose.onRoot().captureRoboImage("build/screenshots/explorer_multi_select.png")
+    compose.onNodeWithTag("explorer_delete").performClick()
+    compose.waitForIdle()
+    compose.onNodeWithText("Delete these 2 items permanently?").assertIsDisplayed()
+    compose.onNodeWithTag("explorer_dialog_confirm").performClick()
+    compose.waitForIdle()
+    assertFalse(File(root, "Download/notes.txt").exists())
+    assertFalse(File(root, "Download/report.pdf").exists())
+    assertTrue(File(root, "Download/Archive").exists())
+  }
+
   @Test fun search_filters_the_folder() {
     val state = ExplorerState(File(root, "Download"))
     show(state)

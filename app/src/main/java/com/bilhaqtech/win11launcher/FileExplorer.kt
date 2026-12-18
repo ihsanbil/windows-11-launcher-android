@@ -20,6 +20,23 @@ import android.webkit.MimeTypeMap
 import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.ui.input.pointer.isCtrlPressed
+import androidx.compose.ui.input.pointer.isShiftPressed
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.foundation.focusable
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.SelectAll
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -281,6 +298,8 @@ class ExplorerStrings(
     val newTab: String,
     val openInNewTab: String,
     val closeTab: String,
+    val selectAll: String,
+    val clearSelection: String,
 )
 
 private val EnglishExplorer = ExplorerStrings(
@@ -301,6 +320,7 @@ private val EnglishExplorer = ExplorerStrings(
     pasted = { if (it == 1) "1 item pasted" else "$it items pasted" },
     folders = "Folders", drives = "Devices and drives", specs = "Device specifications",
     network = "Network", newTab = "New tab", openInNewTab = "Open in new tab", closeTab = "Close tab",
+    selectAll = "Select all", clearSelection = "Select none",
 )
 
 private val IndonesianExplorer = ExplorerStrings(
@@ -321,6 +341,7 @@ private val IndonesianExplorer = ExplorerStrings(
     pasted = { "$it item ditempel" },
     folders = "Folder", drives = "Perangkat dan drive", specs = "Spesifikasi perangkat",
     network = "Jaringan", newTab = "Tab baru", openInNewTab = "Buka di tab baru", closeTab = "Tutup tab",
+    selectAll = "Pilih semua", clearSelection = "Batalkan pilihan",
 )
 
 @Composable
@@ -345,6 +366,8 @@ class ExplorerState(start: File? = null) {
     private val backStack = mutableStateListOf<File?>()
     private val forwardStack = mutableStateListOf<File?>()
     var selection by mutableStateOf<Set<File>>(emptySet())
+    /** Where a Shift-click range starts: the last item clicked without Shift. */
+    private var anchor: File? = null
     var query by mutableStateOf("")
     /** Bumped after every change on disk so the listing is read again. */
     var version by mutableIntStateOf(0)
@@ -384,6 +407,29 @@ class ExplorerState(start: File? = null) {
 
     fun refresh() { version++ }
 
+    /** A click on an item, as in Windows: alone it selects just that item, Ctrl adds or removes it, Shift selects the range from the last click. */
+    fun click(file: File, entries: List<File>, ctrl: Boolean, shift: Boolean) {
+        val from = anchor?.let(entries::indexOf)?.takeIf { it >= 0 }
+        val to = entries.indexOf(file)
+        selection = when {
+            shift && from != null && to >= 0 -> {
+                val range = entries.subList(minOf(from, to), maxOf(from, to) + 1).toSet()
+                if (ctrl) selection + range else range
+            }
+            ctrl -> if (file in selection) selection - file else selection + file
+            else -> setOf(file)
+        }
+        if (!shift || from == null) anchor = file
+    }
+
+    /** The tick box in front of an item (touch): adds or removes just that item. */
+    fun toggle(file: File) {
+        selection = if (file in selection) selection - file else selection + file
+        anchor = file
+    }
+
+    fun selectAll(entries: List<File>) { selection = entries.toSet() }
+
     fun showNetwork() {
         network = true
         selection = emptySet()
@@ -394,6 +440,7 @@ class ExplorerState(start: File? = null) {
         network = false
         location = dir
         selection = emptySet()
+        anchor = null
         query = ""
         version++
     }
@@ -935,9 +982,28 @@ private fun FolderListing(state: ExplorerState, s: ExplorerStrings, entries: Lis
     var menuFor by remember { mutableStateOf<File?>(null) }
     var backgroundMenu by remember { mutableStateOf(false) }
     val dateFormat = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
+    // Ctrl and Shift as they were when the item was pressed (keyboard or mouse)
+    var ctrlHeld by remember { mutableStateOf(false) }
+    var shiftHeld by remember { mutableStateOf(false) }
+    val focus = remember { FocusRequester() }
 
     Column(
         Modifier.fillMaxSize()
+            .focusRequester(focus)
+            .focusable()
+            .onPreviewKeyEvent { e ->
+                if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when {
+                    e.isCtrlPressed && e.key == Key.A -> { state.selectAll(entries); true }
+                    e.isCtrlPressed && e.key == Key.C -> { a.copy(); true }
+                    e.isCtrlPressed && e.key == Key.X -> { a.cut(); true }
+                    e.isCtrlPressed && e.key == Key.V -> { a.paste(); true }
+                    e.key == Key.Delete -> { a.delete(); true }
+                    e.key == Key.F2 -> { a.rename(); true }
+                    e.key == Key.Escape && state.selection.isNotEmpty() -> { state.selection = emptySet(); true }
+                    else -> false
+                }
+            }
             // Right-click on empty space: New folder / Paste / Refresh
             .pointerInput(Unit) {
                 awaitPointerEventScope {
@@ -974,18 +1040,25 @@ private fun FolderListing(state: ExplorerState, s: ExplorerStrings, entries: Lis
                                 awaitPointerEventScope {
                                     while (true) {
                                         val e = awaitPointerEvent()
+                                        if (e.type == PointerEventType.Press) {
+                                            ctrlHeld = e.keyboardModifiers.isCtrlPressed
+                                            shiftHeld = e.keyboardModifiers.isShiftPressed
+                                        }
                                         if (e.type == PointerEventType.Press && e.buttons.isSecondaryPressed) {
-                                            if (file !in state.selection) state.selection = setOf(file)
+                                            if (file !in state.selection) state.click(file, entries, ctrl = false, shift = false)
                                             menuFor = file
                                         }
                                     }
                                 }
                             }
                             .combinedClickable(
-                                onClick = { state.selection = setOf(file) },
+                                onClick = {
+                                    state.click(file, entries, ctrlHeld, shiftHeld)
+                                    runCatching { focus.requestFocus() }
+                                },
                                 onDoubleClick = { a.open(file) },
                                 onLongClick = {
-                                    if (file !in state.selection) state.selection = setOf(file)
+                                    if (file !in state.selection) state.click(file, entries, ctrl = false, shift = false)
                                     menuFor = file
                                 },
                             )
@@ -994,6 +1067,10 @@ private fun FolderListing(state: ExplorerState, s: ExplorerStrings, entries: Lis
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(Modifier.weight(0.46f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            // Once something is selected every item shows a tick box, so a finger can pick more
+                            AnimatedVisibility(state.selection.isNotEmpty(), enter = fadeIn() + expandHorizontally(), exit = fadeOut() + shrinkHorizontally()) {
+                                SelectBox(selected, Modifier.testTag("explorer_check_${file.name}")) { state.toggle(file) }
+                            }
                             val (icon, tint) = fileIcon(file)
                             Icon(icon, null, tint = if (cut) tint.copy(alpha = 0.45f) else tint, modifier = Modifier.size(18.dp))
                             Text(
@@ -1024,6 +1101,7 @@ private fun FolderListing(state: ExplorerState, s: ExplorerStrings, entries: Lis
         DropdownMenu(expanded = backgroundMenu, onDismissRequest = { backgroundMenu = false }) {
             MenuEntry(s.newFolder, Icons.Outlined.CreateNewFolder) { backgroundMenu = false; a.newFolder() }
             if (ExplorerClipboard.files.isNotEmpty()) MenuEntry(s.paste, Icons.Outlined.ContentPaste) { backgroundMenu = false; a.paste() }
+            if (entries.isNotEmpty()) MenuEntry(s.selectAll, Icons.Outlined.SelectAll) { backgroundMenu = false; state.selectAll(entries) }
             MenuEntry(s.refresh, Icons.Outlined.Refresh) { backgroundMenu = false; state.refresh() }
         }
     }
@@ -1131,3 +1209,17 @@ internal fun DialogButton(label: String, primary: Boolean, tag: String, onClick:
 
 /** True while File Explorer's window is phone-narrow. */
 private val LocalExplorerNarrow = androidx.compose.runtime.staticCompositionLocalOf { false }
+
+/** Round-cornered tick box in front of an item, filled with the accent colour when it is selected. */
+@Composable
+private fun SelectBox(checked: Boolean, modifier: Modifier = Modifier, onToggle: () -> Unit) {
+    val fill by animateColorAsState(if (checked) Appearance.accent else Color.Transparent, label = "select_fill")
+    Box(
+        modifier.size(18.dp).clip(RoundedCornerShape(4.dp)).background(fill)
+            .border(1.dp, if (checked) Appearance.accent else MutedText, RoundedCornerShape(4.dp))
+            .clickable(onClick = onToggle),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (checked) Icon(Icons.Outlined.Check, null, tint = Color.White, modifier = Modifier.size(13.dp))
+    }
+}
