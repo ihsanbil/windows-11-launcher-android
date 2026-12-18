@@ -7,6 +7,14 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.Icon
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -125,6 +133,7 @@ fun TerminalContent(session: TerminalSession, strings: TerminalStrings) {
             .imePadding()
             .testTag("terminal")
     ) {
+        AgentBar(strings, enabled = !session.busy) { agent -> session.submit(agent.command) }
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -243,5 +252,51 @@ private fun TouchKey(label: String, tag: String, highlight: Boolean = false, onC
         contentAlignment = Alignment.Center
     ) {
         Text(label, color = if (highlight) TermAccent else TermText, fontSize = 13.sp, fontFamily = FontFamily.Monospace)
+    }
+}
+
+/** Top bar of the Terminal: Run agent, a menu of the coding agents that start in Termux. */
+@Composable
+private fun AgentBar(strings: TerminalStrings, enabled: Boolean, onPick: (TermuxAgents.Agent) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().background(Color(0xFF151515)).padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box {
+            Row(
+                Modifier.height(30.dp).clip(RoundedCornerShape(4.dp))
+                    .background(if (open) TermAccent.copy(alpha = 0.18f) else Color.Transparent)
+                    .clickable(enabled = enabled) { open = true }
+                    .padding(horizontal = 10.dp)
+                    .testTag("terminal_agents"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(Icons.Outlined.Code, null, tint = if (enabled) TermAccent else TermDim, modifier = Modifier.size(16.dp))
+                Text(strings.runAgent, color = if (enabled) TermBright else TermDim, fontSize = 12.sp)
+                Icon(Icons.Outlined.ExpandMore, null, tint = TermDim, modifier = Modifier.size(16.dp))
+            }
+            DropdownMenu(
+                expanded = open,
+                onDismissRequest = { open = false },
+                shape = RoundedCornerShape(8.dp),
+                containerColor = Color(0xFF1F1F1F),
+            ) {
+                TermuxAgents.Agent.entries.forEach { agent ->
+                    DropdownMenuItem(
+                        text = {
+                            Column {
+                                Text(agent.title, color = TermBright, fontSize = 13.sp)
+                                Text(strings.agentAbout(agent), color = TermDim, fontSize = 11.sp)
+                            }
+                        },
+                        onClick = { open = false; onPick(agent) },
+                        modifier = Modifier.testTag("terminal_agent_${agent.command}"),
+                    )
+                }
+                Text(strings.agentHint, color = TermDim, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+            }
+        }
     }
 }

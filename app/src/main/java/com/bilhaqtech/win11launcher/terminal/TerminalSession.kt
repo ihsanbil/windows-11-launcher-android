@@ -57,6 +57,8 @@ class TerminalSession(
     var onStart: (String) -> Unit = {}
     /** Closes the Terminal window (`exit`). */
     var onExit: () -> Unit = {}
+    /** Asks Android for a permission (Termux's RUN_COMMAND for the coding agents). */
+    var onRequestPermission: (String) -> Unit = {}
 
     private var process: Process? = null
     private var stdin: OutputStream? = null
@@ -264,6 +266,7 @@ class TerminalSession(
             "history", "get-history", "doskey" ->
                 history.forEachIndexed { i, h -> add("${(i + 1).toString().padStart(4)}  $h", LineKind.OUTPUT) }
             "ipconfig" -> ipconfig()
+            "gemini", "opencode" -> runAgent(TermuxAgents.agent(word)!!, arg)
             "termux", "winlator" -> if (!openCompanion(app, word)) error(strings.notInstalled(word.replaceFirstChar { it.uppercase() }))
             "systeminfo", "ver", "\$psversiontable" -> systemInfo()
             "start", "open", "start-process" -> {
@@ -272,6 +275,23 @@ class TerminalSession(
             else -> return false
         }
         return true
+    }
+
+    /** Gemini CLI or opencode, in a Termux session (they need Node.js and a real terminal). */
+    private fun runAgent(agent: TermuxAgents.Agent, arg: String) {
+        val args = arg.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        when (TermuxAgents.run(app, agent, args)) {
+            TermuxAgents.Result.SENT -> {
+                info(strings.agentStarted(agent.title))
+                openCompanion(app, "termux")
+            }
+            TermuxAgents.Result.NOT_INSTALLED -> error(strings.notInstalled("Termux"))
+            TermuxAgents.Result.NO_PERMISSION -> {
+                strings.agentPermission.lines().forEach { info(it) }
+                onRequestPermission(TermuxAgents.PERMISSION)
+            }
+            TermuxAgents.Result.REFUSED -> strings.agentRefused.lines().forEach { error(it) }
+        }
     }
 
     private fun ipconfig() {

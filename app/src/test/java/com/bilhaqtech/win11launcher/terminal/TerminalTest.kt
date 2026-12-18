@@ -118,6 +118,28 @@ class TerminalTest {
   }
 
   @Test
+  fun agents_start_in_termux_or_explain_what_is_missing() {
+    val script = TermuxAgents.script(TermuxAgents.Agent.GEMINI, listOf("-p", "it's"))
+    assertTrue(script.contains("npm install -g @google/gemini-cli"))
+    assertTrue(script.endsWith("exec gemini '-p' 'it'\\''s'"))
+    assertEquals(TermuxAgents.Agent.OPENCODE, TermuxAgents.agent("opencode"))
+    // opencode has no Android build: it runs inside Debian (proot-distro)
+    val oc = TermuxAgents.script(TermuxAgents.Agent.OPENCODE, emptyList())
+    assertTrue(oc.contains("proot-distro install debian"))
+    assertTrue(oc.contains("npm install -g opencode-ai"))
+
+    // Without Termux the menu says so instead of failing quietly
+    compose.setContent { Win11Theme { TerminalContent(TerminalSession(context).also { session = it }, EnglishTerminalStrings) } }
+    compose.onNodeWithTag("terminal_agents").performClick()
+    compose.waitForIdle()
+    compose.onNodeWithTag("terminal_agent_opencode").assertIsDisplayed()
+    compose.onRoot().captureRoboImage(filePath = "build/screenshots/terminal_agents.png")
+    compose.onNodeWithTag("terminal_agent_gemini").performClick()
+    compose.waitForIdle()
+    assertTrue(session!!.lines.any { it.kind == LineKind.ERROR && it.text.startsWith("Termux is not installed") })
+  }
+
+  @Test
   fun terminal_window_from_taskbar() {
     compose.setContent { Win11Theme { Windows11SimulatorApp() } }
     compose.onNodeWithTag("taskbar_terminal").performClick()

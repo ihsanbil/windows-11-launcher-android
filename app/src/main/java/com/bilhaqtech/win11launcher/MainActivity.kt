@@ -104,6 +104,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.core.app.ActivityCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -1025,6 +1026,7 @@ fun Windows11SimulatorApp() {
     // Terminal `start <link | app>` and `exit`
     terminalSession?.let { term ->
         term.onExit = { closeWindow(WindowType.TERMINAL.name) }
+        term.onRequestPermission = { permission -> (context as? Activity)?.let { ActivityCompat.requestPermissions(it, arrayOf(permission), 0) } }
         term.onStart = { target ->
             val app = installedApps.firstOrNull { it.packageName == target }
                 ?: installedApps.firstOrNull { it.label.equals(target, ignoreCase = true) }

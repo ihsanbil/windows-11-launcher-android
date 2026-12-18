@@ -57,11 +57,15 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!-- Android 11+ package visibility: lets the launcher list every app that has a launcher icon -->
+    <!-- Terminal: start Gemini CLI / opencode in a Termux session -->
+    <uses-permission android:name="com.termux.permission.RUN_COMMAND" />
+
     <queries>
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <package android:name="com.termux" />
         <!-- File Explorer's Open with: apps that open a file -->
         <intent>
             <action android:name="android.intent.action.VIEW" />

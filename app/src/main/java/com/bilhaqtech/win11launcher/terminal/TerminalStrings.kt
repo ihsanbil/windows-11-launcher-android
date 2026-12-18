@@ -15,6 +15,12 @@ data class TerminalStrings(
     val ipconfigTitle: String,
     val noNetwork: String,
     val interrupt: String,
+    val agentStarted: (String) -> String,
+    val agentPermission: String,
+    val agentRefused: String,
+    val runAgent: String,
+    val agentHint: String,
+    val agentAbout: (TermuxAgents.Agent) -> String,
 )
 
 val EnglishTerminalStrings = TerminalStrings(
@@ -29,6 +35,7 @@ val EnglishTerminalStrings = TerminalStrings(
           ipconfig             Network addresses
           systeminfo, ver      Device and Android version
           start <link|app>     Open a link in the browser, or an app by name or package
+          gemini, opencode     Start Gemini CLI or opencode in Termux (installed on first use)
           termux, winlator     Open the Linux terminal or the Windows program runner
           exit                 Close the terminal
 
@@ -54,6 +61,22 @@ val EnglishTerminalStrings = TerminalStrings(
     ipconfigTitle = "Android IP Configuration",
     noNetwork = "No active network connection.",
     interrupt = "Stop (Ctrl+C)",
+    agentStarted = { "$it is starting in Termux. The first run downloads what it needs (opencode also sets up Debian, about 500 MB), which takes several minutes." },
+    agentPermission = """
+        BDeck needs permission to run commands in Termux. Allow it in the dialog, then run the command again.
+        Termux must also accept commands from other apps, once. In Termux type:
+          echo allow-external-apps=true >> ~/.termux/termux.properties && termux-reload-settings
+    """.trimIndent(),
+    runAgent = "Run agent",
+    agentHint = "Runs in Termux. Or type gemini / opencode.",
+    agentAbout = { when (it) {
+        TermuxAgents.Agent.GEMINI -> "Google's coding agent. Sign in with a Google account."
+        TermuxAgents.Agent.OPENCODE -> "Open-source coding agent for many AI providers."
+    } },
+    agentRefused = """
+        Termux refused the command. Update Termux from F-Droid or GitHub (the Play Store version is outdated), and in Termux type:
+          echo allow-external-apps=true >> ~/.termux/termux.properties && termux-reload-settings
+    """.trimIndent(),
 )
 
 val IndonesianTerminalStrings = TerminalStrings(
@@ -68,6 +91,7 @@ val IndonesianTerminalStrings = TerminalStrings(
           ipconfig             Alamat jaringan
           systeminfo, ver      Perangkat dan versi Android
           start <tautan|app>   Buka tautan di browser, atau aplikasi lewat nama atau paket
+          gemini, opencode     Jalankan Gemini CLI atau opencode di Termux (dipasang saat pertama dipakai)
           termux, winlator     Buka terminal Linux atau penjalan program Windows
           exit                 Tutup terminal
 
@@ -93,6 +117,22 @@ val IndonesianTerminalStrings = TerminalStrings(
     ipconfigTitle = "Konfigurasi IP Android",
     noNetwork = "Tidak ada koneksi jaringan aktif.",
     interrupt = "Hentikan (Ctrl+C)",
+    agentStarted = { "$it dijalankan di Termux. Saat pertama, semua yang dibutuhkan diunduh dulu (opencode juga memasang Debian, sekitar 500 MB), butuh beberapa menit." },
+    agentPermission = """
+        BDeck perlu izin untuk menjalankan perintah di Termux. Izinkan di dialog, lalu jalankan perintahnya lagi.
+        Termux juga harus menerima perintah dari aplikasi lain, cukup sekali. Di Termux ketik:
+          echo allow-external-apps=true >> ~/.termux/termux.properties && termux-reload-settings
+    """.trimIndent(),
+    runAgent = "Jalankan agent",
+    agentHint = "Berjalan di Termux. Bisa juga ketik gemini / opencode.",
+    agentAbout = { when (it) {
+        TermuxAgents.Agent.GEMINI -> "Agen coding dari Google. Masuk dengan akun Google."
+        TermuxAgents.Agent.OPENCODE -> "Agen coding open source untuk banyak penyedia AI."
+    } },
+    agentRefused = """
+        Termux menolak perintahnya. Perbarui Termux dari F-Droid atau GitHub (versi Play Store sudah usang), lalu di Termux ketik:
+          echo allow-external-apps=true >> ~/.termux/termux.properties && termux-reload-settings
+    """.trimIndent(),
 )
 
 fun terminalStringsFor(language: AppLanguage): TerminalStrings = when (language) {
