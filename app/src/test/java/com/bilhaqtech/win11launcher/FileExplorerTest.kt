@@ -18,6 +18,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.doubleClick
 import com.bilhaqtech.win11launcher.ui.theme.Win11Theme
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -237,6 +238,46 @@ class FileExplorerTest {
     assertFalse(File(root, "Download/notes.txt").exists())
     assertFalse(File(root, "Download/report.pdf").exists())
     assertTrue(File(root, "Download/Archive").exists())
+  }
+
+  @Test fun zip_round_trip_and_unsafe_entries_are_skipped() {
+    val download = File(root, "Download")
+    val zip = ExplorerFs.compress(listOf(File(download, "notes.txt"), File(download, "Archive")), download)!!
+    assertEquals("Download.zip", zip.name)
+    val out = ExplorerFs.extract(zip)!!
+    assertEquals("Download", out.name)
+    assertEquals("hello", File(out, "notes.txt").readText())
+    assertTrue(File(out, "Archive").isDirectory)
+    // A name that climbs out of the folder is not written
+    val evil = File(download, "evil.zip")
+    java.util.zip.ZipOutputStream(evil.outputStream()).use { z ->
+      z.putNextEntry(java.util.zip.ZipEntry("../escaped.txt")); z.write("x".toByteArray()); z.closeEntry()
+      z.putNextEntry(java.util.zip.ZipEntry("ok.txt")); z.write("y".toByteArray()); z.closeEntry()
+    }
+    val dir = ExplorerFs.extract(evil)!!
+    assertFalse(File(download, "escaped.txt").exists())
+    assertEquals("y", File(dir, "ok.txt").readText())
+    // Not a ZIP at all
+    assertEquals(null, ExplorerFs.extract(File(download, "report.pdf")))
+  }
+
+  @Test fun extract_all_from_the_menu() {
+    val download = File(root, "Download")
+    ExplorerFs.compress(listOf(File(download, "notes.txt")), download)!!.renameTo(File(download, "pack.zip"))
+    File(download, "notes.txt").delete()
+    show(ExplorerState(download))
+    compose.onNodeWithTag("explorer_item_pack.zip").performTouchInput { longClick() }
+    compose.waitForIdle()
+    compose.onNodeWithTag("explorer_open_with").assertIsDisplayed()
+    compose.onRoot().captureRoboImage("build/screenshots/explorer_zip_menu.png")
+    compose.onNodeWithTag("explorer_extract").performClick()
+    compose.waitUntil(5000) {
+      org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+      File(download, "pack/notes.txt").exists() && compose.onAllNodesWithTag("explorer_working").fetchSemanticsNodes().isEmpty() }
+    compose.waitUntil(5000) {
+      org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+      compose.onAllNodesWithTag("explorer_item_pack").fetchSemanticsNodes().isNotEmpty() }
+    assertEquals("hello", File(download, "pack/notes.txt").readText())
   }
 
   @Test fun search_filters_the_folder() {

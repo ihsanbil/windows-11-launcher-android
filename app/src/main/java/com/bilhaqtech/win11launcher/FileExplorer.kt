@@ -10,6 +10,23 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.pm.ActivityInfo
+import android.content.pm.ResolveInfo
+import android.content.ComponentName
+import androidx.compose.foundation.layout.heightIn
+import androidx.core.graphics.drawable.toBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Unarchive
+import androidx.compose.material.icons.outlined.Archive
+import java.nio.charset.Charset
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -203,6 +220,64 @@ object ExplorerFs {
         else -> String.format(Locale.US, "%.2f GB", bytes / (1024.0 * 1024 * 1024))
     }
 
+    fun isZip(file: File): Boolean = file.isFile && file.extension.equals("zip", ignoreCase = true)
+
+    /**
+     * Unpacks [zip] into a new folder named after it, next to it, like Windows' Extract all.
+     * Returns the folder, or null when the archive can't be read. Entries that would land outside
+     * the folder (../ in their name) are skipped.
+     */
+    fun extract(zip: File): File? {
+        val parent = zip.parentFile ?: return null
+        // Names are UTF-8 in most archives; older Windows tools wrote them in the DOS code page
+        fun open(charset: Charset) = ZipFile(zip, charset).also { z ->
+            runCatching { z.entries().toList().forEach { it.name } }.onFailure { z.close(); throw it }
+        }
+        val archive = runCatching { open(Charsets.UTF_8) }.recoverCatching { open(Charset.forName("CP437")) }.getOrNull() ?: return null
+        val dest = File(parent, uniqueName(parent, zip.nameWithoutExtension.ifBlank { zip.name }))
+        return archive.use { z ->
+            runCatching {
+                val root = dest.apply { mkdirs() }.canonicalFile
+                for (entry in z.entries()) {
+                    val out = File(root, entry.name).canonicalFile
+                    if (out.path != root.path && !out.path.startsWith(root.path + File.separator)) continue
+                    if (entry.isDirectory) { out.mkdirs(); continue }
+                    out.parentFile?.mkdirs()
+                    z.getInputStream(entry).use { input -> out.outputStream().use { input.copyTo(it) } }
+                }
+                dest
+            }.getOrElse { dest.deleteRecursively(); null }
+        }
+    }
+
+    /** Files extracted into [dir], counted for the message after Extract all. */
+    fun countFiles(dir: File): Int = dir.walkTopDown().count { it.isFile }
+
+    /** Packs [files] (folders with everything in them) into a new ZIP in [dir]; null when it failed. */
+    fun compress(files: List<File>, dir: File): File? {
+        if (files.isEmpty()) return null
+        val name = (if (files.size == 1) files[0].nameWithoutExtension.ifBlank { files[0].name } else dir.name) + ".zip"
+        val zip = File(dir, uniqueName(dir, name))
+        return runCatching {
+            ZipOutputStream(zip.outputStream().buffered()).use { out ->
+                for (src in files) {
+                    val base = src.parentFile ?: continue
+                    src.walkTopDown().filter { it != zip }.forEach { f ->
+                        val path = f.relativeTo(base).invariantSeparatorsPath
+                        if (f.isDirectory) {
+                            out.putNextEntry(ZipEntry("$path/")); out.closeEntry()
+                        } else {
+                            out.putNextEntry(ZipEntry(path).apply { time = f.lastModified() })
+                            f.inputStream().use { it.copyTo(out) }
+                            out.closeEntry()
+                        }
+                    }
+                }
+            }
+            zip
+        }.getOrElse { zip.delete(); null }
+    }
+
     fun mimeType(file: File): String =
         MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase(Locale.ROOT)) ?: "*/*"
 }
@@ -300,6 +375,16 @@ class ExplorerStrings(
     val closeTab: String,
     val selectAll: String,
     val clearSelection: String,
+    val openWith: String,
+    val openWithTitle: (String) -> String,
+    val extractAll: String,
+    val extracting: String,
+    val extracted: (Int) -> String,
+    val extractFailed: String,
+    val compress: String,
+    val compressing: String,
+    val compressed: String,
+    val compressFailed: String,
 )
 
 private val EnglishExplorer = ExplorerStrings(
@@ -321,6 +406,12 @@ private val EnglishExplorer = ExplorerStrings(
     folders = "Folders", drives = "Devices and drives", specs = "Device specifications",
     network = "Network", newTab = "New tab", openInNewTab = "Open in new tab", closeTab = "Close tab",
     selectAll = "Select all", clearSelection = "Select none",
+    openWith = "Open with", openWithTitle = { "Open \"$it\" with" },
+    extractAll = "Extract all", extracting = "Extracting…",
+    extracted = { if (it == 1) "1 file extracted" else "$it files extracted" },
+    extractFailed = "This archive can't be read. It may be damaged, protected with a password, or not a ZIP file.",
+    compress = "Compress to ZIP file", compressing = "Compressing…", compressed = "ZIP file created",
+    compressFailed = "The ZIP file couldn't be created.",
 )
 
 private val IndonesianExplorer = ExplorerStrings(
@@ -342,6 +433,12 @@ private val IndonesianExplorer = ExplorerStrings(
     folders = "Folder", drives = "Perangkat dan drive", specs = "Spesifikasi perangkat",
     network = "Jaringan", newTab = "Tab baru", openInNewTab = "Buka di tab baru", closeTab = "Tutup tab",
     selectAll = "Pilih semua", clearSelection = "Batalkan pilihan",
+    openWith = "Buka dengan", openWithTitle = { "Buka \"$it\" dengan" },
+    extractAll = "Ekstrak semua", extracting = "Mengekstrak…",
+    extracted = { "$it file diekstrak" },
+    extractFailed = "Arsip ini tidak bisa dibaca. Mungkin rusak, dikunci kata sandi, atau bukan file ZIP.",
+    compress = "Kompres ke file ZIP", compressing = "Mengompres…", compressed = "File ZIP dibuat",
+    compressFailed = "File ZIP tidak bisa dibuat.",
 )
 
 @Composable
@@ -571,6 +668,10 @@ fun FileExplorerWindow(state: ExplorerState = remember { ExplorerState() }, onOp
 
     var renaming by remember { mutableStateOf<File?>(null) }
     var confirmDelete by remember { mutableStateOf<List<File>?>(null) }
+    var openWith by remember { mutableStateOf<File?>(null) }
+    // Extract or compress running: its message, shown over the window until it is done
+    var working by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
 
     fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
     fun open(file: File) {
@@ -601,6 +702,28 @@ fun FileExplorerWindow(state: ExplorerState = remember { ExplorerState() }, onOp
         rename = { state.selection.singleOrNull()?.let { renaming = it } },
         delete = { if (state.selection.isNotEmpty()) confirmDelete = state.selection.toList() },
         openInNewTab = onOpenInNewTab,
+        openWith = { openWith = it },
+        extract = { zip ->
+            working = s.extracting
+            scope.launch(Dispatchers.Main) {
+                val dir = withContext(Dispatchers.IO) { ExplorerFs.extract(zip) }
+                val count = dir?.let { withContext(Dispatchers.IO) { ExplorerFs.countFiles(it) } } ?: 0
+                working = null
+                state.refresh()
+                if (dir == null) toast(s.extractFailed) else { state.selection = setOf(dir); toast(s.extracted(count)) }
+            }
+        },
+        compress = compress@{
+            val dir = location ?: return@compress
+            val files = state.selection.toList().ifEmpty { return@compress }
+            working = s.compressing
+            scope.launch(Dispatchers.Main) {
+                val zip = withContext(Dispatchers.IO) { ExplorerFs.compress(files, dir) }
+                working = null
+                state.refresh()
+                if (zip == null) toast(s.compressFailed) else { state.selection = setOf(zip); toast(s.compressed) }
+            }
+        },
     )
 
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().testTag("file_explorer")) {
@@ -632,6 +755,15 @@ fun FileExplorerWindow(state: ExplorerState = remember { ExplorerState() }, onOp
                 renaming = null
             }, onCancel = { renaming = null })
         }
+        openWith?.let { file ->
+            OpenWithDialog(s, file, onDone = { opened -> openWith = null; if (opened == false) toast(s.noAppToOpen) })
+        }
+        working?.let { text ->
+            DialogFrame {
+                Text(text, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                LinearProgressIndicator(Modifier.fillMaxWidth().testTag("explorer_working"), color = Appearance.accent, trackColor = Color(0x33FFFFFF))
+            }
+        }
         confirmDelete?.let { files ->
             ExplorerDialog(
                 title = s.deleteTitle(files.size),
@@ -660,6 +792,9 @@ private class ExplorerActions(
     val rename: () -> Unit,
     val delete: () -> Unit,
     val openInNewTab: ((File) -> Unit)?,
+    val openWith: (File) -> Unit = {},
+    val extract: (File) -> Unit = {},
+    val compress: () -> Unit = {},
 )
 
 /** Opens a file in whatever app the tablet has for it, in a window when windows are on; APKs get BDeck's installer. */
@@ -676,6 +811,64 @@ internal fun openFile(context: Context, file: File): Boolean = if (ApkInstall.is
     false
 } catch (_: ActivityNotFoundException) {
     false
+}
+
+private fun viewIntent(context: Context, file: File): Intent =
+    Intent(Intent.ACTION_VIEW)
+        .setDataAndType(FileProvider.getUriForFile(context, "${context.packageName}.files", file), ExplorerFs.mimeType(file))
+        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+
+/** The apps that can open [file], by name, for Open with. */
+internal fun openWithApps(context: Context, file: File): List<ResolveInfo> = runCatching {
+    val pm = context.packageManager
+    pm.queryIntentActivities(viewIntent(context, file), PackageManager.MATCH_DEFAULT_ONLY)
+        .filter { it.activityInfo.packageName != context.packageName }
+        .distinctBy { it.activityInfo.packageName to it.activityInfo.name }
+        .sortedBy { it.loadLabel(pm).toString().lowercase(Locale.ROOT) }
+}.getOrDefault(emptyList())
+
+/** Opens [file] in the app the user picked. */
+internal fun openFileWith(context: Context, file: File, app: ActivityInfo): Boolean = try {
+    WindowMode.start(context, viewIntent(context, file).setComponent(ComponentName(app.packageName, app.name)))
+} catch (_: IllegalArgumentException) {
+    false
+} catch (_: ActivityNotFoundException) {
+    false
+} catch (_: SecurityException) {
+    false
+}
+
+/** Open with: every app that can open the file, with its icon; picking one opens the file there. */
+@Composable
+private fun OpenWithDialog(s: ExplorerStrings, file: File, onDone: (Boolean?) -> Unit) {
+    val context = LocalContext.current
+    val pm = context.packageManager
+    val apps = remember(file) { openWithApps(context, file) }
+    LaunchedEffect(apps) { if (apps.isEmpty()) onDone(false) }
+    if (apps.isEmpty()) return
+    DialogFrame {
+        Text(s.openWithTitle(file.name), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        LazyColumn(Modifier.heightIn(max = 320.dp).fillMaxWidth()) {
+            items(apps, key = { it.activityInfo.packageName + "/" + it.activityInfo.name }) { app ->
+                val label = remember(app) { app.loadLabel(pm).toString() }
+                val icon = remember(app) { runCatching { app.loadIcon(pm).toBitmap(64, 64).asImageBitmap() }.getOrNull() }
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp))
+                        .clickable { onDone(openFileWith(context, file, app.activityInfo)) }
+                        .testTag("open_with_${app.activityInfo.packageName}")
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    if (icon != null) androidx.compose.foundation.Image(icon, null, Modifier.size(28.dp)) else Spacer(Modifier.size(28.dp))
+                    Text(label, color = Color.White, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            DialogButton(s.cancel, primary = false, tag = "explorer_dialog_cancel") { onDone(null) }
+        }
+    }
 }
 
 /** Storage root and Android's standard folders read like Windows' ("Download" shows as Downloads). */
@@ -1090,6 +1283,9 @@ private fun FolderListing(state: ExplorerState, s: ExplorerStrings, entries: Lis
                         if (file.isDirectory) a.openInNewTab?.let { newTab ->
                             MenuEntry(s.openInNewTab, Icons.Outlined.Tab) { menuFor = null; newTab(file) }
                         }
+                        if (file.isFile) MenuEntry(s.openWith, Icons.AutoMirrored.Outlined.OpenInNew, "explorer_open_with") { menuFor = null; a.openWith(file) }
+                        if (ExplorerFs.isZip(file)) MenuEntry(s.extractAll, Icons.Outlined.Unarchive, "explorer_extract") { menuFor = null; a.extract(file) }
+                        MenuEntry(s.compress, Icons.Outlined.Archive, "explorer_compress") { menuFor = null; a.compress() }
                         MenuEntry(s.cut, Icons.Outlined.ContentCut) { menuFor = null; a.cut() }
                         MenuEntry(s.copy, Icons.Outlined.ContentCopy) { menuFor = null; a.copy() }
                         if (state.selection.size == 1) MenuEntry(s.rename, Icons.Outlined.DriveFileRenameOutline) { menuFor = null; a.rename() }
@@ -1113,11 +1309,12 @@ private fun HeaderCell(text: String, modifier: Modifier) {
 }
 
 @Composable
-private fun MenuEntry(label: String, icon: ImageVector, onClick: () -> Unit) {
+private fun MenuEntry(label: String, icon: ImageVector, tag: String? = null, onClick: () -> Unit) {
     DropdownMenuItem(
         text = { Text(label, fontSize = 13.sp) },
         leadingIcon = { Icon(icon, null, modifier = Modifier.size(16.dp)) },
         onClick = onClick,
+        modifier = if (tag != null) Modifier.testTag(tag) else Modifier,
     )
 }
 

@@ -62,6 +62,11 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <!-- File Explorer's Open with: apps that open a file -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="*/*" />
+        </intent>
         <!-- Widgets board: apps that offer home screen widgets -->
         <intent>
             <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
