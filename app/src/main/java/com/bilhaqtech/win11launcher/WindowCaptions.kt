@@ -3,6 +3,7 @@ package com.bilhaqtech.win11launcher
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.annotation.SuppressLint
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -335,6 +336,15 @@ class WindowCaptionController(private val service: AccessibilityService) {
         val now = SystemClock.uptimeMillis()
         closedAt.values.removeAll { now - it > CLOSE_QUIET_MS }
         val all = runCatching { service.windows }.getOrNull().orEmpty()
+        if (recentsShowing(all)) {
+            // Android's own recent apps screen is up (a swipe up and hold): the windows shrink into
+            // cards there, so their bars and the taskbar step aside until it closes
+            captions.values.forEach { hideView(it) }
+            taskbar.update(emptyList(), false)
+            handler.removeCallbacks(recheck)
+            handler.postDelayed(recheck, 1500)
+            return
+        }
         val imeShown = all.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
         val windows = all.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
             .sortedByDescending { it.layer }
@@ -436,6 +446,22 @@ class WindowCaptionController(private val service: AccessibilityService) {
                 "#${w.id} type=${w.type} layer=${w.layer} ${root?.packageName ?: "(unreadable)"} root=${root?.className} " +
                     "title=\"${w.title}\" $b focused=${w.isFocused} active=${w.isActive} parent=${runCatching { w.parent?.id }.getOrNull()}"
             )
+        }
+    }
+
+    /** The app that draws Android's recent apps screen, when it is not BDeck (the system launcher). */
+    private val recentsPackage: String? by lazy {
+        val res = android.content.res.Resources.getSystem()
+        val id = res.getIdentifier("config_recentsComponentName", "string", "android")
+        val name = if (id != 0) runCatching { res.getString(id) }.getOrNull() else null
+        name?.let { ComponentName.unflattenFromString(it)?.packageName }?.takeIf { it != service.packageName }
+    }
+
+    private fun recentsShowing(all: List<AccessibilityWindowInfo>): Boolean {
+        val pkg = recentsPackage ?: return false
+        return all.any { w ->
+            w.type == AccessibilityWindowInfo.TYPE_APPLICATION &&
+                runCatching { w.root?.packageName?.toString() }.getOrNull() == pkg
         }
     }
 
