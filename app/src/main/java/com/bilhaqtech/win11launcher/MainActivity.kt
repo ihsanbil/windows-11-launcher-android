@@ -137,6 +137,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         CrashLog.install(this)
         ShizukuShell.init(this)
+        DesktopStyle.load(this)
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         hideSystemBars()
@@ -252,8 +253,11 @@ object HomeEvents {
     val openTaskView = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 }
 
-// Height of the simulated Windows taskbar.
-val TaskbarHeight = 48.dp
+// Height of the simulated Windows taskbar, or the room the Mac-style Dock keeps free.
+val TaskbarHeight: Dp get() = if (DesktopStyle.mac) DockReserve else 48.dp
+
+/** Windows open from and minimize into the middle of the taskbar or Dock. */
+private val WindowOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
 
 /** Window id of the first browser window; other profiles open as "BROWSER:<profile id>". */
 const val MAIN_BROWSER = "BROWSER"
@@ -266,30 +270,30 @@ fun defaultWindowSize(screenWidth: Dp, screenHeight: Dp, type: WindowType? = nul
     if (type == WindowType.TERMINAL) {
         return DpSize(
             (screenWidth * 0.6f).coerceIn(360.dp, 900.dp).coerceAtMost(screenWidth - 16.dp),
-            (screenHeight * 0.68f).coerceIn(320.dp, 600.dp).coerceAtMost(screenHeight - TaskbarHeight - 16.dp)
+            (screenHeight * 0.68f).coerceIn(320.dp, 600.dp).coerceAtMost(screenHeight - TaskbarHeight - TopBarHeight - 16.dp)
         )
     }
     if (type == WindowType.THIS_PC) {
         return DpSize(
             (screenWidth * 0.62f).coerceIn(360.dp, 960.dp).coerceAtMost(screenWidth - 16.dp),
-            (screenHeight * 0.78f).coerceAtMost(screenHeight - TaskbarHeight - 16.dp)
+            (screenHeight * 0.78f).coerceAtMost(screenHeight - TaskbarHeight - TopBarHeight - 16.dp)
         )
     }
     if (type == WindowType.SETTINGS || type == WindowType.TASK_MANAGER || type == WindowType.STORE) {
         // Room for the navigation pane beside the page, as these open on Windows
         return DpSize(
             (screenWidth * 0.72f).coerceIn(360.dp, 1040.dp).coerceAtMost(screenWidth - 16.dp),
-            (screenHeight * 0.84f).coerceIn(400.dp, 720.dp).coerceAtMost(screenHeight - TaskbarHeight - 16.dp)
+            (screenHeight * 0.84f).coerceIn(400.dp, 720.dp).coerceAtMost(screenHeight - TaskbarHeight - TopBarHeight - 16.dp)
         )
     }
     if (type == WindowType.BROWSER) {
         return DpSize(
             (screenWidth * 0.75f).coerceIn(360.dp, 1100.dp).coerceAtMost(screenWidth - 16.dp),
-            (screenHeight * 0.85f).coerceAtMost(screenHeight - TaskbarHeight - 16.dp)
+            (screenHeight * 0.85f).coerceAtMost(screenHeight - TaskbarHeight - TopBarHeight - 16.dp)
         )
     }
     val width = (screenWidth * 0.45f).coerceIn(320.dp, 640.dp).coerceAtMost(screenWidth - 16.dp)
-    val height = (screenHeight * 0.72f).coerceIn(400.dp, 620.dp).coerceAtMost(screenHeight - TaskbarHeight - 16.dp)
+    val height = (screenHeight * 0.72f).coerceIn(400.dp, 620.dp).coerceAtMost(screenHeight - TaskbarHeight - TopBarHeight - 16.dp)
     return DpSize(width, height)
 }
 
@@ -297,7 +301,7 @@ fun defaultWindowSize(screenWidth: Dp, screenHeight: Dp, type: WindowType? = nul
 fun clampWindowPosition(x: Dp, y: Dp, size: DpSize, screenWidth: Dp, screenHeight: Dp): Pair<Dp, Dp> {
     val minVisible = 96.dp
     val clampedX = x.coerceIn(minVisible - size.width, (screenWidth - minVisible).coerceAtLeast(0.dp))
-    val clampedY = y.coerceIn(0.dp, (screenHeight - TaskbarHeight - 38.dp).coerceAtLeast(0.dp))
+    val clampedY = y.coerceIn(TopBarHeight, (screenHeight - TaskbarHeight - 38.dp).coerceAtLeast(TopBarHeight))
     return clampedX to clampedY
 }
 
@@ -981,6 +985,37 @@ fun Windows11SimulatorApp() {
         if (existing != null) toggleWindowFromTaskbar(existing.id)
         else openWindow(type, null, builtInLabel(type, strings))
     }
+    val onPower: (PowerAction) -> Unit = { action ->
+        isStartMenuOpen = false
+        when (action) {
+            // Real lock (screen off + Android keyguard) when the power service is on;
+            // otherwise show the lock screen.
+            PowerAction.LOCK -> if (!PowerActions.sleep() && !PowerActions.lockDevice()) LockScreenActivity.show(context)
+            PowerAction.SIGN_OUT -> isShuttingDown = true
+            PowerAction.RESTART, PowerAction.SHUT_DOWN -> if (!PowerActions.reboot(action == PowerAction.SHUT_DOWN) && !PowerActions.openPowerMenu()) {
+                Toast.makeText(context, strings.powerNeedsAccessibility, Toast.LENGTH_LONG).show()
+                openWindow(WindowType.SETTINGS, null, strings.settings)
+            }
+        }
+    }
+    /** Brings a built-in app forward (opening it if needed); unlike the taskbar button it never minimizes. */
+    val showBuiltIn: (WindowType) -> Unit = { type ->
+        val i = openWindows.indexOfFirst { it.type == type }
+        if (i == -1) openWindow(type, null, builtInLabel(type, strings))
+        else {
+            if (openWindows[i].isMinimized) openWindows[i] = openWindows[i].copy(isMinimized = false)
+            focusWindow(openWindows[i].id)
+        }
+        isStartMenuOpen = false
+    }
+    val showWindow: (String) -> Unit = { id ->
+        val i = openWindows.indexOfFirst { it.id == id }
+        if (i != -1) {
+            if (openWindows[i].isMinimized) openWindows[i] = openWindows[i].copy(isMinimized = false)
+            focusWindow(id)
+        }
+        isStartMenuOpen = false
+    }
     val launchApp: (InstalledApp) -> Unit = { app ->
         isStartMenuOpen = false
         if (!AppsRepository.launch(context, app)) {
@@ -1392,8 +1427,22 @@ fun Windows11SimulatorApp() {
                 )
         }
         openWindows.forEach { window ->
-            if (!window.isMinimized && window.desktopId == currentDesktop && !(external != null && window.id in secondScreenIds)) {
-                windowLayer(window, false)
+            if (window.desktopId == currentDesktop && !(external != null && window.id in secondScreenIds)) key(window.id) {
+                // Windows grow out of the bottom of the screen when opened or restored, and shrink back
+                // into it when minimized, so it is always clear where a window went
+                val shown = remember { MutableTransitionState(false) }
+                shown.targetState = !window.isMinimized
+                if (shown.currentState || shown.targetState) AnimatedVisibility(
+                    visibleState = shown,
+                    modifier = Modifier.fillMaxSize(),
+                    enter = scaleIn(spring(dampingRatio = 0.78f, stiffness = 420f), initialScale = 0.35f, transformOrigin = WindowOrigin) +
+                        fadeIn(tween(160)) + slideInVertically(spring(dampingRatio = 0.85f, stiffness = 420f)) { it / 5 },
+                    exit = scaleOut(tween(220, easing = FastOutLinearInEasing), targetScale = 0.25f, transformOrigin = WindowOrigin) +
+                        fadeOut(tween(200)) + slideOutVertically(tween(220, easing = FastOutLinearInEasing)) { it / 4 },
+                ) {
+                    // A Box gives the window loose constraints again, so it keeps its own size
+                    Box(Modifier.fillMaxSize()) { windowLayer(window, false) }
+                }
             }
         }
         // Windows moved to the second screen, the last one on top
@@ -1488,8 +1537,72 @@ fun Windows11SimulatorApp() {
             )
         }
 
-        // 4. Taskbar (centered buttons, running windows, system tray)
-        Taskbar(
+        // 4. Taskbar (centered buttons, running windows, system tray); the Mac style has a menu bar and a Dock instead
+        if (DesktopStyle.mac) MacShellLayer(
+            openWindows = openWindows,
+            currentDesktop = currentDesktop,
+            focusedWindowId = focusedWindowId,
+            installedApps = installedApps,
+            pinnedApps = pinnedTaskbar.mapNotNull { appsByKey[it] },
+            runningApps = runningAppPackages.mapNotNull { pkg -> installedApps.firstOrNull { it.packageName == pkg } },
+            activeAppPackage = visibleAppWindows.firstOrNull { it.focused }?.packageName,
+            recycleBinEmpty = recycleBinFiles.isEmpty(),
+            isLaunchpadOpen = isStartMenuOpen && !startMenuFocusSearch,
+            isSpotlightOpen = isStartMenuOpen && startMenuFocusSearch,
+            isControlCenterOpen = isActionCenterOpen && trayPanel == TrayPanel.QUICK_SETTINGS,
+            isNotificationsOpen = isActionCenterOpen && trayPanel != TrayPanel.QUICK_SETTINGS,
+            trayStatus = trayStatus,
+            batteryLevel = batteryLevel,
+            isCharging = isCharging,
+            nightLightEnabled = nightLightEnabled,
+            onNightLightToggle = { nightLightEnabled = it },
+            maxPanelHeight = screenHeight - MenuBarHeight - TaskbarHeight - 16.dp,
+            onLaunchpad = { open ->
+                isActionCenterOpen = false
+                startMenuFocusSearch = false
+                isStartMenuOpen = open
+            },
+            onSpotlight = { open ->
+                isActionCenterOpen = false
+                startMenuFocusSearch = true
+                isStartMenuOpen = open
+            },
+            onPanel = { panel ->
+                isStartMenuOpen = false
+                isActionCenterOpen = !(isActionCenterOpen && (trayPanel == panel || panel == TrayPanel.NOTIFICATIONS && trayPanel == TrayPanel.BOTH))
+                trayPanel = panel
+            },
+            onClosePanel = { isActionCenterOpen = false },
+            onClipboard = { isActionCenterOpen = false; isClipboardOpen = true },
+            onSettings = { isActionCenterOpen = false; showBuiltIn(WindowType.SETTINGS) },
+            onBuiltIn = showBuiltIn,
+            onWindow = showWindow,
+            onLaunchApp = launchApp,
+            onTogglePinApp = { togglePin(pinnedTaskbar, it) },
+            onQuitApp = { AppWindows.close(it.packageName) },
+            onAppInfo = { AppsRepository.openAppInfo(context, it) },
+            onCloseWindow = requestClose,
+            onMinimizeWindow = { id ->
+                val i = openWindows.indexOfFirst { it.id == id }
+                if (i != -1) openWindows[i] = openWindows[i].copy(isMinimized = true)
+                focusedWindowId = openWindows.lastOrNull { it.desktopId == currentDesktop && !it.isMinimized && it.id != id }?.id
+            },
+            onZoomWindow = { id ->
+                val i = openWindows.indexOfFirst { it.id == id }
+                if (i != -1) openWindows[i] = openWindows[i].copy(isMaximized = !openWindows[i].isMaximized, snap = null)
+            },
+            onBringAllToFront = {
+                openWindows.replaceAll { if (it.desktopId == currentDesktop) it.copy(isMinimized = false) else it }
+            },
+            onMissionControl = { isStartMenuOpen = false; isActionCenterOpen = false; isTaskViewOpen = !isTaskViewOpen },
+            onShowDesktop = {
+                openWindows.replaceAll { if (it.desktopId == currentDesktop) it.copy(isMinimized = true) else it }
+                focusedWindowId = null
+            },
+            onPower = onPower,
+            onLockScreen = { LockScreenActivity.show(context) },
+            onWebSearch = { q -> isStartMenuOpen = false; HomeEvents.openUrl.tryEmit(webSearchUrl(q)) },
+        ) else Taskbar(
             openWindows = openWindows.filter { it.desktopId == currentDesktop },
             focusedWindowId = focusedWindowId,
             pinnedApps = pinnedTaskbar.mapNotNull { appsByKey[it] },
@@ -1565,7 +1678,7 @@ fun Windows11SimulatorApp() {
         )
 
         // 5. Windows 11 Start menu (centered above the taskbar)
-        AnimatedVisibility(
+        if (!DesktopStyle.mac) AnimatedVisibility(
             visible = isStartMenuOpen,
             enter = slideInVertically(
                 animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = Spring.StiffnessMediumLow)
@@ -1590,19 +1703,7 @@ fun Windows11SimulatorApp() {
                 onAddToDesktop = addAppToDesktop,
                 onAppInfo = { AppsRepository.openAppInfo(context, it) },
                 onUninstall = { AppsRepository.uninstall(context, it) },
-                onPower = { action ->
-                    isStartMenuOpen = false
-                    when (action) {
-                        // Real lock (screen off + Android keyguard) when the power service is on;
-                        // otherwise show the Windows lock screen.
-                        PowerAction.LOCK -> if (!PowerActions.sleep() && !PowerActions.lockDevice()) LockScreenActivity.show(context)
-                        PowerAction.SIGN_OUT -> isShuttingDown = true
-                        PowerAction.RESTART, PowerAction.SHUT_DOWN -> if (!PowerActions.reboot(action == PowerAction.SHUT_DOWN) && !PowerActions.openPowerMenu()) {
-                            Toast.makeText(context, strings.powerNeedsAccessibility, Toast.LENGTH_LONG).show()
-                            openWindow(WindowType.SETTINGS, null, strings.settings)
-                        }
-                    }
-                },
+                onPower = onPower,
                 userName = userName ?: strings.user,
                 onUserClick = { isStartMenuOpen = false; renamingUser = true }
             )
@@ -1632,7 +1733,7 @@ fun Windows11SimulatorApp() {
         }
 
         // 6. Action Center System Panel Overlay (Bottom-Right Action Tray)
-        AnimatedVisibility(
+        if (!DesktopStyle.mac) AnimatedVisibility(
             visible = isActionCenterOpen,
             enter = slideInVertically { it } + fadeIn(),
             exit = slideOutVertically { it } + fadeOut(),
@@ -1717,9 +1818,14 @@ fun Windows11SimulatorApp() {
             visible = toast != null && !isActionCenterOpen,
             enter = slideInHorizontally { it } + fadeIn(),
             exit = slideOutHorizontally { it } + fadeOut(),
+            // Mac style: banners come in at the top right, under the menu bar
             modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(bottom = TaskbarHeight + 12.dp, end = 12.dp)
+                .align(if (DesktopStyle.mac) Alignment.TopEnd else Alignment.BottomEnd)
+                .padding(
+                    top = if (DesktopStyle.mac) MenuBarHeight + 8.dp else 0.dp,
+                    bottom = if (DesktopStyle.mac) 0.dp else TaskbarHeight + 12.dp,
+                    end = 12.dp
+                )
         ) {
             lastToast?.let { n ->
                 NotificationToast(
@@ -2034,6 +2140,7 @@ fun DesktopWindowLayer(
                         when {
                             browserSession?.profile?.ephemeral == true -> PrivateTitleBarColor
                             window.type == WindowType.BROWSER -> BrowserTitleBarColor
+                            DesktopStyle.mac -> Color(0xFF2A2A2F)
                             else -> Color(0xFF0F1524)
                         }
                     )
@@ -2062,6 +2169,46 @@ fun DesktopWindowLayer(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
+                if (DesktopStyle.mac) {
+                // Mac style: round close / minimize / zoom buttons on the left, the title in the middle
+                TrafficLights(
+                    focused = isFocused,
+                    closeLabel = strings.close,
+                    minimizeLabel = strings.minimize,
+                    zoomLabel = macStrings().zoom,
+                    onClose = onClose,
+                    onMinimize = onMinimize,
+                    onZoom = if (fixed) null else onMaximizeToggle,
+                    modifier = Modifier.padding(start = 3.dp, end = 12.dp)
+                )
+                if (window.type == WindowType.BROWSER && browserSession != null && !browserSession.appMode) {
+                    BrowserTabStrip(browserSession, browserStringsFor(language), Modifier.weight(1f))
+                } else {
+                    Row(
+                        Modifier.weight(1f).padding(end = 60.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        WindowTypeIcon(window.type, recycleBinSize == 0, 14.dp)
+                        Text(
+                            text = if (unsaved) "\u2022 ${windowTitle(window, strings)}" else windowTitle(window, strings),
+                            color = if (isFocused) Color.White else Color(0x99FFFFFF),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                onMoveScreen?.let { move ->
+                    Box(
+                        Modifier.fillMaxHeight().width(42.dp).clickable(onClick = move).testTag("move_screen"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Outlined.DesktopWindows, secondScreenStrings().moveScreen, tint = Color.White, modifier = Modifier.size(15.dp))
+                    }
+                }
+                } else {
                 if (window.type == WindowType.BROWSER && browserSession != null && !browserSession.appMode) {
                     // Browser: tabs live in the title bar
                     BrowserTabStrip(browserSession, browserStringsFor(language), Modifier.weight(1f))
@@ -2133,6 +2280,7 @@ fun DesktopWindowLayer(
                         onClick = onClose,
                         roundTopEnd = !window.isMaximized
                     )
+                }
                 }
             }
 

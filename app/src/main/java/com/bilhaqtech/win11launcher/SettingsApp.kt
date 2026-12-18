@@ -1036,6 +1036,7 @@ private fun PersonalizationPage(
     open: (SettingsSub) -> Unit,
 ) {
     val strings = LocalStrings.current
+    DesktopStylePicker(wallpaper, onWallpaperChange)
     Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.Top) {
         DesktopThumbnail(wallpaper, Modifier.width(220.dp).height(138.dp))
         Column(Modifier.weight(1f).padding(start = 18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1045,6 +1046,7 @@ private fun PersonalizationPage(
                 WallpaperTheme.BLOOM_LIGHT to strings.wallpaperBloomLight,
                 WallpaperTheme.GLOW_PURPLE to strings.wallpaperAuraPurple,
                 WallpaperTheme.WAVES_EMERALD to strings.wallpaperEmerald,
+                WallpaperTheme.DUNE to "Dune",
                 WallpaperTheme.SPOTLIGHT to strings.wallpaperSpotlight,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

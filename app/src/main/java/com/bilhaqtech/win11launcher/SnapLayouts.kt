@@ -206,7 +206,7 @@ private fun LayoutThumb(layout: SnapLayout, onPick: (SnapLayout, SnapRect) -> Un
 fun Modifier.desktopArea(): Modifier = this
     .fillMaxSize()
     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-    .padding(bottom = TaskbarHeight)
+    .padding(top = TopBarHeight, bottom = TaskbarHeight)
 
 /** Sizes and places the element on [zone] of the space it is given. */
 fun Modifier.snapZone(zone: SnapRect): Modifier = layout { measurable, constraints ->

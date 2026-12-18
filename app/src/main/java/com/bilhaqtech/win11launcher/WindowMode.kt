@@ -81,6 +81,7 @@ object WindowMode {
             screenWidth = metrics.widthPixels,
             screenHeight = metrics.heightPixels,
             reservedBottom = (TaskbarHeight.value * metrics.density).toInt(),
+            reservedTop = (TopBarHeight.value * metrics.density).toInt(),
             index = launchCount++,
             step = (32 * metrics.density).toInt(),
         )
@@ -104,8 +105,8 @@ object WindowMode {
      * Window bounds for the [index]th app opened: about 60% x 70% of the screen, centred above the
      * taskbar, each new window shifted diagonally like Windows' cascade.
      */
-    fun cascadeBounds(screenWidth: Int, screenHeight: Int, reservedBottom: Int, index: Int, step: Int): Rect {
-        val usableHeight = screenHeight - reservedBottom
+    fun cascadeBounds(screenWidth: Int, screenHeight: Int, reservedBottom: Int, index: Int, step: Int, reservedTop: Int = 0): Rect {
+        val usableHeight = screenHeight - reservedBottom - reservedTop
         val w = (screenWidth * 0.6f).toInt().coerceAtLeast(minOf(screenWidth, 360))
         val h = (usableHeight * 0.75f).toInt().coerceAtLeast(minOf(usableHeight, 320))
         val maxShift = maxOf(1, minOf((screenWidth - w) / 2, (usableHeight - h) / 2) / maxOf(step, 1))
@@ -114,6 +115,6 @@ object WindowMode {
         val top = (usableHeight - h) / 2 - (maxShift * step) / 2 + shift
         val l = left.coerceIn(0, screenWidth - w)
         val t = top.coerceIn(0, usableHeight - h)
-        return Rect(l, t, l + w, t + h)
+        return Rect(l, t + reservedTop, l + w, t + reservedTop + h)
     }
 }

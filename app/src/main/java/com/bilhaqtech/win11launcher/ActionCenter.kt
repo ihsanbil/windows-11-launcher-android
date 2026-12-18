@@ -83,11 +83,15 @@ private val TileOff = Color(0xFF2D3850)
 private val TileOn @Composable get() = Appearance.accent
 private val Muted = Color(0xFF9AA8C0)
 
-private fun Modifier.panel() = this
-    .shadow(16.dp, RoundedCornerShape(10.dp))
-    .clip(RoundedCornerShape(10.dp))
-    .acrylic(PanelColor)
-    .border(1.dp, Color(0x26FFFFFF), RoundedCornerShape(10.dp))
+private fun Modifier.panel(): Modifier {
+    // The Mac style rounds its panels more and tints them neutral grey
+    val shape = RoundedCornerShape(if (DesktopStyle.mac) 16.dp else 10.dp)
+    return this
+        .shadow(16.dp, shape)
+        .clip(shape)
+        .acrylic(if (DesktopStyle.mac) Color(0xB0242428) else PanelColor)
+        .border(1.dp, Color(0x26FFFFFF), shape)
+}
 
 /** What the right-side flyout shows: the tray icons open quick settings, the clock opens notifications. */
 enum class TrayPanel {

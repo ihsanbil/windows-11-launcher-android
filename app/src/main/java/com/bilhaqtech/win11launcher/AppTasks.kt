@@ -8,12 +8,12 @@ import androidx.core.content.edit
 enum class SnapTarget { LEFT, RIGHT, MAXIMIZE }
 
 /** The bounds of a snapped window on a screen whose bottom [reservedBottom] pixels hold the taskbar. */
-internal fun snapBounds(target: SnapTarget, screenWidth: Int, screenHeight: Int, reservedBottom: Int): Rect {
+internal fun snapBounds(target: SnapTarget, screenWidth: Int, screenHeight: Int, reservedBottom: Int, reservedTop: Int = 0): Rect {
     val bottom = screenHeight - reservedBottom
     return when (target) {
-        SnapTarget.LEFT -> Rect(0, 0, screenWidth / 2, bottom)
-        SnapTarget.RIGHT -> Rect(screenWidth / 2, 0, screenWidth, bottom)
-        SnapTarget.MAXIMIZE -> Rect(0, 0, screenWidth, bottom)
+        SnapTarget.LEFT -> Rect(0, reservedTop, screenWidth / 2, bottom)
+        SnapTarget.RIGHT -> Rect(screenWidth / 2, reservedTop, screenWidth, bottom)
+        SnapTarget.MAXIMIZE -> Rect(0, reservedTop, screenWidth, bottom)
     }
 }
 
@@ -56,7 +56,7 @@ object AppTasks {
 
     fun snap(context: Context, packageName: String, target: SnapTarget): Boolean {
         val metrics = context.resources.displayMetrics
-        val bounds = snapBounds(target, metrics.widthPixels, metrics.heightPixels, (TaskbarHeight.value * metrics.density).toInt())
+        val bounds = snapBounds(target, metrics.widthPixels, metrics.heightPixels, (TaskbarHeight.value * metrics.density).toInt(), (TopBarHeight.value * metrics.density).toInt())
         return resize(packageName, bounds)
     }
 }

@@ -145,6 +145,7 @@ fun DrawScope.drawWallpaper(theme: WallpaperTheme, width: Float, height: Float, 
                 brush = Brush.verticalGradient(listOf(Color(0x4AE841B8), Color(0x133742FA)))
             )
         }
+        WallpaperTheme.DUNE -> drawDunes(width, height)
         WallpaperTheme.WAVES_EMERALD -> {
             // Calm Forest Emerald
             drawRect(
@@ -232,4 +233,37 @@ object Appearance {
     /** The accent of the launcher being drawn. */
     val accent: Color
         @Composable @ReadOnlyComposable get() = LocalAppearance.current.accent
+}
+
+/** Dunes at dusk: a warm sky over overlapping sand ridges in violet and amber, drawn on the device. */
+private fun DrawScope.drawDunes(width: Float, height: Float) {
+    drawRect(
+        size = Size(width, height),
+        brush = Brush.verticalGradient(
+            colors = listOf(Color(0xFF1B1F4A), Color(0xFF5B3A7A), Color(0xFFE08A6A), Color(0xFFF6C38E)),
+            startY = 0f, endY = height * 0.7f
+        )
+    )
+    drawCircle(
+        brush = Brush.radialGradient(listOf(Color(0x99FFE2B8), Color(0x00FFE2B8)), center = Offset(width * 0.68f, height * 0.5f), radius = height * 0.35f),
+        radius = height * 0.35f, center = Offset(width * 0.68f, height * 0.5f)
+    )
+    val ridges = listOf(
+        Triple(0.52f, Color(0xFFB0577A), Color(0xFF7A3C6E)),
+        Triple(0.62f, Color(0xFF8A3F72), Color(0xFF4E2A5E)),
+        Triple(0.74f, Color(0xFF5A2D63), Color(0xFF2B1A44)),
+        Triple(0.86f, Color(0xFF2F1C48), Color(0xFF140E26)),
+    )
+    ridges.forEachIndexed { i, (top, light, dark) ->
+        val y = height * top
+        val path = Path().apply {
+            moveTo(0f, y + height * 0.06f)
+            cubicTo(width * 0.25f, y - height * (0.08f - i * 0.01f), width * 0.45f, y + height * 0.07f, width * (0.62f + i * 0.04f), y)
+            cubicTo(width * 0.8f, y - height * 0.05f, width * 0.9f, y + height * 0.03f, width, y - height * 0.02f)
+            lineTo(width, height)
+            lineTo(0f, height)
+            close()
+        }
+        drawPath(path, Brush.verticalGradient(listOf(light, dark), startY = y - height * 0.08f, endY = height))
+    }
 }

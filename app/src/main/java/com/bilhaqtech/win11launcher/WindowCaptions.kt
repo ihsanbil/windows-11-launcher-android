@@ -606,7 +606,7 @@ class WindowCaptionController(private val service: AccessibilityService) {
             val restore = WindowBoundsStore.recall(service, info.packageName, dw, dh)
             val started = if (info.fullscreen && restore != null) AppTasks.resize(info.packageName, restore) { ok -> afterResize(info, ok) }
             else if (!info.fullscreen) AppTasks.resize(
-                info.packageName, snapBounds(SnapTarget.MAXIMIZE, dw, dh, (TaskbarHeight.value * density).toInt())
+                info.packageName, snapBounds(SnapTarget.MAXIMIZE, dw, dh, (TaskbarHeight.value * density).toInt(), (TopBarHeight.value * density).toInt())
             ) { ok -> afterResize(info, ok) }
             else false
             if (started) return
@@ -814,6 +814,11 @@ class Win11CaptionView(context: Context) : View(context) {
 
     /** 0 = minimize, 1 = maximize/restore, 2 = close, -1 = title area. */
     private fun buttonAt(x: Float): Int {
+        if (DesktopStyle.mac) {
+            // Mac style: close, minimize, zoom from the left, 20 dp apart
+            val i = ((x - 8 * d) / (20 * d)).toInt()
+            return if (x < 8 * d || i > 2) -1 else when (i) { 0 -> 2; 1 -> 0; else -> 1 }
+        }
         val fromRight = width - x
         if (fromRight < 0) return -1
         val index = (fromRight / buttonWidth).toInt()
@@ -821,6 +826,7 @@ class Win11CaptionView(context: Context) : View(context) {
     }
 
     override fun onDraw(canvas: Canvas) {
+        if (DesktopStyle.mac) { drawMac(canvas); return }
         val w = width.toFloat()
         val h = height.toFloat()
         canvas.drawRect(0f, 0f, w, h, bg)
@@ -856,6 +862,39 @@ class Win11CaptionView(context: Context) : View(context) {
                 }
             }
         }
+    }
+
+    private val dot = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val macBg = Paint().apply { color = Color.rgb(0x2A, 0x2A, 0x2F) }
+
+    /** Mac style: round close / minimize / zoom buttons on the left, the title in the middle. */
+    private fun drawMac(canvas: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        canvas.drawRect(0f, 0f, w, h, macBg)
+        val anyHover = hoverButton != -1 || pressedButton != -1
+        // Same order as on a Mac: close, minimize, zoom
+        listOf(2 to Color.rgb(0xFF, 0x5F, 0x57), 0 to Color.rgb(0xFE, 0xBC, 0x2E), 1 to Color.rgb(0x28, 0xC8, 0x40)).forEachIndexed { i, (kind, c) ->
+            val cx = 8 * d + 10 * d + i * 20 * d
+            val cy = h / 2
+            dot.color = if (focused || anyHover) c else Color.rgb(0x4D, 0x4D, 0x52)
+            canvas.drawCircle(cx, cy, 6.5f * d, dot)
+            if (anyHover) {
+                glyph.color = Color.argb(0x99, 0, 0, 0)
+                glyph.alpha = 0x99
+                val s = 3 * d
+                when (kind) {
+                    2 -> { canvas.drawLine(cx - s, cy - s, cx + s, cy + s, glyph); canvas.drawLine(cx - s, cy + s, cx + s, cy - s, glyph) }
+                    0 -> canvas.drawLine(cx - s, cy, cx + s, cy, glyph)
+                    else -> { canvas.drawLine(cx - s, cy, cx + s, cy, glyph); canvas.drawLine(cx, cy - s, cx, cy + s, glyph) }
+                }
+                glyph.color = Color.WHITE
+            }
+        }
+        text.alpha = if (focused) 255 else 150
+        val shown = TextUtils.ellipsize(title, text, (w - 160 * d).coerceAtLeast(0f), TextUtils.TruncateAt.END).toString()
+        val tw = text.measureText(shown)
+        canvas.drawText(shown, (w - tw) / 2f, h / 2f - (text.descent() + text.ascent()) / 2f, text)
     }
 
     override fun onHoverEvent(event: MotionEvent): Boolean {

@@ -61,7 +61,7 @@ class OverlayTaskbar(private val service: AccessibilityService) {
     private val wm = service.getSystemService(WindowManager::class.java)
     private val handler = Handler(Looper.getMainLooper())
     private val density = service.resources.displayMetrics.density
-    private val barHeight = (TaskbarHeight.value * density).toInt()
+    private val barHeight get() = ((if (DesktopStyle.mac) 58 else 48) * density).toInt()
     private val triggerHeight = (12 * density).toInt()
     private val bar = OverlayTaskbarView(service, ::onAction)
     private val trigger = View(service)
@@ -319,8 +319,16 @@ internal class OverlayTaskbarView(context: Context, private val onAction: (Actio
 
     override fun onDraw(canvas: Canvas) {
         val h = height.toFloat()
-        canvas.drawRect(0f, 0f, width.toFloat(), h, background)
-        canvas.drawRect(0f, 0f, width.toFloat(), d, topLine)
+        val mac = DesktopStyle.mac
+        if (mac) {
+            // Mac style: a floating Dock with the same buttons, no clock
+            rect.set(slotLeft(0) - 6 * d, 2 * d, slotLeft(count) + 6 * d, h - 2 * d)
+            dockFill.color = Color.argb(0xE6, 0x2A, 0x2A, 0x30)
+            canvas.drawRoundRect(rect, 14 * d, 14 * d, dockFill)
+        } else {
+            canvas.drawRect(0f, 0f, width.toFloat(), h, background)
+            canvas.drawRect(0f, 0f, width.toFloat(), d, topLine)
+        }
         for (i in 0 until count) {
             val left = slotLeft(i)
             val cx = left + slot / 2
@@ -330,12 +338,13 @@ internal class OverlayTaskbarView(context: Context, private val onAction: (Actio
                 canvas.drawRoundRect(rect, 4 * d, 4 * d, highlight)
             }
             when (i) {
-                0 -> drawStart(canvas, cx, cy)
+                0 -> if (mac) drawLaunchpad(canvas, cx, cy) else drawStart(canvas, cx, cy)
                 1 -> drawSearch(canvas, cx, cy)
                 2 -> drawTaskView(canvas, cx, cy)
                 else -> drawApp(canvas, entries[i - 3], cx, cy, h)
             }
         }
+        if (mac) return
         now.time = System.currentTimeMillis()
         val right = width - 12 * d
         canvas.drawText(DateFormat.getTimeFormat(context).format(now), right, h / 2 - 2 * d, text)
@@ -349,6 +358,26 @@ internal class OverlayTaskbarView(context: Context, private val onAction: (Actio
         for (row in 0..1) for (col in 0..1) {
             val x = cx - s - gap / 2 + col * (s + gap)
             val y = cy - s - gap / 2 + row * (s + gap)
+            rect.set(x, y, x + s, y + s)
+            canvas.drawRoundRect(rect, 1.2f * d, 1.2f * d, fill)
+        }
+    }
+
+    private val dockFill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val launchpadColors = intArrayOf(
+        Color.rgb(0xFF, 0x6B, 0x6B), Color.rgb(0xFF, 0xB8, 0x4D), Color.rgb(0xFF, 0xE0, 0x66),
+        Color.rgb(0x5C, 0xD6, 0x8A), Color.rgb(0x4D, 0xB8, 0xFF), Color.rgb(0x7C, 0x83, 0xFD),
+        Color.rgb(0xC7, 0x7D, 0xFF), Color.rgb(0xFF, 0x8F, 0xB1), Color.rgb(0x9A, 0xA0, 0xA6),
+    )
+
+    /** Launchpad's grid of coloured squares, in place of the Start logo. */
+    private fun drawLaunchpad(canvas: Canvas, cx: Float, cy: Float) {
+        val s = 4.6f * d
+        val gap = 1.8f * d
+        for (row in 0..2) for (col in 0..2) {
+            fill.color = launchpadColors[row * 3 + col]
+            val x = cx - 1.5f * s - gap + col * (s + gap)
+            val y = cy - 1.5f * s - gap + row * (s + gap)
             rect.set(x, y, x + s, y + s)
             canvas.drawRoundRect(rect, 1.2f * d, 1.2f * d, fill)
         }

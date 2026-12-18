@@ -76,7 +76,7 @@ object WindowResize {
         val default = defaultWindowSize(screenWidth, screenHeight, window.type)
         return DpSize(
             (window.widthDp ?: default.width).coerceAtMost(screenWidth),
-            (window.heightDp ?: default.height).coerceAtMost(screenHeight - TaskbarHeight)
+            (window.heightDp ?: default.height).coerceAtMost(screenHeight - TaskbarHeight - TopBarHeight)
         )
     }
 

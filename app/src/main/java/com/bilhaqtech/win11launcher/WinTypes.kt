@@ -53,6 +53,8 @@ enum class WindowType {
 
 enum class WallpaperTheme {
     BLOOM_LIGHT, BLOOM_DARK, GLOW_PURPLE, WAVES_EMERALD,
+    /** Layered dunes at dusk, the default of the Mac style. */
+    DUNE,
     /** A new photo every day (Windows Spotlight). */
     SPOTLIGHT
 }

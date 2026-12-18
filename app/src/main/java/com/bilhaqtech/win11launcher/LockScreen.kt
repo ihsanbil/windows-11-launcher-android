@@ -152,6 +152,7 @@ class LockScreenActivity : ComponentActivity() {
             hide(WindowInsetsCompat.Type.systemBars())
         }
 
+        DesktopStyle.load(this)
         val saved = DesktopStore(this).load()
         val strings = stringsFor(saved?.language ?: AppLanguage.fromSystem())
         val wallpaper = saved?.wallpaperTheme ?: WallpaperTheme.BLOOM_DARK
@@ -230,6 +231,10 @@ fun WindowsLockScreen(
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black).testTag("lock_screen")) {
         DesktopWallpaper(theme = wallpaper)
+        if (DesktopStyle.mac) {
+            MacLockScreen(userName, onSignIn, pinSignIn, onPin)
+            return@Box
+        }
         AnimatedContent(
             targetState = stage,
             transitionSpec = { fadeIn() togetherWith fadeOut() },
@@ -351,7 +356,7 @@ private fun SignIn(userName: String, signInLabel: String, onSignIn: () -> Unit, 
 
 /** Windows' PIN box: dots, and an arrow (or Enter) to sign in. */
 @Composable
-private fun PinBox(onPin: (String) -> Unit) {
+internal fun PinBox(onPin: (String) -> Unit) {
     var pin by remember { mutableStateOf("") }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
@@ -414,7 +419,7 @@ private fun PinPad(onDigit: (Char) -> Unit, onBackspace: () -> Unit) {
 }
 
 @Composable
-private fun rememberBatteryPercent(): Int {
+internal fun rememberBatteryPercent(): Int {
     val context = androidx.compose.ui.platform.LocalContext.current
     return remember {
         val bm = context.getSystemService(BatteryManager::class.java)
@@ -554,6 +559,7 @@ class WinPowerService : AccessibilityService() {
 
     override fun onServiceConnected() {
         ShizukuShell.init(this)
+        DesktopStyle.load(this)
         captions = WindowCaptionController(this)
         instance = this
         captions.onWindowsChanged()
