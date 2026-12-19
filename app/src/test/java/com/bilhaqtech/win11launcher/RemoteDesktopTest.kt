@@ -196,6 +196,17 @@ class RemoteDesktopTest {
         compose.onNodeWithTag("remote_password").performTextInput("secret")
         compose.onNodeWithTag("remote_connect_button").performClick()
         waitFor("remote_screen")
+        // Both test frames arrive before the tap
+        val end = System.currentTimeMillis() + 10_000
+        while (!server.stage.startsWith("reading input")) {
+          if (System.currentTimeMillis() > end) throw AssertionError(
+            "the screen never finished loading: server stage=${server.stage}, state=${RemoteDesktops.session.state}, connection thread: " +
+              Thread.getAllStackTraces().entries.filter { it.key.name.startsWith("vnc-127") }
+                .joinToString { (t, st) -> "${t.state} " + st.take(14).joinToString(" < ") }
+          )
+          compose.waitForIdle()
+          Thread.sleep(20)
+        }
         assertEquals("127.0.0.1", RemoteHosts.all.value.single().host)
         compose.onRoot().captureRoboImage("build/screenshots/remote_desktop.png")
 
