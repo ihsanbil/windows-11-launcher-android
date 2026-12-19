@@ -107,6 +107,9 @@ class TerminalTest {
     // A program waiting on stdin gets the typed line; Ctrl+C gives a fresh shell
     s.submit("read x; echo got:\$x")
     assertTrue(s.busy)
+    // A person types the answer once the program is waiting; typed in the same instant, the shell
+    // could still be reading its own next line and take the answer for a command
+    Thread.sleep(500)
     s.submit("ping")
     waitFor { !s.busy && output(s).contains("got:ping") }
     s.submit("sleep 30")

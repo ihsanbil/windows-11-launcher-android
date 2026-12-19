@@ -156,7 +156,13 @@ class PhoneLinkTest {
         compose.onRoot().captureRoboImage("build/screenshots/phone_link_pair.png")
         compose.onNodeWithTag("link_accept").performClick()
         until("paired") { phone.devices.value[tablet.identity.deviceId]?.paired == true }
-        compose.waitUntil(8000) { compose.onAllNodesWithTag("link_ring").fetchSemanticsNodes().isNotEmpty() }
+        try {
+            compose.waitUntil(8000) { compose.onAllNodesWithTag("link_ring").fetchSemanticsNodes().isNotEmpty() }
+        } catch (e: Throwable) {
+            val tags = compose.onAllNodesWithTag("link_accept").fetchSemanticsNodes().size to
+                compose.onAllNodesWithTag("link_pair").fetchSemanticsNodes().size
+            throw AssertionError("no Ring button; the tablet sees ${tablet.devices.value.values}, accept/pair buttons=$tags", e)
+        }
         compose.onRoot().captureRoboImage("build/screenshots/phone_link_paired.png")
     }
 }
