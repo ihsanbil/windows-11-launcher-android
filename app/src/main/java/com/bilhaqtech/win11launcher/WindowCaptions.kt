@@ -146,6 +146,29 @@ internal fun mergeAppPanes(apps: List<AppWindowInfo>, displayWidth: Int, display
         )
     }
 
+/**
+ * Android's own dialogs: the package installer, permission requests, the share sheet, app pickers and
+ * the like. They are not app windows the user moves or closes, so they get no title bar and no
+ * taskbar entry: a bar with close and minimize buttons on "Install this app?" makes no sense.
+ */
+internal fun isSystemDialogPackage(packageName: String?): Boolean {
+    val pkg = packageName ?: return false
+    return pkg in SYSTEM_DIALOG_PACKAGES || SYSTEM_DIALOG_SUFFIXES.any { pkg.endsWith(it) }
+}
+
+private val SYSTEM_DIALOG_PACKAGES = setOf(
+    "android", // "Open with", "Choose an app", system alerts
+    "com.android.intentresolver", // share sheet and app chooser, Android 14+
+    "com.android.credentialmanager",
+    "com.android.vpndialogs",
+    "com.android.companiondevicemanager",
+    "com.android.printspooler",
+)
+
+// Phone makers ship their own builds of these under other prefixes (com.google.android.,
+// com.android., com.transsion., com.miui., com.samsung.android. ...)
+private val SYSTEM_DIALOG_SUFFIXES = listOf(".packageinstaller", ".permissioncontroller")
+
 /** Stands for a full-screen window whose app could not be read; the desktop itself has no package. */
 internal const val UNREADABLE_PACKAGE = "?"
 
@@ -353,6 +376,8 @@ class WindowCaptionController(private val service: AccessibilityService) {
         for (w in windows) {
             val b = Rect().also { w.getBoundsInScreen(it) }
             val root = runCatching { w.root }.getOrNull()
+            // Android's own dialogs float over whatever is open and are not windows of their own to the user
+            if (isSystemDialogPackage(root?.packageName?.toString())) continue
             val info = toAppWindow(w, root, b, dw, dh)
             if (info != null) {
                 if (info.packageName in closedAt) continue
@@ -469,7 +494,7 @@ class WindowCaptionController(private val service: AccessibilityService) {
         if (w.type != AccessibilityWindowInfo.TYPE_APPLICATION) return null
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && w.isInPictureInPictureMode) return null
         val pkg = root?.packageName?.toString() ?: return null
-        if (pkg == service.packageName || pkg == "com.android.systemui") return null
+        if (pkg == service.packageName || pkg == "com.android.systemui" || isSystemDialogPackage(pkg)) return null
         if (bounds.width() < 120 * density || bounds.height() < 120 * density) return null
         // The app's own name, not Android's window title (often an activity class name)
         return AppWindowInfo(w.id, pkg, appIdentity(pkg).label, bounds, w.isFocused || w.isActive, AppWindows.isFullscreen(bounds, dw, dh))

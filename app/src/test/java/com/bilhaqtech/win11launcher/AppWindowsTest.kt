@@ -316,4 +316,17 @@ class AppWindowsTest {
     assertFalse(isPopupTitle("Claude"))
     assertFalse(isPopupTitle(null))
   }
+
+  @Test
+  fun android_own_dialogs_get_no_title_bar() {
+    // The package installer, permission requests and app pickers, from Google and from phone makers
+    listOf(
+      "com.google.android.packageinstaller", "com.android.packageinstaller", "com.transsion.packageinstaller",
+      "com.google.android.permissioncontroller", "com.android.permissioncontroller",
+      "android", "com.android.intentresolver",
+    ).forEach { assertTrue(it, isSystemDialogPackage(it)) }
+    // Ordinary apps, also ones whose name merely mentions an installer
+    listOf("com.android.settings", "com.anthropic.claude", "com.example.packageinstallerpro", "com.android.chrome", null)
+      .forEach { assertFalse(it.toString(), isSystemDialogPackage(it)) }
+  }
 }
