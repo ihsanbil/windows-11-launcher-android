@@ -205,6 +205,7 @@ class RemoteDesktopTest {
         val events = List(3) { i ->
           server.pointers.poll(10, TimeUnit.SECONDS) ?: run {
             // Tell a gesture that never fired apart from input that never left
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
             val ran = java.util.concurrent.CountDownLatch(1)
             RemoteDesktops.session.send { ran.countDown(); pointer(1, 1, 0) }
             val sent = ran.await(5, TimeUnit.SECONDS)
