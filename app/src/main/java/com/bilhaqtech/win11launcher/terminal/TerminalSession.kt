@@ -14,6 +14,7 @@ import java.io.File
 import java.io.InputStreamReader
 import java.io.OutputStream
 import java.net.NetworkInterface
+import java.util.concurrent.Executors
 
 enum class LineKind { OUTPUT, COMMAND, INFO, ERROR }
 
@@ -174,15 +175,21 @@ class TerminalSession(
         write("eval ${shellQuote(command)}; __s=\$?; printf '$MARK%s$MARK%s\\n' \"\$__s\" \"\$PWD\"\n")
     }
 
+    /**
+     * Pipe writes run off the main thread, one at a time and in the order they were made: with a
+     * thread per write, a line typed for a program could reach the shell before the command that
+     * starts the program (`read x` then its answer), and the shell would run the answer as a command.
+     */
+    private val writer = Executors.newSingleThreadExecutor { r -> Thread(r, "terminal-writer").apply { isDaemon = true } }
+
     private fun write(data: String) {
         val out = stdin ?: return
-        // Keep pipe writes off the main thread.
-        Thread {
+        writer.execute {
             try {
                 out.write(data.toByteArray(Charsets.UTF_8)); out.flush()
             } catch (_: Exception) {
             }
-        }.start()
+        }
     }
 
     /** Ctrl+C: a pipe can't carry SIGINT, so stop the shell and start a fresh one in the same folder. */

@@ -188,7 +188,12 @@ class RemoteDesktopTest {
 
         // The 4x2 screen fills the view's width: a tap in the middle lands near (2, 1)
         compose.onNodeWithTag("remote_screen").performTouchInput { click(center) }
-        val events = List(3) { server.pointers.poll(20, TimeUnit.SECONDS)!! }
+        val events = List(3) { i ->
+          server.pointers.poll(20, TimeUnit.SECONDS) ?: throw AssertionError(
+            "pointer event $i never reached the server: state=${RemoteDesktops.session.state}, " +
+              "connected=${RemoteDesktops.session.client != null}"
+          )
+        }
         assertEquals(listOf(0, 1, 0), events.map { it.first })
         assertTrue(events.all { it.second in 1..2 && it.third in 0..1 })
 

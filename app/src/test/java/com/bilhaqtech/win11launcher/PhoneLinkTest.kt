@@ -148,7 +148,11 @@ class PhoneLinkTest {
         hear(phone, tablet)
         until("link") { phone.devices.value[tablet.identity.deviceId]?.connected == true }
         phone.requestPair(tablet.identity.deviceId)
-        compose.waitUntil(8000) { compose.onAllNodesWithTag("link_accept").fetchSemanticsNodes().isNotEmpty() }
+        try {
+            compose.waitUntil(8000) { compose.onAllNodesWithTag("link_accept").fetchSemanticsNodes().isNotEmpty() }
+        } catch (e: Throwable) {
+            throw AssertionError("no Accept button; the tablet sees ${tablet.devices.value.values}", e)
+        }
         compose.onRoot().captureRoboImage("build/screenshots/phone_link_pair.png")
         compose.onNodeWithTag("link_accept").performClick()
         until("paired") { phone.devices.value[tablet.identity.deviceId]?.paired == true }
