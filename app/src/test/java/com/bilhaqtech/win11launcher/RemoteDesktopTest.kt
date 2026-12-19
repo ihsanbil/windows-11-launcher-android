@@ -49,6 +49,8 @@ private class FakeVncServer(private val password: String = "secret") {
     val pointers = LinkedBlockingQueue<Triple<Int, Int, Int>>()
     val keys = LinkedBlockingQueue<Pair<Int, Boolean>>()
     @Volatile var authOk: Boolean? = null
+    /** How far the conversation got, for failure messages. */
+    @Volatile var stage = "waiting"
 
     fun start() = thread(isDaemon = true) {
         socket.accept().use { s ->
@@ -67,11 +69,13 @@ private class FakeVncServer(private val password: String = "secret") {
                 return@thread
             }
             out.writeInt(0); out.flush()
+            stage = "auth ok"
             input.readUnsignedByte() // ClientInit
             out.writeShort(4); out.writeShort(2); out.write(ByteArray(16))
             val name = "Kantor PC".toByteArray(); out.writeInt(name.size); out.write(name); out.flush()
             input.readFully(ByteArray(20)) // SetPixelFormat
             input.readUnsignedByte(); input.readUnsignedByte(); val n = input.readUnsignedShort(); input.readFully(ByteArray(4 * n))
+            stage = "init sent"
             input.readFully(ByteArray(10)) // first update request
             // Raw 4x2: red, green, blue, white / then black
             out.writeByte(0); out.writeByte(0); out.writeShort(1)
@@ -79,17 +83,19 @@ private class FakeVncServer(private val password: String = "secret") {
             val px = listOf(0xFF0000, 0x00FF00, 0x0000FF, 0xFFFFFF, 0, 0, 0, 0)
             px.forEach { c -> out.writeByte(c and 0xFF); out.writeByte(c shr 8 and 0xFF); out.writeByte(c shr 16 and 0xFF); out.writeByte(0) }
             out.flush()
+            stage = "raw sent"
             input.readFully(ByteArray(10)) // incremental request
             // CopyRect: the top-left 2x1 to the bottom-right
             out.writeByte(0); out.writeByte(0); out.writeShort(1)
             out.writeShort(2); out.writeShort(1); out.writeShort(2); out.writeShort(1); out.writeInt(1)
             out.writeShort(0); out.writeShort(0); out.flush()
+            stage = "reading input"
             while (true) {
-                when (input.readUnsignedByte()) {
+                when (val type = input.readUnsignedByte()) {
                     3 -> input.readFully(ByteArray(9))
                     4 -> { val down = input.readUnsignedByte() == 1; input.readUnsignedShort(); keys.put(input.readInt() to down) }
                     5 -> pointers.put(Triple(input.readUnsignedByte(), input.readUnsignedShort(), input.readUnsignedShort()))
-                    else -> return@thread
+                    else -> { stage = "stopped at message $type"; return@thread }
                 }
             }
         }
@@ -192,11 +198,14 @@ class RemoteDesktopTest {
         val events = List(3) { i ->
           server.pointers.poll(10, TimeUnit.SECONDS) ?: run {
             // Tell a gesture that never fired apart from input that never left
-            RemoteDesktops.session.send { pointer(1, 1, 0) }
+            val ran = java.util.concurrent.CountDownLatch(1)
+            RemoteDesktops.session.send { ran.countDown(); pointer(1, 1, 0) }
+            val sent = ran.await(5, TimeUnit.SECONDS)
             val direct = server.pointers.poll(5, TimeUnit.SECONDS)
             throw AssertionError(
               "pointer event $i never reached the server: state=${RemoteDesktops.session.state}, " +
-                "connected=${RemoteDesktops.session.client != null}, direct send arrived=${direct != null}"
+                "connected=${RemoteDesktops.session.client != null}, input thread ran=$sent, " +
+                "direct send arrived=${direct != null}, server stage=${server.stage}"
             )
           }
         }
