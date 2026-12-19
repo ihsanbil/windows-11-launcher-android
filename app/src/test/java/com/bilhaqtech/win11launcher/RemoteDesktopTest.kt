@@ -212,7 +212,9 @@ class RemoteDesktopTest {
             throw AssertionError(
               "pointer event $i never reached the server: state=${RemoteDesktops.session.state}, " +
                 "connected=${RemoteDesktops.session.client != null}, input thread ran=$sent, " +
-                "direct send arrived=${direct != null}, server stage=${server.stage}"
+                "direct send arrived=${direct != null}, server stage=${server.stage}, connection thread: " +
+                Thread.getAllStackTraces().entries.filter { it.key.name.startsWith("vnc-127") }
+                  .joinToString { (t, st) -> "${t.state} " + st.take(12).joinToString(" < ") }
             )
           }
         }

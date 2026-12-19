@@ -124,7 +124,8 @@ class RemoteSession {
         state = State.Connected(host.copy(name = c.name))
         thread(name = "vnc-${host.address}", isDaemon = true) {
             val ended = runCatching {
-                c.run(onFrame = { showFrame(c) }, onClipboard = onClipboard)
+                // Showing a frame must never stop the connection: it still asks for the next update
+                c.run(onFrame = { runCatching { showFrame(c) } }, onClipboard = onClipboard)
             }.exceptionOrNull()
             post { if (client === c) { client = null; state = if (ended != null) State.Failed(ended) else State.Idle } }
         }
@@ -159,7 +160,9 @@ class RemoteSession {
         state = State.Idle
     }
 
-    private fun post(block: () -> Unit) = android.os.Handler(android.os.Looper.getMainLooper()).post(block)
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+
+    private fun post(block: () -> Unit) = main.post(block)
 
     /** Input goes out one message at a time, in order, off the main thread. */
     private val outbox = Executors.newSingleThreadExecutor { r -> Thread(r, "vnc-input").apply { isDaemon = true } }
