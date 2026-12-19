@@ -90,12 +90,19 @@ private class FakeVncServer(private val password: String = "secret") {
             out.writeShort(2); out.writeShort(1); out.writeShort(2); out.writeShort(1); out.writeInt(1)
             out.writeShort(0); out.writeShort(0); out.flush()
             stage = "reading input"
+            val types = mutableListOf<Int>()
             while (true) {
-                when (val type = input.readUnsignedByte()) {
+                val type = input.readUnsignedByte()
+                types += type
+                when (type) {
                     3 -> input.readFully(ByteArray(9))
                     4 -> { val down = input.readUnsignedByte() == 1; input.readUnsignedShort(); keys.put(input.readInt() to down) }
                     5 -> pointers.put(Triple(input.readUnsignedByte(), input.readUnsignedShort(), input.readUnsignedShort()))
-                    else -> { stage = "stopped at message $type"; return@thread }
+                    else -> {
+                        val rest = ByteArray(minOf(input.available(), 24)).also { input.readFully(it) }
+                        stage = "stopped at message $type after $types, then ${rest.joinToString(",")}"
+                        return@thread
+                    }
                 }
             }
         }
