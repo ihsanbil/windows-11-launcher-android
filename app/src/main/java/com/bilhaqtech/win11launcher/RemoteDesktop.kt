@@ -329,11 +329,10 @@ object RemoteHosts {
 class RemoteFrame(width: Int, height: Int) {
     var bitmap: Bitmap = Bitmap.createBitmap(width.coerceAtLeast(1), height.coerceAtLeast(1), Bitmap.Config.ARGB_8888); private set
 
-    fun update(client: RfbClient) {
-        val w = client.width
-        val h = client.height
-        if (w <= 0 || h <= 0) return
+    /** Copies the screen into the bitmap. On the main thread only: the bitmap is drawn there. */
+    fun update(pixels: IntArray, w: Int, h: Int) {
+        if (w <= 0 || h <= 0 || pixels.size < w * h) return
         if (bitmap.width != w || bitmap.height != h) bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        bitmap.setPixels(client.pixels, 0, w, 0, 0, w, h)
+        bitmap.setPixels(pixels, 0, w, 0, 0, w, h)
     }
 }

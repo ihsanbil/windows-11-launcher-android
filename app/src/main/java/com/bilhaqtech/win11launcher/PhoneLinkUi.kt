@@ -191,7 +191,11 @@ fun PhoneLinkPane(engine: PhoneLinkEngine) {
     val devices by engine.devices.collectAsState()
     val events by engine.events.collectAsState()
     var selected by remember { mutableStateOf<String?>(null) }
-    val current = devices[selected] ?: devices.values.firstOrNull { it.incomingPair } ?: devices.values.firstOrNull()
+    // The list puts paired devices first; with nothing picked, the detail shows a pair request, else
+    // the top of the list. Taking whichever device was found first instead let the detail jump to
+    // another, unpaired device the moment a pair request was accepted.
+    val listed = devices.values.sortedWith(compareByDescending<LinkDevice> { it.paired }.thenBy { it.name.lowercase() })
+    val current = devices[selected] ?: listed.firstOrNull { it.incomingPair } ?: listed.firstOrNull()
 
     // A ping shows as a toast, like on other devices
     LaunchedEffect(events) {
@@ -213,7 +217,7 @@ fun PhoneLinkPane(engine: PhoneLinkEngine) {
             Text(s.thisDevice(engine.identity.name), color = Muted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Action(Icons.Outlined.Refresh, s.refresh, "link_refresh") { engine.announce() }
             if (devices.isEmpty()) Text(s.noDevices, color = Muted, fontSize = 12.sp)
-            devices.values.sortedWith(compareByDescending<LinkDevice> { it.paired }.thenBy { it.name.lowercase() }).forEach { d ->
+            listed.forEach { d ->
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp))
                         .background(if (d.id == current?.id) Color(0x22FFFFFF) else Color.Transparent)

@@ -87,6 +87,7 @@ import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.util.concurrent.Executors
 import kotlin.concurrent.thread
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 import kotlin.math.min
 
@@ -123,11 +124,32 @@ class RemoteSession {
         state = State.Connected(host.copy(name = c.name))
         thread(name = "vnc-${host.address}", isDaemon = true) {
             val ended = runCatching {
-                c.run(onFrame = { frame?.update(c); post { frameVersion++ } }, onClipboard = onClipboard)
+                c.run(onFrame = { showFrame(c) }, onClipboard = onClipboard)
             }.exceptionOrNull()
             post { if (client === c) { client = null; state = if (ended != null) State.Failed(ended) else State.Idle } }
         }
         return true
+    }
+
+    private class Snapshot(val pixels: IntArray, val width: Int, val height: Int)
+
+    /** The newest screen the main thread has not drawn yet; frames that come faster are skipped. */
+    private val latest = AtomicReference<Snapshot?>(null)
+
+    /**
+     * Called on the connection's thread after each update: the screen is copied there, and goes into
+     * the bitmap on the main thread, where it is drawn. The connection thread never waits on the
+     * bitmap, so it asks for the next update at once.
+     */
+    private fun showFrame(c: RfbClient) {
+        val snapshot = Snapshot(c.pixels.copyOf(), c.width, c.height)
+        if (latest.getAndSet(snapshot) != null) return // already posted, it will draw this one
+        post {
+            val s = latest.getAndSet(null) ?: return@post
+            if (client !== c) return@post
+            frame?.update(s.pixels, s.width, s.height)
+            frameVersion++
+        }
     }
 
     fun disconnect() {
